@@ -88,7 +88,7 @@ struct RenderGraph
     stages::Vector{RenderStage}
 
     # maps a stage input or output to an index into `formats`
-    # input: (stage index, input/output index)
+    # (stage index, input/output index) => format_idx
     # where negative indices are inputs, positive outputs
     stageio2idx::Dict{Tuple{Int, Int}, Int}
 
