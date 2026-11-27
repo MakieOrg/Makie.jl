@@ -172,9 +172,7 @@ struct FigureOnly end
 # axis attributes
 
 function preferred_axis_attributes(::Type{Axis}, plot::Image)
-    # The image quad is conceptually oriented top-down; with a default y-up
-    # axis that would flip the image upside-down. So `image` defaults to
-    # `yreversed = true` on freshly-created axes.
+    # Image rows run down, so a y-up axis would show images upside down.
     return (yreversed = true,)
 end
 

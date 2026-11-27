@@ -457,7 +457,7 @@ end
             @test (ax.xreversed[], ax.yreversed[]) === (false, true)
             @test p.transpose[] === transpose
         end
-        @test_throws MethodError image(rect_mat; transpose = :yes)
+        @test_throws "`transpose` must be a Bool, got :yes" image(rect_mat; transpose = :yes)
     end
 
     @testset "mutating image! does not touch existing axis" begin

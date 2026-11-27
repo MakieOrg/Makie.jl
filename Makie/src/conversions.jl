@@ -439,6 +439,7 @@ end
 # (convert kwargs from `used_attributes` don't carry the recipe default).
 image_is_transposed(::Nothing) = false
 image_is_transposed(transpose::Bool) = transpose
+image_is_transposed(transpose) = throw(ArgumentError("`transpose` must be a Bool, got $(repr(transpose))"))
 
 """
     Makie.image_dims_to_xy(transpose, a, b) -> (x_value, y_value)
