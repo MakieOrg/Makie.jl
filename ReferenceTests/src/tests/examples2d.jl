@@ -640,7 +640,7 @@ end
 
     kw(p, interpolate) = merge(
         (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect(), yreversed = false), interpolate = interpolate, colormap = [:white, :black]),
-        p === image ? (; orientation = (:right, :down)) : (;),
+        p === image ? (; transpose = true) : (;),
     )
 
     for (i, p) in enumerate([heatmap, image])

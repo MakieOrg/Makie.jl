@@ -1,10 +1,10 @@
 #=
 Image:
 - positions_transformed_f32c are rect vertices
-- orientation maps user-matrix axes onto the rect via a Cairo CTM
+- transpose picks which matrix dim runs along x via a Cairo CTM
 Heatmap:
 - heatmap transform adds x_transformed_f32c, y_transformed_f32c
-- renders through the same path as Image with the identity layout (:right, :down)
+- renders through the same path as Image with transpose = true
 =#
 
 function image_grid!(::typeof(heatmap), attr)
@@ -17,11 +17,11 @@ end
 
 function image_grid!(::typeof(image), attr)
     return map!(
-        attr, [:positions_transformed_f32c, :image, :orientation],
+        attr, [:positions_transformed_f32c, :image, :transpose],
         [:grid_x, :grid_y, :is_regular_grid]
-    ) do positions, image, orientation
+    ) do positions, image, transpose
         (x0, y0), _, (x1, y1), _ = positions
-        nx_cells, ny_cells = Makie.image_rect_cells(orientation, size(image)...)
+        nx_cells, ny_cells = Makie.image_dims_to_xy(transpose, size(image)...)
         xs = range(x0, x1, length = nx_cells + 1)
         ys = range(y0, y1, length = ny_cells + 1)
         return (xs, ys, true)
@@ -36,10 +36,10 @@ function draw_atomic(scene::Scene, screen::Screen{RT}, plot::Union{Heatmap, Imag
 
     attr = plot.attributes
     image_grid!(Makie.plotfunc(plot), attr)
-    cairo_image_orientation!(Makie.plotfunc(plot), attr)
+    cairo_image_transpose!(Makie.plotfunc(plot), attr)
     Makie.compute_colors!(attr)
     inputs = [
-        :grid_x, :grid_y, :is_regular_grid, :cairo_orientation, :cairo_pattern_matrix,
+        :grid_x, :grid_y, :is_regular_grid, :cairo_transpose, :cairo_pattern_matrix,
         :interpolate, :space, :projectionview, :model_f32c,
         :clip_planes, :resolution, :computed_color,
     ]
@@ -47,19 +47,19 @@ function draw_atomic(scene::Scene, screen::Screen{RT}, plot::Union{Heatmap, Imag
     return draw_image(screen.context, RT !== SVG, attr[:cairo_attributes][])
 end
 
-# Heatmap data runs dim 1 along x and dim 2 along y, which is the identity
-# layout (:right, :down) in orientation terms. It has no uv_transform support.
-function cairo_image_orientation!(::typeof(heatmap), attr)
-    add_constant!(attr, :cairo_orientation, (:right, :down))
+# Heatmap data runs dim 1 along x and dim 2 along y, like a transposed image.
+# It has no uv_transform support.
+function cairo_image_transpose!(::typeof(heatmap), attr)
+    add_constant!(attr, :cairo_transpose, true)
     return add_constant!(attr, :cairo_pattern_matrix, nothing)
 end
 
-function cairo_image_orientation!(::typeof(image), attr)
-    ComputePipeline.alias!(attr, :orientation, :cairo_orientation)
+function cairo_image_transpose!(::typeof(image), attr)
+    map!(Makie.image_is_transposed, attr, :transpose, :cairo_transpose)
     # The user uv_transform acts in the matrix's own uv space. Expressed in the
     # source surface's pixel coordinates (which the CTM maps onto the rect) it
     # becomes the pattern matrix S * T * S⁻¹ where S scales uv to pixels, so it
-    # is independent of orientation.
+    # is independent of transpose.
     return map!(attr, [:uv_transform, :image], :cairo_pattern_matrix) do T, img
         (isnothing(T) || T == Mat{2, 3, Float32}(1, 0, 0, 1, 0, 0)) && return nothing
         T3 = Mat3f(T[1], T[2], 0, T[3], T[4], 0, T[5], T[6], 1)
@@ -84,25 +84,16 @@ end
 
 # Local matrix that maps a source surface (width=nrows, height=ncols, after
 # `to_cairo_image`'s `permutedims`) onto a rect spanning `[xy, xy+(w, h)]` in the current
-# user space such that user-matrix cell `mat[i, j]` lands at the rect cell named by
-# `orientation`. Returned matrix is meant to be COMPOSED onto the current CTM, not used
+# user space such that dim 1 of the user matrix runs along x if `transpose`, else along y.
+# Returned matrix is meant to be COMPOSED onto the current CTM, not used
 # as the full CTM (it doesn't include the per-axis projection). Sign of `h` accounts for
 # y-axis convention (negative for y-up).
-function image_orientation_local_matrix(orientation, nrows::Integer, ncols::Integer, xy, w, h)
-    swap = Makie.image_orientation_swap(orientation)
-    flip_x, flip_y = Makie.image_orientation_flips(orientation)
-    if swap
-        a = d = 0.0f0
-        b = (flip_x ? -1 : 1) * (w / ncols)
-        c = (flip_y ? -1 : 1) * (h / nrows)
+function image_transpose_local_matrix(transpose::Bool, nrows::Integer, ncols::Integer, xy, w, h)
+    if transpose
+        return Cairo.CairoMatrix(w / nrows, 0, 0, h / ncols, xy[1], xy[2])
     else
-        b = c = 0.0f0
-        a = (flip_x ? -1 : 1) * (w / nrows)
-        d = (flip_y ? -1 : 1) * (h / ncols)
+        return Cairo.CairoMatrix(0, h / nrows, w / ncols, 0, xy[1], xy[2])
     end
-    e = xy[1] + (flip_x ? w : 0.0f0)
-    f = xy[2] + (flip_y ? h : 0.0f0)
-    return Cairo.CairoMatrix(a, c, b, d, e, f)
 end
 
 function draw_image(ctx, not_svg, attr)
@@ -115,7 +106,7 @@ function draw_image(ctx, not_svg, attr)
     clip_planes = attr.clip_planes
     color_image = attr.computed_color
     space = attr.space
-    orientation = attr.cairo_orientation
+    transpose = attr.cairo_transpose
     pattern_matrix = attr.cairo_pattern_matrix
 
     is_vector = is_vector_backend(ctx)
@@ -150,7 +141,7 @@ function draw_image(ctx, not_svg, attr)
         Cairo.set_matrix(
             ctx, cairo_matmul(
                 Cairo.get_matrix(ctx),
-                image_orientation_local_matrix(orientation, nrows, ncols, xy, w, h)
+                image_transpose_local_matrix(transpose, nrows, ncols, xy, w, h)
             )
         )
         Cairo.rectangle(ctx, 0, 0, nrows, ncols)
@@ -181,11 +172,11 @@ function draw_image(ctx, not_svg, attr)
             end
             cairo_project_to_screen_impl(projectionview, resolution, model, transformed)
         end
-        nx_cells, ny_cells = Makie.image_rect_cells(orientation, nrows, ncols)
+        nx_cells, ny_cells = Makie.image_dims_to_xy(transpose, nrows, ncols)
         if nx_cells + 1 != length(xs) || ny_cells + 1 != length(ys)
             error("Error in conversion pipeline. xs and ys should have size nx_cells+1, ny_cells+1. Found: xs: $(length(xs)), ys: $(length(ys)), nx: $(nx_cells), ny: $(ny_cells)")
         end
-        indexer = Makie.image_cell_to_matrix_index(orientation, nrows, ncols)
+        indexer = (cx, cy) -> CartesianIndex(Makie.image_dims_to_xy(transpose, cx, cy))
         _draw_grid_rects(ctx, xys, nx_cells, ny_cells, color_image, indexer)
     end
     return

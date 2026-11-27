@@ -45,20 +45,20 @@ function point_in_quad_parameter(
 end
 
 
-function _pixelated_image_bbox(xs, ys, img, i::Integer, j::Integer, edge_based)
+function _pixelated_image_bbox(xs, ys, cells, i::Integer, j::Integer, edge_based)
     x0, x1 = extrema(xs)
     y0, y1 = extrema(ys)
-    nw, nh = ((x1 - x0), (y1 - y0)) ./ size(img)
+    nw, nh = ((x1 - x0), (y1 - y0)) ./ cells
     return Rect2d(x0 + nw * (i - 1), y0 + nh * (j - 1), nw, nh)
 end
 
-function _pixelated_image_bbox(xs::Vector, ys::Vector, img, i::Integer, j::Integer, edge_based)
+function _pixelated_image_bbox(xs::Vector, ys::Vector, cells, i::Integer, j::Integer, edge_based)
     return if edge_based
         Rect2d(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j])
     else
         _pixelated_image_bbox(
             minimum(xs) .. maximum(xs), minimum(ys) .. maximum(ys),
-            img, i, j, edge_based
+            cells, i, j, edge_based
         )
     end
 end

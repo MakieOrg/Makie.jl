@@ -244,19 +244,18 @@ Plots an image on a rectangle bounded by `x` and `y`.
     "Sets whether colors should be interpolated between pixels."
     interpolate = true
     """
-    A tuple `(d1, d2)` giving the direction in which the first and second
-    matrix index grow, each one of `:up`, `:down`, `:left`, `:right` (one
-    vertical, one horizontal). The default `(:down, :right)` is the usual image
-    layout (`FileIO.load`, NumPy, OpenCV): `image[1, 1]` is the top-left pixel,
-    rows go down, columns go right. For example, `(:left, :up)` puts
-    `image[1, 1]` at the bottom right, with the first index growing to the left.
+    Sets which matrix index runs along x. By default the first index runs along
+    y and the second along x, the usual image layout (`FileIO.load`, NumPy,
+    OpenCV): `image[i, j]` is the pixel in row `i` and column `j`. With
+    `transpose = true` the first index runs along x and the second along y,
+    like in `heatmap`. The pixel `image[1, 1]` always sits at the start of the x
+    and y ranges.
 
-    Directions refer to an axis with `yreversed = true`, which `image` sets when
-    it creates the axis. On an axis with normal y direction, `:up` and `:down`
-    appear swapped on screen, so set `ax.yreversed = true` when using `image!`
-    on an existing axis.
+    `image` sets `yreversed = true` when it creates the axis, so that rows go
+    down. Use `xreversed` and `yreversed` on the axis to show matrices stored
+    with a different corner first.
     """
-    orientation = (:down, :right)
+    transpose = false
     """
     Hides the background image used when the `image` argument is a `Resampler`.
     This may be useful with transparent images. Has no effect for other inputs.
@@ -267,7 +266,7 @@ Plots an image on a rectangle bounded by `x` and `y`.
     fxaa = false
     """
     Sets an extra transform for the image's uv coordinates, composed on top of
-    `orientation`. It acts in the matrix's own uv space: `(0, 0)` sits at the
+    `transpose`. It acts in the matrix's own uv space: `(0, 0)` sits at the
     corner of `image[1, 1]`, the first uv coordinate runs along array dim 1 and
     the second along dim 2, both normalized to `0..1`. The attribute can be `I`,
     `scale::VecTypes{2}`, `(translation::VecTypes{2}, scale::VecTypes{2})`,
@@ -282,10 +281,9 @@ Plots an image on a rectangle bounded by `x` and `y`.
     colormap = [:black, :white]
 end
 
-# `orientation` is consumed by `convert_arguments` (it picks the default
-# extents), so it rides as a convert kwarg in addition to being readable as an
-# attribute from backends.
-used_attributes(::Type{<:Image}, args...) = (:orientation,)
+# `transpose` picks the default extents in `convert_arguments`, so it rides as
+# a convert kwarg in addition to being readable as an attribute from backends.
+used_attributes(::Type{<:Image}, args...) = (:transpose,)
 
 """
 Plots a `data` matrix as a heatmap, i.e. a collection of rectangles colored

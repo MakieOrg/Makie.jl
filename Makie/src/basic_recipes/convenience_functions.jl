@@ -37,7 +37,7 @@ function showgradients(
             0 .. 10,
             i .. (i + 1),
             reshape(c, (length(c), 1));
-            orientation = (:right, :down)
+            transpose = true
         )
 
         cmapstr = string(cmap)

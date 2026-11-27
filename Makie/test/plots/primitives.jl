@@ -223,10 +223,10 @@ end
     @test p.y[] == Makie.EndPoints{Float32}(0.5, 2.5)
     @test p.plots[1].image[] == [1 4; 3 6]
 
-    p.orientation = (:left, :up)
+    p.transpose = true
     @test p.x[] == Makie.EndPoints{Float32}(0.5, 2.5)
     @test p.y[] == Makie.EndPoints{Float32}(0.5, 3.5)
-    @test p.plots[1].image[] == [6 4; 3 1]
+    @test p.plots[1].image[] == [1 3; 4 6]
 
     f, a, p = heatmap((0, 1), 0 .. 1, Resampler([1 2; 3 4]))
     @test p isa Makie.HeatmapShader

@@ -177,6 +177,9 @@ function interpolated_edge_to_cell_index(i_interp, size, one_based = false)
     return i_low, i_high, local_interpolation
 end
 
+rect_fraction_in_dim_order(plot::Image, uv) = Vec2d(Makie.image_dims_to_xy(plot.transpose[], uv...))
+rect_fraction_in_dim_order(plot, uv) = uv
+
 function InterpolatedAccessor(
         plot::Plot, rect::Rect2, idx::Integer;
         edge_based = false,
@@ -188,12 +191,7 @@ function InterpolatedAccessor(
     isnan(pos) && return nothing
 
     if !edge_based
-        uv = (pos - origin(rect)) ./ widths(rect)
-        ij_interp = if plot isa Image
-            Makie.image_rect_uv_to_matrix_coords(plot.orientation[], size...)(uv...)
-        else
-            uv .* size
-        end
+        ij_interp = rect_fraction_in_dim_order(plot, (pos - origin(rect)) ./ widths(rect)) .* size
         ij_low, ij_high, interp = interpolated_edge_to_cell_index(ij_interp, size, edge_based)
         return InterpolatedAccessor(ij_low, ij_high, interp, size)
     else
@@ -212,14 +210,10 @@ function IndexedAccessor(plot::Image, idx)
     pos = Vec2d(ray_rect_intersection(rect, ray))
     isnan(pos) && return nothing
 
-    mat_size = Base.size(plot.image[])  # user matrix (nrows, ncols)
-    orientation = plot.orientation[]
-    nx_cells, ny_cells = Makie.image_rect_cells(orientation, mat_size...)
-    cxy_interp = (pos - origin(rect)) ./ widths(rect) .* (nx_cells, ny_cells)
-    cx = clamp(ceil(Int, cxy_interp[1]), 1, nx_cells)
-    cy = clamp(ceil(Int, cxy_interp[2]), 1, ny_cells)
-    ij = Makie.image_cell_to_matrix_index(orientation, mat_size...)(cx, cy)
-    return IndexedAccessor(Tuple(ij), mat_size)
+    size = Base.size(plot.image[])
+    ij_interp = rect_fraction_in_dim_order(plot, (pos - origin(rect)) ./ widths(rect)) .* size
+    ij = clamp.(ceil.(Int, ij_interp), 1, size)
+    return IndexedAccessor(ij, size)
 end
 
 function IndexedAccessor(plot::Heatmap, idx)
