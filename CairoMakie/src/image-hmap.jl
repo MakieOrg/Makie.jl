@@ -7,16 +7,17 @@ Heatmap:
 - renders through the same path as Image with transpose = true
 =#
 
-function image_grid!(::typeof(heatmap), attr)
+function image_grid!(@nospecialize(::Heatmap), attr)
     Makie.add_computation!(attr, nothing, Val(:heatmap_transform))
-    return map!(attr, [:x_transformed_f32c, :y_transformed_f32c], [:grid_x, :grid_y, :is_regular_grid]) do x, y
+    map!(attr, [:x_transformed_f32c, :y_transformed_f32c], [:grid_x, :grid_y, :is_regular_grid]) do x, y
         is_regularly_spaced_grid = is_regularly_spaced(x) && is_regularly_spaced(y)
         return (collect(x), collect(y), is_regularly_spaced_grid)
     end
+    return
 end
 
-function image_grid!(::typeof(image), attr)
-    return map!(
+function image_grid!(@nospecialize(::Image), attr)
+    map!(
         attr, [:positions_transformed_f32c, :image, :transpose],
         [:grid_x, :grid_y, :is_regular_grid]
     ) do positions, image, transpose
@@ -26,6 +27,7 @@ function image_grid!(::typeof(image), attr)
         ys = range(y0, y1, length = ny_cells + 1)
         return (xs, ys, true)
     end
+    return
 end
 
 
@@ -35,8 +37,8 @@ function draw_atomic(scene::Scene, screen::Screen{RT}, plot::Union{Heatmap, Imag
     prod(plot.image_size[]::Tuple{Int, Int}) == 0 && return
 
     attr = plot.attributes
-    image_grid!(Makie.plotfunc(plot), attr)
-    cairo_image_transpose!(Makie.plotfunc(plot), attr)
+    image_grid!(plot, attr)
+    cairo_image_transpose!(plot, attr)
     Makie.compute_colors!(attr)
     inputs = [
         :grid_x, :grid_y, :is_regular_grid, :cairo_transpose, :cairo_pattern_matrix,
@@ -49,24 +51,26 @@ end
 
 # Heatmap data runs dim 1 along x and dim 2 along y, like a transposed image.
 # It has no uv_transform support.
-function cairo_image_transpose!(::typeof(heatmap), attr)
+function cairo_image_transpose!(@nospecialize(::Heatmap), attr)
     add_constant!(attr, :cairo_transpose, true)
-    return add_constant!(attr, :cairo_pattern_matrix, nothing)
+    add_constant!(attr, :cairo_pattern_matrix, nothing)
+    return
 end
 
-function cairo_image_transpose!(::typeof(image), attr)
+function cairo_image_transpose!(@nospecialize(::Image), attr)
     map!(Makie.image_is_transposed, attr, :transpose, :cairo_transpose)
     # The user uv_transform acts in the matrix's own uv space. Expressed in the
     # source surface's pixel coordinates (which the CTM maps onto the rect) it
     # becomes the pattern matrix S * T * S⁻¹ where S scales uv to pixels, so it
     # is independent of transpose.
-    return map!(attr, [:uv_transform, :image], :cairo_pattern_matrix) do T, img
-        (isnothing(T) || T == Mat{2, 3, Float32}(1, 0, 0, 1, 0, 0)) && return nothing
+    map!(attr, [:uv_transform, :image], :cairo_pattern_matrix) do T, img
+        isnothing(T) && return nothing
         T3 = Mat3f(T[1], T[2], 0, T[3], T[4], 0, T[5], T[6], 1)
         S = Mat3f(size(img, 1), 0, 0, 0, size(img, 2), 0, 0, 0, 1)
         M = S * T3 * inv(S)
         return Cairo.CairoMatrix(M[1, 1], M[2, 1], M[1, 2], M[2, 2], M[1, 3], M[2, 3])
     end
+    return
 end
 
 # Compose two Cairo affine matrices: returns a * b (so applying the resulting matrix to a
@@ -109,7 +113,9 @@ function draw_image(ctx, not_svg, attr)
     transpose = attr.cairo_transpose
     pattern_matrix = attr.cairo_pattern_matrix
 
+    # Vector backends don't support FILTER_NEAREST for interp == false, so in that case we also need to draw rects
     is_vector = is_vector_backend(ctx)
+    # transform_func is already included in xs, ys, so we can see its effect in is_regular_grid
     is_identity_transform = Makie.is_translation_scale_matrix(model)
     is_regular_grid = attr.is_regular_grid
     is_xy_aligned = Makie.is_translation_scale_matrix(projectionview)
@@ -148,6 +154,8 @@ function draw_image(ctx, not_svg, attr)
         Cairo.set_source_surface(ctx, s, 0, 0)
         p = Cairo.get_source(ctx)
         if not_svg
+            # this is needed to avoid blurry edges in png renderings, however since Cairo 1.18 this
+            # setting seems to create broken SVGs
             Cairo.pattern_set_extend(p, Cairo.EXTEND_PAD)
         end
         isnothing(pattern_matrix) || pattern_set_matrix(p, pattern_matrix)
@@ -155,11 +163,13 @@ function draw_image(ctx, not_svg, attr)
         Cairo.fill(ctx)
         Cairo.restore(ctx)
         isnothing(pattern_matrix) || pattern_set_matrix(p, Cairo.CairoMatrix(1, 0, 0, 1, 0, 0))
-        Cairo.pattern_set_extend(p, Cairo.EXTEND_NONE)
-        Cairo.pattern_set_filter(p, Cairo.FILTER_FAST)
+        Cairo.pattern_set_extend(p, Cairo.EXTEND_NONE)  # Reset pattern extend mode
+        Cairo.pattern_set_filter(p, Cairo.FILTER_FAST)  # Reset to default filter
     else
         xys = let
             transformed = [Point2f(x, y) for x in xs, y in ys]
+            # This should transform to the coordinate system `transformed` is in,
+            # which is pre model_f32c application, not pre model application
             planes = if Makie.is_data_space(space)
                 to_model_space(model, clip_planes)
             else
@@ -197,7 +207,7 @@ function is_regularly_spaced(arr)
 end
 
 function _draw_grid_rects(ctx, xys, nx_cells, ny_cells, colors, indexer)
-    return @inbounds for cx in 1:nx_cells, cy in 1:ny_cells
+    @inbounds for cx in 1:nx_cells, cy in 1:ny_cells
         p1 = xys[cx, cy]
         p2 = xys[cx + 1, cy]
         p3 = xys[cx + 1, cy + 1]
@@ -205,6 +215,17 @@ function _draw_grid_rects(ctx, xys, nx_cells, ny_cells, colors, indexer)
         if isnan(p1) || isnan(p2) || isnan(p3) || isnan(p4)
             continue
         end
+
+        # Rectangles and polygons that are directly adjacent usually show
+        # white lines between them due to anti aliasing. To avoid this we
+        # increase their size slightly.
+        # For 3D compatibility (and rotation, inversion/mirror) we pad cells
+        # using directional vectors, not along x/y directions.
+        # To avoid shifting cells we only pad them on the +i, +j side, which
+        # gets covered by later cells.
+        # To avoid enlarging the final column and row of the heatmap, the
+        # last set of cells is not padded. (i != ni), (j != nj)
+
         color = colors[indexer(cx, cy)]
         if alpha(color) == 1
             v1 = normalize(p2 - p1)
@@ -213,6 +234,7 @@ function _draw_grid_rects(ctx, xys, nx_cells, ny_cells, colors, indexer)
             p3 += Float32(cx != nx_cells) * v1 + Float32(cy != ny_cells) * v2
             p4 += Float32(cy != ny_cells) * v2
         end
+
         Cairo.set_line_width(ctx, 0)
         Cairo.move_to(ctx, p1[1], p1[2])
         Cairo.line_to(ctx, p2[1], p2[2])
@@ -222,4 +244,5 @@ function _draw_grid_rects(ctx, xys, nx_cells, ny_cells, colors, indexer)
         Cairo.set_source_rgba(ctx, rgbatuple(color)...)
         Cairo.fill(ctx)
     end
+    return
 end

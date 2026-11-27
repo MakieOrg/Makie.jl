@@ -764,7 +764,7 @@ end
 
 function convert_arguments(::Type{<:Heatmap}, image::Resampler)
     x, y, _ = convert_arguments(Heatmap, image.data)
-    return (x, y, image)
+    return x, y, image
 end
 
 function convert_arguments(::Type{<:Image}, image::Resampler; transpose = nothing)
