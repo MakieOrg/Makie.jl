@@ -32,28 +32,23 @@ image(load(assetpath("cow.png")); axis = (; aspect = DataAspect()))
 
 ### Handling different image layouts
 
-`orientation` is a tuple `(d1, d2)` giving the direction in which the first
-and second matrix index grow. Each entry is one of `:up`, `:down`, `:left`,
-`:right`, and exactly one must be vertical and one horizontal. The directions
-refer to the `yreversed = true` axis that `image` creates, so they match what
-you see on screen.
+The default layout is the one used by `FileIO.load`, NumPy, OpenCV and others:
+`image[i, j]` is the pixel in row `i` and column `j`, so the first index runs
+along y and the second along x. Pass `transpose = true` for matrices stored the
+other way around, with the first index along x like in `heatmap`.
 
-The default `orientation = (:down, :right)` is the usual image layout used by
-`FileIO.load`, NumPy, OpenCV and others: `image[1, 1]` is the top-left pixel,
-rows go down and columns go right. If your image was stored differently, for
-example because it was recorded by an unusual scientific instrument, you may
-need to adjust `orientation`.
+The pixel `image[1, 1]` always sits at the start of the x and y ranges. Which
+corner of the screen that is depends on the axis: the `yreversed = true` axis
+that `image` creates puts it at the top left. For a matrix whose first pixel
+belongs in another corner, reverse the axis directions instead, for example
+`xreversed = true` for pixels stored from right to left, or `yreversed = false`
+for rows stored from bottom to top. Neither this nor `transpose` copies the
+image data.
 
-Below is a downscaled cow rendered with four different `orientation` values.
-Each cell is labelled with its `(i, j)` index in the matrix, so following the
-labels shows in which direction each index grows. Note that `(:down, :right)`
-and `(:right, :down)` are not the same: in the first, `i` grows downward and
-`j` rightward, in the second `i` grows rightward and `j` downward (a transpose
-of the layout).
-
-Only `(:down, :right)` (the default) leads to a correct upright image of the
-cow; one of the other settings may be appropriate if the image you are
-dealing with was stored differently.
+Below is a downscaled cow rendered with four combinations of these settings.
+Each cell is labelled with its `(i, j)` index in the matrix. Only the first
+one shows the cow upright, the others are appropriate for images stored
+differently.
 
 ```@figure hide_code=true
 using FileIO
@@ -69,32 +64,19 @@ luminance(c) = let rgb = convert(Makie.Colors.RGB{Float32}, c)
 end
 
 img = pixelate(load(assetpath("cow.png")))
-h, w = size(img)
-vertical = (:up, :down)
-function cell_pos(i, j, orientation)
-    d1, d2 = orientation
-    if d1 in vertical
-        y = d1 === :down ? i : (h - i + 1)
-        x = d2 === :right ? j : (w - j + 1)
-    else
-        x = d1 === :right ? i : (h - i + 1)
-        y = d2 === :down ? j : (w - j + 1)
-    end
-    return Point2f(x, y)
-end
-getticks(n) = 1:n
+settings = [(false, false, true), (false, true, true), (false, false, false), (true, false, true)]
 
 f = Figure(size = (1100, 950))
-for (n, s) in enumerate([(:down, :right), (:down, :left), (:up, :right), (:right, :down)])
+for (n, (transpose, xreversed, yreversed)) in enumerate(settings)
     row, col = divrem(n - 1, 2) .+ (1, 1)
-    x_cells, y_cells = s[1] in vertical ? (w, h) : (h, w)
-    ax = Axis(f[row, col]; aspect = DataAspect(), title = "orientation = $(s)",
-        yreversed = true,
-        xticks = getticks(x_cells), yticks = getticks(y_cells),
+    nx, ny = transpose ? size(img) : reverse(size(img))
+    ax = Axis(f[row, col]; aspect = DataAspect(), xreversed, yreversed,
+        title = "transpose = $transpose, xreversed = $xreversed, yreversed = $yreversed",
+        xticks = 1:nx, yticks = 1:ny,
         xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
-    image!(ax, img; orientation = s, interpolate = false)
+    image!(ax, img; transpose, interpolate = false)
     indices = vec(CartesianIndices(img))
-    positions = [cell_pos(I[1], I[2], s) for I in indices]
+    positions = [Point2f(transpose ? Tuple(I) : reverse(Tuple(I))) for I in indices]
     labels = [string("(", I[1], ",", I[2], ")") for I in indices]
     colors = [luminance(img[I]) > 0.5 ? :black : :white for I in indices]
     text!(ax, positions; text = labels, align = (:center, :center),
@@ -105,11 +87,13 @@ f
 
 ### Plotting on top of images
 
-With the default `orientation` and no explicit bounds, the center of pixel
-`image[i, j]` is at `x = j`, `y = i`, and the image spans
-`0.5 .. size(image, 2) + 0.5` along x and `0.5 .. size(image, 1) + 0.5` along
-y. Because the axis is `yreversed`, y grows downward, so other plots in the
-same axis can use column and row indices directly as x and y.
+Without explicit bounds, the center of pixel `image[i, j]` is at `x = j`,
+`y = i`, and the image spans `0.5 .. size(image, 2) + 0.5` along x and
+`0.5 .. size(image, 1) + 0.5` along y. Because the axis is `yreversed`, y grows
+downward, so other plots in the same axis can use column and row indices
+directly as x and y. Note the order: a pixel found at `CartesianIndex(i, j)`
+is plotted at `(j, i)`. With `transpose = true` the order matches, and the
+center of `image[i, j]` is at `x = i`, `y = j`.
 
 ```@figure
 using FileIO
@@ -129,8 +113,8 @@ When you pass `image(xs, ys, mat)` with explicit `xs`/`ys`, those bounds are
 the outer edges of the image and replace the default extent, so
 `image(0 .. 1, 0 .. 1, mat)` fills exactly the unit square. Note that this
 differs from `heatmap`, where such bounds give the centers of the first and
-last cells. `orientation` still determines `orientation` still determines
-the direction each array dim runs on the quad and `image` still sets
-`yreversed = true` as an axis hint. If the explicit y bounds are meant to be
-shown the conventional way (low y at the bottom), set `yreversed = false`
-yourself.
+last cells. `image[1, 1]` sits at the start of both ranges, so on an axis
+with normal y direction, `image!(ax, (0, 1), (1, 0), mat)` places the first
+row at the top. `image` still sets `yreversed = true` as an axis hint.
+If the explicit y bounds are meant to be shown the conventional way (low y at
+the bottom), set `yreversed = false` yourself.
