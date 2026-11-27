@@ -140,6 +140,11 @@ mutable struct Scene <: AbstractScene
     """
     current_screens::Vector{MakieScreen}
 
+    """
+    Controls how the scene renders in GLMakie
+    """
+    render_graph::RenderGraph
+
     # Attributes
     backgroundcolor::Observable{RGBAf}
     visible::Observable{Bool}
@@ -187,6 +192,7 @@ mutable struct Scene <: AbstractScene
             theme,
             children,
             current_screens,
+            default_render_graph(), # TODO: connect to theme
             backgroundcolor,
             visible,
             ssao,

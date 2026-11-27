@@ -666,7 +666,7 @@ end
             mesh!(overlay, Rect2f(29, 29, 9, 9); ssao = true, color = :green)
         end
 
-        pipeline = Makie.default_pipeline(; ssao, oit)
+        pipeline = Makie.default_render_graph(; ssao, oit)
         img = colorbuffer(root; px_per_unit = 1, render_pipeline = pipeline)
         @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0, 0.5); atol = 4 / 255)
         @test pick(root, Point2f(40, 40))[1] === front

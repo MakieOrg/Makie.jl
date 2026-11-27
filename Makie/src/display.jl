@@ -55,16 +55,13 @@ function delete_screen!(scene::Scene, screen::MakieScreen)
 end
 
 function render_pipeline_compat!(target, source, defaults)
-    if haskey(source, :render_pipeline)
-        target[:render_pipeline] = source[:render_pipeline]
-    elseif any(in(keys(source)), (:ssao, :fxaa, :oit)) ||
-            (to_value(defaults[:render_pipeline]) == automatic)
-        ssao = to_value(get(source, :ssao, defaults[:ssao]))
-        fxaa = to_value(get(source, :fxaa, defaults[:fxaa]))
-        oit = to_value(get(source, :oit, defaults[:oit]))
-        target[:render_pipeline] = default_pipeline(; ssao, fxaa, oit)
+    if haskey(source, :global_render_graph)
+        target[:global_render_graph] = source[:global_render_graph]
+    elseif haskey(source, :fxaa) || (defaults[:global_render_graph] === automatic)
+        fxaa = get(source, :fxaa, defaults[:fxaa])
+        target[:global_render_graph] = default_global_render_graph(; fxaa)
     else
-        target[:render_pipeline] = to_value(defaults[:render_pipeline])
+        target[:global_render_graph] = defaults[:global_render_graph]
     end
     return
 end

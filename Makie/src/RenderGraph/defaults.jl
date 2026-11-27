@@ -2,6 +2,89 @@
 # render pipeline
 
 """
+    ScreenClearStage()
+
+Stage that represents the screen clearing done at the start of the global render graph.
+"""
+function ScreenClearStage()
+    return RenderStage(
+        :ScreenClear,
+        outputs = [
+            :depth => BufferFormat(1, BFT.depth24),
+            :color => BufferFormat(4, N0f8),
+            :objectid => BufferFormat(2, UInt32),
+        ]
+    )
+end
+
+"""
+    SceneProxyStage([; inputs, outputs])
+
+Acts as a proxy for scene render graphs within the global render graph.
+
+Defines the inputs and outputs each scene render graph may have. By default both
+contain an RGBA8 :color, a Vec2{UInt32} :objectid and a depth24 depth buffer.
+
+Also defines how scenes are iterated in the backend.
+"""
+function SceneProxyStage(;
+        inputs = [
+            :color => BufferFormat(4, N0f8),
+            :depth => BufferFormat(1, BFT.depth24),
+            :objectid => BufferFormat(2, UInt32)
+        ],
+        outputs = [
+            :color => BufferFormat(4, N0f8),
+            :depth => BufferFormat(1, BFT.depth24),
+            :objectid => BufferFormat(2, UInt32)
+        ]
+    )
+
+    return RenderStage(:SceneProxy, inputs, outputs,)
+end
+
+"""
+    InputStage([inputs])
+
+A Stage that represents the inputs of a RenderGraph.
+
+If no `inputs` are passed they remain empty.
+
+This stage is removed during the lowering process. It's purpose is to act as an
+interface with the SceneProxyStage in the global render graph. I.e. the inputs
+set here will define which inputs from the SceneProxyStage are forwarded to the
+parent RenderGraph
+"""
+function InputStage(outputs = [
+        :color => BufferFormat(4, N0f8),
+        :objectid => BufferFormat(2, UInt32),
+        :depth => BufferFormat(1, BFT.depth24)
+    ])
+    return RenderStage(:InputStage, outputs = outputs)
+end
+
+"""
+    OutputStage([outputs])
+
+A Stage that represents the outputs of a RenderGraph.
+
+If no `outputs` are passed, the `OutputStage` adds a default color and
+objectid buffer.
+
+This stage is removed during the lowering process. It's purpose is to act as an
+interface with the SceneProxyStage in the global render graph. I.e. the outputs
+set here will define which outputs from the SceneProxyStage are connected to the
+parent RenderGraph.
+"""
+function OutputStage(inputs = [
+        :color => BufferFormat(4, N0f8),
+        :objectid => BufferFormat(2, UInt32),
+        :depth => BufferFormat(1, BFT.depth24)
+    ])
+    return RenderStage(:OutputStage, inputs = inputs)
+end
+
+"""
     SortStage()
 
 Sorts plots based on the z translation of their model matrix.
@@ -202,14 +285,48 @@ function MSAAResolveStage(source_stage::RenderStage)
     return RenderStage(:MSAAResolve; inputs, outputs)
 end
 
+################################################################################
+# Default RenderGraphs
+################################################################################
+
+function default_global_render_graph(; fxaa = true)
+    graph = RenderGraph()
+
+    clear = push!(graph, ScreenClearStage())
+    proxy = push!(graph, SceneProxyStage())
+    if fxaa
+        _fxaa = push!(graph, FXAAStage(filter_in_shader = true))
+    end
+    display = push!(graph, DisplayStage())
+
+
+    connect!(graph, clear, proxy, :color)
+    if fxaa
+        connect!(graph, clear, _fxaa, :color)
+        connect!(graph, proxy, _fxaa, :color)
+        connect!(graph, _fxaa, display, :color)
+    else
+        connect!(graph, clear, display, :color)
+        connect!(graph, proxy, display, :color)
+    end
+    connect!(graph, :objectid)
+    connect!(graph, :depth)
+
+
+    return graph
+end
+
+
 """
-    default_pipeline([ssao = false, fxaa = true, oit = true])
+    default_render_graph([ssao = false, fxaa = true, oit = true])
 
 Sets up the default render pipeline. Keyword arguments can be used to turn
 on different postprocessing effects.
 """
-function default_pipeline(; ssao = false, fxaa = true, oit = true)
+function default_render_graph(; ssao = false, fxaa = true, oit = true)
     pipeline = RenderGraph()
+
+    input = push!(pipeline, InputStage())
     push!(pipeline, SortStage())
     clear = push!(pipeline, SceneClearStage())
 
@@ -228,29 +345,34 @@ function default_pipeline(; ssao = false, fxaa = true, oit = true)
     else
         render3 = push!(pipeline, PlotRenderStage(transparency = true))
     end
-    if fxaa
-        _fxaa = push!(pipeline, FXAAStage(filter_in_shader = true))
-    end
-    display = push!(pipeline, DisplayStage())
+    # Note for future:
+    # For scene clipping, transformation, etc a stage could be added before
+    # OutputStage that applies those things. Anything that currently connects
+    # to output would connect to it instead, and it would connect to output
+    # instead.
+    # We could also do blending in that stage to make translucent
+    # scene background colors useful
+    output = push!(pipeline, OutputStage())
 
 
     if ssao
         connect!(pipeline, render1, _ssao)
-        connect!(pipeline, _ssao, fxaa ? _fxaa : display, :color)
+        connect!(pipeline, _ssao, output, :color)
     end
-    connect!(pipeline, clear, ssao ? _ssao : (fxaa ? _fxaa : display))
-    connect!(pipeline, render2, fxaa ? _fxaa : display)
+    connect!(pipeline, clear, ssao ? _ssao : output)
+    connect!(pipeline, render2, output)
     if oit
         connect!(pipeline, render3, _oit)
-        connect!(pipeline, _oit, fxaa ? _fxaa : display, :color)
+        connect!(pipeline, _oit, output, :color)
     else
-        connect!(pipeline, render3, fxaa ? _fxaa : display, :color)
-    end
-    if fxaa
-        connect!(pipeline, _fxaa, display, :color)
+        connect!(pipeline, render3, output, :color)
     end
     connect!(pipeline, :objectid)
     connect!(pipeline, :depth)
+
+    # Protect the accumulation buffers from being reused/overwritten/cleared.
+    # Is this a must?
+    connect!(pipeline, input, output)
 
     return pipeline
 end

@@ -3,10 +3,16 @@ struct GLScene
     scene::Scene
     obsfuncs::Vector{ObserverFunction} # for cleanup
     renderobjects::Vector{RenderObject} # lowered plots
+    render_pipeline::GLRenderGraph
 end
 
-GLScene(scene, obsfuncs) = GLScene(scene, obsfuncs, Vector{RenderObject}())
-GLScene(scene) = GLScene(scene, Vector{ObserverFunction}(), Vector{RenderObject}())
+function GLScene(scene, obsfuncs, pipeline)
+    return GLScene(scene, obsfuncs, Vector{RenderObject}(), pipeline)
+end
+
+function Base.show(io::IO, s::GLScene)
+    print(io, "GLScene(", length(s.renderobjects), " render objects)")
+end
 
 """
     unsafe_empty!(glscene::GLScene)
@@ -33,6 +39,10 @@ struct RenderContext
     # flattened scene tree represented as GLScenes containing renderobjects
     # sorted back (root scene) to front
     scenes::Vector{GLScene}
+
+    # This is the "global" render pipeline, which takes care of the frame setup
+    # and completion.
+    render_pipeline::GLRenderGraph
 end
 
 function Base.show(io::IO, ctx::RenderContext)
@@ -49,10 +59,15 @@ function Base.show(io::IO, ::MIME"text/plain", ctx::RenderContext)
 end
 
 # Create an empty render context.
-RenderContext() = RenderContext(Dict{UInt64, Int}(), Vector{GLScene}())
+RenderContext() = RenderContext(Dict{UInt64, Int}(), Vector{GLScene}(), GLRenderGraph())
+
+function destroy!(ctx::RenderContext, preserve = UInt32[])
+    destroy!(ctx.render_pipeline, preserve)
+    foreach(glscene -> destroy!(glscene.render_pipeline, preserve), ctx.scenes)
+end
 
 # We don't take care of cleaning up render objects here!
-function unsafe_empty!(ctx::RenderContext)
+function unsafe_empty!(ctx::RenderContext, preserve = UInt32[])
     empty!(ctx.scene_to_gl_scene)
     foreach(unsafe_empty!, ctx.scenes)
     empty!(ctx.scenes)
@@ -67,7 +82,9 @@ Base.isempty(ctx::RenderContext) = isempty(ctx.scenes)
 Empties the render context and refills it according to the given scene tree.
 """
 function recreate!(ctx::RenderContext, screen, root::Scene)
-    unsafe_empty!(ctx)
+    # TODO: Can we do this more cleanly?
+    preserve = UInt32[tex.id for tex in screen.framebuffer_manager.buffers]
+    unsafe_empty!(ctx, preserve)
 
     Makie.collect_scenes!(ctx, root) do ctx, scene
         # Map scene to its index in the scenes array (1-based)
@@ -81,7 +98,8 @@ function recreate!(ctx::RenderContext, screen, root::Scene)
             scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
         )
 
-        gl_scene = GLScene(scene, obsfuncs)
+        render_pipeline = GLRenderGraph(screen, scene.render_graph)
+        gl_scene = GLScene(scene, obsfuncs, render_pipeline)
         push!(ctx.scenes, gl_scene)
     end
 
@@ -116,8 +134,10 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
     )
 
+    render_pipeline = GLRenderGraph(screen, scene.render_graph)
+
     # Create new GLScene and insert after previous
-    new_gl_scene = GLScene(scene, obsfuncs)
+    new_gl_scene = GLScene(scene, obsfuncs, render_pipeline)
     insert!(ctx.scenes, prev_idx + 1, new_gl_scene)
     ctx.scene_to_gl_scene[objectid(scene)] = prev_idx + 1
 
@@ -132,8 +152,9 @@ function delete_scene!(ctx::RenderContext, scene::Scene)
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
 
-    # Disconnect scene
+    # Disconnect scene and clean up render pipeline objects
     foreach(off, ctx.scenes[scene_idx].obsfuncs)
+    destroy!(ctx.scenes[scene_idx].render_pipeline)
 
     # Remove the GLScene from the scenes array
     deleteat!(ctx.scenes, scene_idx)
@@ -145,13 +166,16 @@ function delete_scene!(ctx::RenderContext, scene::Scene)
     return
 end
 
-function insert_robj!(ctx::RenderContext, scene::Scene, robj::RenderObject)
+function insert_robj!(screen, ctx::RenderContext, scene::Scene, robj::RenderObject, plot)
     if !haskey(ctx.scene_to_gl_scene, objectid(scene))
         @error "Failed to insert robj because parent scene is missing"
     end
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
-    push!(ctx.scenes[scene_idx].renderobjects, robj)
+    glscene = ctx.scenes[scene_idx]
+    push!(glscene.renderobjects, robj)
+    initialize_renderobject!(screen, glscene, robj, plot)
+
     return
 end
 
@@ -162,5 +186,19 @@ function delete_robj!(ctx::RenderContext, scene::Scene, robj::RenderObject)
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
     filter!(x -> x !== robj, ctx.scenes[scene_idx].renderobjects)
+    return
+end
+
+function Base.resize!(ctx::RenderContext, w, h)
+    resize!(ctx.render_pipeline, w, h)
+    foreach(gls -> resize!(gls.render_pipeline, w, h), ctx.scenes)
+    return
+end
+
+function replace_buffer!(ctx::RenderContext, old, new)
+    replace_buffer!(ctx.render_pipeline, old, new)
+    for glscene in ctx.scenes
+        replace_buffer!(glscene.render_pipeline, old, new)
+    end
     return
 end

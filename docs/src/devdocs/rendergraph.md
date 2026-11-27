@@ -101,8 +101,8 @@ f
 To return to the default pipeline we need to switch back to it:
 
 ```@figure backend=GLMakie
-GLMakie.activate!(render_pipeline = Makie.default_pipeline())
-GLMakie.activate!(render_pipeline = Makie.default_pipeline(), px_per_unit = 1) # hide
+GLMakie.activate!(render_pipeline = Makie.default_render_graph())
+GLMakie.activate!(render_pipeline = Makie.default_render_graph(), px_per_unit = 1) # hide
 
 f,a,p = scatter(Circle(Point2f(0), 1.2))
 mesh!(a, Circle(Point2f(0), 0.9))
@@ -224,7 +224,7 @@ GLMakie.activate!(render_pipeline = pipeline, px_per_unit = 1) # hide
 
 f,a,p = image(rotr90(Makie.loadasset("cow.png")))
 img = colorbuffer(f) # hide
-GLMakie.activate!(render_pipeline = Makie.default_pipeline()) # hide
+GLMakie.activate!(render_pipeline = Makie.default_render_graph()) # hide
 GLMakie.closeall() # hide
 scene = Scene() # hide
 image!(scene, -1..1, -1..1, rotr90(img)) # hide

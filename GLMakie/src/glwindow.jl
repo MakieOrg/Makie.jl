@@ -28,20 +28,18 @@ mutable struct FramebufferManager
     size::NTuple{2, Int}
 
     buffers::Vector{Texture}
-    # TODO: Consider removing this and handling resize and deletion in framebuffer.
-    # This might be useful to allow half-resolution rendering for example.
-    children::Vector{GLFramebuffer}
+    framebuffers::Dict{UInt64, GLFramebuffer}
 end
 
-Makie.@noconstprop function FramebufferManager(context, fb_size::NTuple{2, Int})
-    return FramebufferManager(context, fb_size, Texture[], GLFramebuffer[])
+function FramebufferManager(context, fb_size::NTuple{2, Int})
+    return FramebufferManager(context, fb_size, Texture[], Dict{UInt64, GLFramebuffer}())
 end
 
 Base.size(manager::FramebufferManager) = manager.size
-Base.isempty(manager::FramebufferManager) = isempty(manager.children)
+Base.isempty(manager::FramebufferManager) = isempty(manager.framebuffers)
 GLAbstraction.get_buffer(fb::FramebufferManager, idx::Int) = fb.buffers[idx]
-GLAbstraction.bind(fb::FramebufferManager) = GLAbstraction.bind(fb.children[end])
-display_framebuffer(fb::FramebufferManager) = last(fb.children)
+# GLAbstraction.bind(fb::FramebufferManager) = GLAbstraction.bind(fb.children[end])
+# display_framebuffer(fb::FramebufferManager) = last(fb.children)
 
 function Base.resize!(manager::FramebufferManager, w::Int, h::Int)
     gl_switch_context!(manager.context)
@@ -57,15 +55,28 @@ function destroy!(manager::FramebufferManager)
     GLAbstraction.require_context_no_error(ctx)
 
     GLAbstraction.free.(manager.buffers)
-    GLAbstraction.free.(manager.children)
+    GLAbstraction.free.(values(manager.framebuffers))
     empty!(manager.buffers)
-    empty!(manager.children)
+    empty!(manager.framebuffers)
     return
 end
 
 function Base.push!(manager::FramebufferManager, tex::Texture)
     push!(manager.buffers, tex)
     return manager
+end
+
+function framebuffer_key(attachment_indices)
+    key = UInt64(0)
+    @assert length(attachment_indices) < 20 "You can't even have that many attachments in one framebuffer"
+    offset = 0
+    for idx in attachment_indices
+        @assert 0 < idx < 10_001 "We currently allow at most 10000 unique textures to be used as framebuffer attachments"
+        key += offset + idx
+        # This offset rule makes the 1..10k indices we allow per slot not overlap with other slots.
+        offset = 2 * offset + 10_000
+    end
+    return key
 end
 
 """
@@ -78,31 +89,46 @@ attachments are referenced to by index and named with a Symbol via
 This function is mainly meant to be used with the inputs or outputs of a
 `stage::LoweredStage`. For example: `generate_buffers(manager, stage.inputs)`.
 """
-Makie.@noconstprop function generate_framebuffer(manager::FramebufferManager, name2idx::Vector{Pair{Symbol, Int64}})
-    filter!(fb -> fb.id != 0, manager.children) # cleanup?
+function generate_framebuffer(manager::FramebufferManager, name2idx::Vector{Pair{Symbol, Int64}})
+    # filter!(kv -> kv[2].id != 0, manager.framebuffers) # unnecessary cleanup?
 
-    fb = GLFramebuffer(manager.context, size(manager))
+    key = framebuffer_key(last.(name2idx))
+    return get!(manager.framebuffers, key) do
+        fb = GLFramebuffer(manager.context, size(manager))
 
-    for (name, idx) in name2idx
-        haskey(fb, name) && error("Can't add duplicate buffer $name")
+        for (name, idx) in name2idx
+            haskey(fb, name) && error("Can't add duplicate buffer $name")
 
-        buffer = manager.buffers[idx]
+            buffer = manager.buffers[idx]
 
-        if buffer.format == GL_DEPTH_STENCIL
-            attach_depthstencilbuffer(fb, name, buffer)
-        elseif buffer.format == GL_DEPTH_COMPONENT
-            attach_depthbuffer(fb, name, buffer)
-        elseif buffer.format == GL_STENCIL
-            attach_stencilbuffer(fb, name, buffer)
-        else
-            attach_colorbuffer(fb, name, buffer)
+            if buffer.format == GL_DEPTH_STENCIL
+                attach_depthstencilbuffer(fb, name, buffer)
+            elseif buffer.format == GL_DEPTH_COMPONENT
+                attach_depthbuffer(fb, name, buffer)
+            elseif buffer.format == GL_STENCIL
+                attach_stencilbuffer(fb, name, buffer)
+            else
+                attach_colorbuffer(fb, name, buffer)
+            end
+        end
+
+        return fb
+    end
+end
+
+function replace_buffer!(manager::FramebufferManager, idx::Integer, new::Texture{T, 2}) where {T}
+    old = manager.buffers[idx]
+    ShaderAbstractions.switch_context!(manager.context)
+    for fb in values(manager.framebuffers)
+        for (i, tex) in enumerate(fb.buffers)
+            tex === old && GLAbstraction.replace_attachment!(fb, i, new)
         end
     end
-
-    push!(manager.children, fb)
-
-    return fb
+    manager.buffers[idx] = new
+    GLAbstraction.free(old)
+    return
 end
+
 
 struct MonitorProperties
     name::String

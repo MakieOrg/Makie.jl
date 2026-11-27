@@ -191,7 +191,7 @@ end
 # The kernel uses random which creates differences between CI runs without using
 # StableRNG
 function ssao_pipeline()
-    pipeline = Makie.default_pipeline(ssao = true)
+    pipeline = Makie.default_render_graph(ssao = true)
     attr = pipeline.stages[4].attributes
     attr[:kernel] = Makie.generate_ssao_kernel(
         attr[:N_samples][], attr[:lerp_min][], attr[:lerp_max][], RNG.STABLE_RNG
@@ -335,7 +335,7 @@ GLMakie.activate!(render_pipeline = Makie.automatic)
     screen = display(scene, render_pipeline = Makie.minimal_render_pipeline(), visible = false)
     img1 = copy(colorbuffer(screen))
     id = screen.render_context.scenes[1].renderobjects[1].id
-    screen = display(scene, render_pipeline = Makie.default_pipeline(), visible = false)
+    screen = display(scene, render_pipeline = Makie.default_render_graph(), visible = false)
     img2 = copy(colorbuffer(screen))
     # renderobjects should not get destroyed here, so ids should persist
     @test id == screen.render_context.scenes[1].renderobjects[1].id

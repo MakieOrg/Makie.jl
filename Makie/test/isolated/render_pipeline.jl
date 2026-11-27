@@ -2,7 +2,7 @@ using Makie
 using Makie: BufferFormat, N0f8, is_compatible, BFT
 using Makie: RenderStage, get_input_format, get_output_format
 using Makie: RenderGraph, connect!
-using Makie: generate_buffers, default_pipeline
+using Makie: generate_buffers, default_render_graph
 
 @testset "Render RenderGraph" begin
 
@@ -680,7 +680,7 @@ using Makie: generate_buffers, default_pipeline
     end
 
     @testset "default pipeline" begin
-        pipeline = default_pipeline()
+        pipeline = default_render_graph()
 
         # These directly check what the call should construct. (This indirectly
         # also checks that connect!() works for pipelines)
