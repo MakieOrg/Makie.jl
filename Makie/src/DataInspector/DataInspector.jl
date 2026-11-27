@@ -836,21 +836,9 @@ function update_indicator!(di::DataInspector, element::PlotElement{<:Union{Image
         update!(indicator; arg1 = p3d, color = color, visible = true)
         return indicator
     else
-        # TODO: Should this be a function?
         i, j = Tuple(accessor(element).index)
 
-        plot = get_plot(element)
-        if !haskey(plot, :x_transformed)
-            add_computation!(plot.attributes, parent_scene(plot), Val(:heatmap_transform))
-        end
-        cells = size(plot.image[])
-        if plot isa Image
-            i, j = Makie.image_dims_to_xy(plot.transpose[], i, j)
-            cells = Makie.image_dims_to_xy(plot.transpose[], cells...)
-        end
-        bbox = _pixelated_image_bbox(
-            plot.x_transformed[], plot.y_transformed[], cells, i, j, plot isa Heatmap
-        )
+        bbox = pixel_indicator_bbox(get_plot(element), i, j)
         ps = to_ndim.(Point3d, convert_arguments(Lines, bbox)[1], 0)
         indicator = get_indicator_plot(di, Lines)
         update!(indicator, arg1 = ps, visible = true)

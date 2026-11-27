@@ -114,7 +114,11 @@ function closest_point_on_line_interpolation_2D(A::Point2f, B::Point2f, P::Point
     return clamp(f, 0.0f0, 1.0f0)
 end
 
-get_picked_model_space_rect(plot::Image, idx) = Rect2d(model_space_boundingbox(plot))
+# Signed rect from the `image[1, 1]` corner, so reversed bounds keep their direction.
+function get_picked_model_space_rect(plot::Image, idx)
+    p00, _, p11, _ = plot.positions_transformed_f32c[]
+    return Rect2d(Point2d(p00[1], p00[2]), Vec2d(p11[1] - p00[1], p11[2] - p00[2]))
+end
 
 function get_picked_model_space_rect(plot::Heatmap, idx)
     # make sure x/y_transformed_f32c exist
