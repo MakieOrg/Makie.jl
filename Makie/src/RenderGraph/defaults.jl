@@ -29,13 +29,13 @@ Also defines how scenes are iterated in the backend.
 """
 function SceneProxyStage(;
         inputs = [
-            :color => BufferFormat(4, N0f8),
             :depth => BufferFormat(1, BFT.depth24),
+            :color => BufferFormat(4, N0f8),
             :objectid => BufferFormat(2, UInt32)
         ],
         outputs = [
-            :color => BufferFormat(4, N0f8),
             :depth => BufferFormat(1, BFT.depth24),
+            :color => BufferFormat(4, N0f8),
             :objectid => BufferFormat(2, UInt32)
         ]
     )
@@ -56,9 +56,9 @@ set here will define which inputs from the SceneProxyStage are forwarded to the
 parent RenderGraph
 """
 function InputStage(outputs = [
+        :depth => BufferFormat(1, BFT.depth24),
         :color => BufferFormat(4, N0f8),
         :objectid => BufferFormat(2, UInt32),
-        :depth => BufferFormat(1, BFT.depth24)
     ])
     return RenderStage(:InputStage, outputs = outputs)
 end
@@ -77,9 +77,9 @@ set here will define which outputs from the SceneProxyStage are connected to the
 parent RenderGraph.
 """
 function OutputStage(inputs = [
+        :depth => BufferFormat(1, BFT.depth24),
         :color => BufferFormat(4, N0f8),
         :objectid => BufferFormat(2, UInt32),
-        :depth => BufferFormat(1, BFT.depth24)
     ])
     return RenderStage(:OutputStage, inputs = inputs)
 end
@@ -99,7 +99,7 @@ Clears the color and depth buffer based on the `clear` values of scenes.
 function SceneClearStage()
     return RenderStage(
         :SceneClear,
-        outputs = [:color => BufferFormat(4, N0f8), :depth => BufferFormat(1, BFT.depth24)]
+        outputs = [:depth => BufferFormat(1, BFT.depth24), :color => BufferFormat(4, N0f8)]
     )
 end
 

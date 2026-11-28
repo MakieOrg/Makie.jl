@@ -230,9 +230,9 @@ function prepare_buffer_processing(graph::RenderGraph)
         end
     end
 
-    # Sort endpoints so that we start with the least reusable arrays
-    # sort!(endpoints, by = t -> max(0, t[2] - t[1]), rev = true)
+    # Sort endpoints so that we start with the least reusable arrays (and bigger types)
     sort!(endpoints, by = t -> format_complexity(formats[t[3]]), rev = true)
+    sort!(endpoints, by = t -> max(0, t[2] - t[1]), rev = true)
 
     return endpoints
 end
@@ -253,7 +253,7 @@ function optimize_buffers!(buffers::Vector{BufferFormat}, graph::RenderGraph, ta
     remap = fill(-1, length(formats))
     # Logs availability of buffers between each stage. buffers[i] is available
     # between stage n and n+1 if availability[n] & (1 << (i-1)) > 0
-    availability = fill(UInt64(0), length(stages) - 1)
+    availability = fill(UInt64(0), max(0, length(stages) - 1))
 
     optimize_buffers!(buffers, remap, availability, graph, tasks)
 
@@ -292,6 +292,43 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
     N = length(stages)
     changed_buffers = false
 
+    # prepass - handle overlapping buffers that have nothing to reuse
+    for (start, stop, format_idx) in tasks
+        format = formats[format_idx]
+
+        if start == 1 && stop == N
+            push!(buffers, format)
+            remap[format_idx] = length(buffers)
+            changed_buffers = true
+        else
+            # search for reusable buffer.
+            # If bit i is 1 for all transition from start to stop, then buffer i
+            # is available for reuse in that region.
+            mask = ~UInt64(0)
+            for i in start:stop-1
+                mask = mask & availability[i]
+            end
+
+            if mask == 0
+                # no buffer available so add a new one
+                push!(buffers, format)
+                f = length(buffers)
+                remap[format_idx] = f
+                # A buffer that's written and read between node n and m fills gaps
+                # n .. m-1. Since a shader writing pixel (i, j) may read its inputs
+                # at any coordinate, the buffer written to must not be the same as
+                # the buffer being read. So the blocked connection slots extend to
+                # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
+                mark_buffer_available!(availability, 1 : (start - 2), f)
+                mark_buffer_available!(availability, (stop + 1) : length(availability), f)
+                changed_buffers = true
+            end
+        end
+    end
+
+    # remove handled tasks
+    filter!(t -> remap[t[3]] == -1, tasks)
+
     for (start, stop, format_idx) in tasks
         format = formats[format_idx]
 
@@ -311,7 +348,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             if mask != 0
                 # found at least one available buffer, check compatibility
                 best_idx = -1
-                best_cost = format_complexity(format)
+                best_cost = 8 * format_complexity(format)
 
                 # reverse iteration so ties prefer the more densely used buffers
                 for i in length(buffers):-1:1
@@ -319,7 +356,10 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
                     available = mask & (UInt64(1) << (i - 1)) > 0
                     if available && is_compatible(buffers[i], format)
                         # check if it costs less to reuse the buffer than to add a new one
-                        cost = format_complexity(buffers[i], format) - format_complexity(buffers[i])
+                        cost = 8 * (format_complexity(buffers[i], format) - format_complexity(buffers[i]))
+                        # filling a buffer larger than needed should be punished
+                        # but not as much as allocating more memory
+                        cost += max(0, format_complexity(buffers[i]) - format_complexity(format))
                         if cost <= best_cost
                             best_idx = i
                             best_cost = cost
@@ -350,7 +390,6 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             mark_buffer_available!(availability, (stop + 1) : length(availability), f)
             changed_buffers = true
         end
-
     end
 
     return changed_buffers

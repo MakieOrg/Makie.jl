@@ -387,7 +387,7 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     screen.scalefactor[] = !isnothing(config.scalefactor) ? config.scalefactor : scale_factor(glw)
     screen.px_per_unit[] = !isnothing(config.px_per_unit) ? config.px_per_unit : screen.scalefactor[]
 
-    changed = screen.config.global_render_graph != config.global_render_graph
+    changed = isnothing(screen.config) || (screen.config.global_render_graph != config.global_render_graph)
     if changed || isempty(screen.render_context.render_pipeline.stages)
         set_render_pipeline!(screen, config.global_render_graph)
     end
@@ -575,7 +575,7 @@ function Base.delete!(screen::Screen, scene::Scene)
         delete!(screen, scene, plot)
     end
     filter!(x -> x !== screen, scene.current_screens)
-    delete_scene!(screen.render_context, scene)
+    delete_scene!(screen, screen.render_context, scene)
     return
 end
 

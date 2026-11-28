@@ -144,7 +144,7 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
     return
 end
 
-function delete_scene!(ctx::RenderContext, scene::Scene)
+function delete_scene!(screen, ctx::RenderContext, scene::Scene)
     if !haskey(ctx.scene_to_gl_scene, objectid(scene))
         # @warn "delete_scene! called on untracked scene"
         return
@@ -154,7 +154,7 @@ function delete_scene!(ctx::RenderContext, scene::Scene)
 
     # Disconnect scene and clean up render pipeline objects
     foreach(off, ctx.scenes[scene_idx].obsfuncs)
-    destroy!(ctx.scenes[scene_idx].render_pipeline)
+    destroy!(ctx.scenes[scene_idx].render_pipeline, [x.id for x in screen.framebuffer_manager.buffers])
 
     # Remove the GLScene from the scenes array
     deleteat!(ctx.scenes, scene_idx)
