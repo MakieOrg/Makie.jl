@@ -183,7 +183,7 @@ end
 function GLAbstraction.require_context_no_error(ctx, current = ShaderAbstractions.current_context())
     msg = check_context(ctx)
     msg !== nothing && return msg
-    ctx !== current && return "Context $ctx must be current, but $current is."
+    ctx.handle !== current.handle && return "Context $ctx must be current, but $current is."
     return nothing
 end
 
