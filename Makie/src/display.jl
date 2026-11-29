@@ -55,6 +55,9 @@ function delete_screen!(scene::Scene, screen::MakieScreen)
 end
 
 function render_pipeline_compat!(target, source, defaults)
+    haskey(source, :render_pipeline) && throw(ArgumentError(
+        "Use global_render_graph for screen stages and scene_render_graph for the default scene stages."
+    ))
     if haskey(source, :global_render_graph)
         target[:global_render_graph] = source[:global_render_graph]
     elseif haskey(source, :fxaa) || (defaults[:global_render_graph] === automatic)
@@ -86,7 +89,7 @@ function merge_screen_config(::Type{Config}, _config::Dict) where {Config}
     backend = parentmodule(Config)
     key = nameof(backend)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
-    # To not deprecate ssao, fxaa, oit:
+    # Resolve the global graph from the fxaa setting when needed.
     if key == :GLMakie
         config = Dict{Symbol, Any}(_config)
         render_pipeline_compat!(config, _config, backend_defaults)

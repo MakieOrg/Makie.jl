@@ -403,6 +403,22 @@ function build_pipeline(connections...)
 end
 
 @testset "RenderGraph resolution" begin
+    @testset "Consecutive passes use distinct input and output buffers" begin
+        graph = RenderGraph()
+        color = [:color => BufferFormat(4, N0f8)]
+        source = push!(graph, RenderStage(:Source; outputs = color))
+        for name in (:First, :Second, :Third)
+            target = push!(graph, RenderStage(name; inputs = color, outputs = color))
+            connect!(graph, source, target, :color)
+            source = target
+        end
+        sink = push!(graph, RenderStage(:Sink; inputs = color))
+        connect!(graph, source, sink, :color)
+        lowered = Makie.LoweredRenderGraph(graph)
+        @test length(lowered.formats) == 2
+        @test all(stage -> only(stage.inputs).second != only(stage.outputs).second, lowered.stages[2:4])
+    end
+
     @testset "sanity checks" begin
         # Nothing to generate in an empty pipeline
         pipeline = RenderGraph()
@@ -829,8 +845,8 @@ end
             @test child.stages[2] == RenderStage(:ZSort)
             @test child.stages[3] == RenderStage(
                 :SceneClear, Dict{Symbol,Int}(), BufferFormat[],
-                Dict(:depth => 1, :color => 2),
-                [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8)],
+                Dict(:depth => 1, :color => 2, :objectid => 3),
+                [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
             )
             @test child.stages[4] == RenderStage(
                 :Render, Dict{Symbol,Int}(), BufferFormat[],
@@ -859,7 +875,7 @@ end
 
         @testset "Connectivity" begin
             @test length(child.formats) == 5
-            @test length(child.stageio2idx) == 18
+            @test length(child.stageio2idx) == 19
 
             # (stage_idx, io_idx), positive io_idx is an output, negative is an input
             found = Int[]
@@ -893,7 +909,7 @@ end
                 count += length(format_idxs)
             end
             @testset "objectid connections" begin
-                format_idxs = [child.stageio2idx[stageio] for stageio in [(1, 3), (4, 3), (5, 3), (7, -3)]]
+                format_idxs = [child.stageio2idx[stageio] for stageio in [(1, 3), (3, 3), (4, 3), (5, 3), (7, -3)]]
                 @test allequal(format_idxs)
                 @test child.formats[format_idxs[1]] == BufferFormat(2, UInt32)
                 push!(found, first(format_idxs))

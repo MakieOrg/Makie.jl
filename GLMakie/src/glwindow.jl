@@ -28,11 +28,11 @@ mutable struct FramebufferManager
     size::NTuple{2, Int}
 
     buffers::Vector{Texture}
-    framebuffers::Dict{UInt64, GLFramebuffer}
+    framebuffers::Dict{Tuple{Vararg{Pair{Symbol, Int}}}, GLFramebuffer}
 end
 
 function FramebufferManager(context, fb_size::NTuple{2, Int})
-    return FramebufferManager(context, fb_size, Texture[], Dict{UInt64, GLFramebuffer}())
+    return FramebufferManager(context, fb_size, Texture[], Dict())
 end
 
 Base.size(manager::FramebufferManager) = manager.size
@@ -69,19 +69,6 @@ function Base.push!(manager::FramebufferManager, tex::Texture)
     return manager
 end
 
-function framebuffer_key(attachment_indices)
-    key = UInt64(0)
-    @assert length(attachment_indices) < 20 "You can't even have that many attachments in one framebuffer"
-    offset = 0
-    for idx in attachment_indices
-        @assert 0 < idx < 10_001 "We currently allow at most 10000 unique textures to be used as framebuffer attachments"
-        key += offset + idx
-        # This offset rule makes the 1..10k indices we allow per slot not overlap with other slots.
-        offset = 2 * offset + 10_000
-    end
-    return key
-end
-
 """
     generate_framebuffer(manager, name_to_index)
 
@@ -92,11 +79,8 @@ attachments are referenced to by index and named with a Symbol via
 This function is mainly meant to be used with the inputs or outputs of a
 `stage::LoweredStage`. For example: `generate_buffers(manager, stage.inputs)`.
 """
-function generate_framebuffer(manager::FramebufferManager, name2idx::Vector{Pair{Symbol, Int64}})
-    # filter!(kv -> kv[2].id != 0, manager.framebuffers) # unnecessary cleanup?
-
-    key = framebuffer_key(last.(name2idx))
-    return get!(manager.framebuffers, key) do
+function generate_framebuffer(manager::FramebufferManager, name2idx::Vector{Pair{Symbol, Int}})
+    return get!(manager.framebuffers, Tuple(name2idx)) do
         fb = GLFramebuffer(manager.context, size(manager))
 
         for (name, idx) in name2idx
@@ -175,15 +159,16 @@ function ShaderAbstractions.native_context_alive(x::GLFW.Window)
 end
 
 function check_context(ctx)
-    !GLFW.is_initialized() && return "GLFW is not initialized, and therefore $ctx is invalid."
-    was_destroyed(ctx) && return "Context $ctx has been destroyed."
+    ctx isa GLFW.Window && !GLFW.is_initialized() && return "GLFW is not initialized, and therefore $ctx is invalid."
+    ShaderAbstractions.context_alive(ctx) || return "Context $ctx is no longer alive."
     return nothing
 end
 
 function GLAbstraction.require_context_no_error(ctx, current = ShaderAbstractions.current_context())
     msg = check_context(ctx)
     msg !== nothing && return msg
-    ctx.handle !== current.handle && return "Context $ctx must be current, but $current is."
+    matches = ctx isa GLFW.Window && current isa GLFW.Window ? ctx.handle === current.handle : ctx === current
+    matches || return "Context $ctx must be current, but $current is."
     return nothing
 end
 

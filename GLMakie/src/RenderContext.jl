@@ -67,7 +67,7 @@ function destroy!(ctx::RenderContext, preserve = UInt32[])
 end
 
 # We don't take care of cleaning up render objects here!
-function unsafe_empty!(ctx::RenderContext, preserve = UInt32[])
+function unsafe_empty!(ctx::RenderContext)
     empty!(ctx.scene_to_gl_scene)
     foreach(unsafe_empty!, ctx.scenes)
     empty!(ctx.scenes)
@@ -82,9 +82,12 @@ Base.isempty(ctx::RenderContext) = isempty(ctx.scenes)
 Empties the render context and refills it according to the given scene tree.
 """
 function recreate!(ctx::RenderContext, screen, root::Scene)
-    # TODO: Can we do this more cleanly?
-    preserve = UInt32[tex.id for tex in screen.framebuffer_manager.buffers]
-    unsafe_empty!(ctx, preserve)
+    preserve = [tex.id for tex in screen.framebuffer_manager.buffers]
+    for glscene in ctx.scenes
+        destroy!(glscene.render_pipeline, preserve)
+    end
+    unsafe_empty!(ctx)
+    default_graph = default_scene_graph(screen.config)
 
     Makie.collect_scenes!(ctx, root) do ctx, scene
         # Map scene to its index in the scenes array (1-based)
@@ -98,7 +101,7 @@ function recreate!(ctx::RenderContext, screen, root::Scene)
             scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
         )
 
-        render_pipeline = GLRenderGraph(screen, scene.render_graph)
+        render_pipeline = GLRenderGraph(screen, something(scene.render_graph, default_graph))
         gl_scene = GLScene(scene, obsfuncs, render_pipeline)
         push!(ctx.scenes, gl_scene)
     end
@@ -121,6 +124,8 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
 
     # Find index of previous GLScene
     prev_idx = ctx.scene_to_gl_scene[objectid(previous)]
+    graph = isnothing(scene.render_graph) ? default_scene_graph(screen.config) : scene.render_graph
+    render_pipeline = GLRenderGraph(screen, graph)
 
     # Update all scene-to-GLScene indices that are after the insertion point
     map!(v -> ifelse(v > prev_idx, v + 1, v), values(ctx.scene_to_gl_scene))
@@ -133,8 +138,6 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         scene.visible, scene.backgroundcolor, scene.clear,
         scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
     )
-
-    render_pipeline = GLRenderGraph(screen, scene.render_graph)
 
     # Create new GLScene and insert after previous
     new_gl_scene = GLScene(scene, obsfuncs, render_pipeline)
@@ -167,11 +170,9 @@ function delete_scene!(screen, ctx::RenderContext, scene::Scene)
 end
 
 function insert_robj!(screen, ctx::RenderContext, scene::Scene, robj::RenderObject, plot)
-    if !haskey(ctx.scene_to_gl_scene, objectid(scene))
-        @error "Failed to insert robj because parent scene is missing"
+    scene_idx = get(ctx.scene_to_gl_scene, objectid(scene)) do
+        error("Failed to insert render object because its scene is not tracked")
     end
-
-    scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
     glscene = ctx.scenes[scene_idx]
     push!(glscene.renderobjects, robj)
     initialize_renderobject!(screen, glscene, robj, plot)

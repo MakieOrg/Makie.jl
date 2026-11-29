@@ -6,38 +6,23 @@ Represents a task or stage that needs to run when rendering a frame. These
 tasks are collected in the RenderGraph.
 
 Each task may implement:
-- `prepare_stage(screen, glscene, stage)`: Initialize the task.
-- `run_stage(screen, glscenes, stage)`: Run the task.
-- `destroy!(stage)`: Cleanup of the object. This defaults to calling `destroy!(stage.robj)`.
+- `run_stage(screen, framebuffer, scenes, stage)`: Run the task for a scene or the whole screen.
+- `destroy!(stage, preserve)`: Clean up the stage while preserving shared textures.
 - `on_resize(stage, width, height)`: Called when buffer should resize.
 
-Initialization is grouped together and runs before all run stages. If you need
-to initialize just before your run, bundle it with the run.
-
-A render stage is constructed from a `Makie.RenderStage` using
-`construct(::Val{stage.name}, screen, framebuffer, inputs, parent)`. The `inputs`
+A render stage is constructed from a lowered stage using
+`construct(::Val{stage.name}, screen, inputs, parent)`. The `inputs`
 are the buffers/textures that feed into this stage according to the render pipeline.
-The `parent` is the `Makie.RenderStage` which may contain additional settings/uniforms.
+The `parent` is the `Makie.LoweredStage` which may contain additional settings/uniforms.
 The framebuffer is specifically created for this stage, containing the outputs
 specified in the render pipeline in the same order and with the same names.
-
-Optionally, `reconstruct(old_stage, screen, framebuffer, inputs, parent)` can be
-used to construct a stage from a previous version. This can be used to avoid a
-full destruction and re-creation of a stage when the pipeline gets replaced.
 """
 abstract type GLRenderStage end
-run_stage(screen, glscenes, ::GLRenderStage) = nothing
 
 function destroy!(stage::T, preserve) where {T <: GLRenderStage}
     @debug "Default destructor of $T"
     hasfield(T, :robj) && destroy!(stage.robj, preserve)
     return
-end
-
-function reconstruct(old::T, screen, framebuffer, inputs, parent::Makie.RenderStage) where {T <: GLRenderStage}
-    # @debug "reconstruct() not defined for $T, calling construct()"
-    destroy!(old)
-    return construct(Val(parent.name), screen, framebuffer, inputs, parent)
 end
 
 on_resize(::GLRenderStage, w, h) = nothing
@@ -79,13 +64,13 @@ function Base.iterate(pipeline::GLRenderGraph, idx = 1)
     return ((pipeline.stages[idx], pipeline.framebuffers[idx]), idx + 1)
 end
 Base.length(pipeline::GLRenderGraph) = length(pipeline.stages)
-Base.eltype(::Type{GLRenderGraph}) = GLRenderStage
+Base.eltype(::Type{GLRenderGraph}) = Tuple{GLRenderStage, GLFramebuffer}
 
 # render each stage
-function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph)
+function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph, capture = Returns(nothing))
     # This is the outer loop of rendering which takes care of global tasks.
     # No Scissor, fullscreen viewport
-    for (stage, framebuffer) in pipeline
+    for (index, (stage, framebuffer)) in enumerate(pipeline)
         require_context(screen.glscreen)
 
         set_draw_buffers(framebuffer)
@@ -93,6 +78,7 @@ function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph)
         glViewport(0, 0, w, h)
 
         run_stage(screen, framebuffer, glscenes, stage)
+        capture(index)
     end
     return
 end
@@ -111,6 +97,7 @@ function destroy!(pipeline::GLRenderGraph, preserve)
     # does not manage framebuffers
     destroy!.(pipeline.stages, Ref(preserve))
     empty!(pipeline.stages)
+    empty!(pipeline.framebuffers)
     return
 end
 
@@ -198,23 +185,18 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
     )
 end
 
-function set_render_pipeline!(screen, graph::Makie.RenderGraph)
+function set_render_pipeline!(screen, graph::Makie.RenderGraph, scene_graph::Makie.RenderGraph)
     ctx = screen.render_context
     pipeline = ctx.render_pipeline
     lowered_graph = pipeline.parent
-    must_recreate_scene_buffers = false
-
-    # (re)create the lowered representation which optimizes buffer reuse
-    if !isempty(lowered_graph.stages) || !isempty(lowered_graph.formats)
-        empty!(lowered_graph.stages)
-        empty!(lowered_graph.formats) # this affects lowered graphs from scenes
-        must_recreate_scene_buffers = true
-    end
+    manager = screen.framebuffer_manager
+    destroy!(ctx, [tex.id for tex in manager.buffers])
+    empty!(lowered_graph.stages)
+    empty!(lowered_graph.formats)
     Makie.init_render_graph!(lowered_graph, graph)
 
     # Generate all the necessary attachments in the order given above so the
     # correct GLFramebuffers can be generated
-    manager = screen.framebuffer_manager
     destroy!(manager)
     for format in lowered_graph.formats
         push!(manager.buffers, format_to_texture(manager.context, size(manager), format))
@@ -222,13 +204,10 @@ function set_render_pipeline!(screen, graph::Makie.RenderGraph)
 
     populate_render_stages!(pipeline, screen)
 
-    if must_recreate_scene_buffers
-        preserve = [x.id for x in manager.buffers]
-        for glscene in screen.render_context.scenes
-            destroy!(glscene.render_pipeline, preserve)
-            set_scene_render_pipeline!(glscene.render_pipeline, screen, glscene.scene.render_graph)
-        end
+    for glscene in ctx.scenes
+        set_scene_render_pipeline!(glscene.render_pipeline, screen, something(glscene.scene.render_graph, scene_graph))
     end
+    reinitialize_renderobjects!(screen)
 
     return
 end
@@ -272,46 +251,42 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
 
     # extract format -> buffer mapping, availability
 
-    # Every buffer is available (bit 1) except the ones we remap here
-    init = UInt64(2^length(global_graph.formats) - 1)
+    # Only reuse scene scratch buffers. Global passes can hold buffers live
+    # across the SceneProxy without passing them as scene inputs or outputs.
+    init = (UInt64(1) << length(global_graph.formats)) - 1
+    for stage in global_graph.stages
+        for (_, buffer_idx) in Iterators.flatten((stage.inputs, stage.outputs))
+            init &= ~(UInt64(1) << (buffer_idx - 1))
+        end
+    end
     mapping = fill(-1, length(graph.formats))
     Ns = length(graph.stages)
 
-    for (name, buffer_idx) in input_format_indices
-        if haskey(input_stage.outputs, name)
-            idx = input_stage.outputs[name]
-            if haskey(graph.stageio2idx, (1, idx))
-                format_idx = graph.stageio2idx[(1, idx)]
-                if graph.formats[format_idx] != global_graph.formats[buffer_idx]
-                    error("InputStage $name format must be the same as the SceneProxyStages $name format. ($(graph.formats[format_idx]) != $(global_graph.formats[buffer_idx]))")
-                end
-                mapping[format_idx] = buffer_idx
-                init = init & ~(UInt64(1) << (buffer_idx - 1))
+    for (stage_idx, names, ports, sign) in (
+            (1, input_stage.outputs, input_format_indices, 1),
+            (Ns, output_stage.inputs, output_format_indices, -1),
+        )
+        for (name, buffer_idx) in ports
+            slot = get(names, name, 0)
+            format_idx = get(graph.stageio2idx, (stage_idx, sign * slot), 0)
+            iszero(format_idx) && continue
+            available = global_graph.formats[buffer_idx]
+            required = graph.formats[format_idx]
+            if !Makie.is_compatible(available, required) || Makie.BufferFormat(available, required) != available
+                error("SceneProxy buffer $name does not meet the scene graph's format requirements.")
             end
-        end
-    end
-
-    for (name, buffer_idx) in output_format_indices
-        if haskey(output_stage.inputs, name)
-            idx = output_stage.inputs[name]
-            if haskey(graph.stageio2idx, (Ns, -idx))
-                format_idx = graph.stageio2idx[(Ns, -idx)]
-                if graph.formats[format_idx] != global_graph.formats[buffer_idx]
-                    error("OutputStage $name format must be the same as the SceneProxyStages $name format. ($(graph.formats[format_idx]) != $(global_graph.formats[buffer_idx]))")
-                end
-                mapping[format_idx] = buffer_idx
-                init = init & ~(UInt64(1) << (buffer_idx - 1))
+            existing = mapping[format_idx]
+            if existing != -1 && existing != buffer_idx
+                error("Scene graph connects $name to two different SceneProxy buffers.")
             end
+            mapping[format_idx] = buffer_idx
         end
     end
 
     availability = fill(init, Ns - 1)
 
-    # Generate lowered representation. This may add or change buffers that are
-    # flagged as available. As a result we may need to add framebuffers. Since
-    # a buffer can only change by getting bigger, we can do a simple checksum
-    # to check if we need to update the framebuffer.
-    before = Makie.format_complexity.(global_graph.formats)
+    # Reused buffers may acquire different sampler settings at the same size.
+    before = copy(global_graph.formats)
     Makie.init_render_graph!(pipeline.parent, graph, mapping, availability)
 
     # Update modified buffers, create added buffers
@@ -320,7 +295,7 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
         if i > length(before)
             tex = format_to_texture(manager.context, size(manager), format)
             push!(manager.buffers, tex)
-        elseif Makie.format_complexity(format) != before[i]
+        elseif format != before[i]
             new_format = format_to_texture(manager.context, size(manager), format)
             old_buffer = manager.buffers[i]
             replace_buffer!(manager, i, new_format)
@@ -356,12 +331,6 @@ function construct(name::Val, screen, stage)
     manager = screen.framebuffer_manager
     inputs = collect_buffers(manager, stage.inputs)
     return construct(name, screen, inputs, stage)
-end
-
-function reconstruct(name::Val, screen, stage)
-    manager = screen.framebuffer_manager
-    inputs = collect_buffers(manager, stage.inputs)
-    return reconstruct(name, screen, inputs, stage)
 end
 
 """

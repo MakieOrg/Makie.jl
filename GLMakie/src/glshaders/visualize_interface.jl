@@ -159,7 +159,7 @@ function initialize_renderobject!(screen, stage::RenderPlots, robj, plot)
     lazy_shader = default_shader(screen, robj, plot, view)::GLVisualizeShader
     pre = get_prerender(plot)
     post = get_postrender(plot)
-    add_instructions!(robj, name, lazy_shader, pre = pre, post = post)
+    add_instructions!(robj, stage.variant, lazy_shader, pre = pre, post = post)
     return
 end
 
@@ -173,7 +173,7 @@ function reinitialize_renderobjects!(screen::Screen)
         for robj in glscene.renderobjects
             GLAbstraction.clear_instructions!(robj)
             plot = screen.cache2plot[robj.id]
-            initialize_renderobject!(screen, robj, plot)
+            initialize_renderobject!(screen, glscene, robj, plot)
         end
     end
     return

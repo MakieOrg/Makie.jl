@@ -652,8 +652,18 @@ end
     @test img[20, 30] == RGBf(0, 0, 1)
 
     screen = Makie.getscreen(root, GLMakie)
-    clear_stage = findfirst(stage -> stage isa GLMakie.ClearStage, screen.render_pipeline.stages)
+    pipeline = screen.render_context.render_pipeline
+    clear_stage = findfirst(stage -> stage isa GLMakie.ScreenClearStage, pipeline.stages)
     @test size(GLMakie.stage_output(screen, clear_stage)) == (40, 40)
+    proxy_stage = findfirst(stage -> stage isa GLMakie.SceneProxyStage, pipeline.stages)
+    @test GLMakie.stage_output(screen, proxy_stage)[20, 30] == RGBf(0, 0, 1)
+
+    manager = screen.framebuffer_manager
+    color_idx = only(last(pair) for pair in pipeline.parent.stages[clear_stage].outputs if first(pair) == :color)
+    first_fb = GLMakie.generate_framebuffer(manager, [:first_color => color_idx])
+    second_fb = GLMakie.generate_framebuffer(manager, [:second_color => color_idx])
+    @test first_fb !== second_fb
+    @test haskey(second_fb, :second_color)
 end
 
 @testset "Per-scene depth with postprocessing" begin
@@ -666,8 +676,8 @@ end
             mesh!(overlay, Rect2f(29, 29, 9, 9); ssao = true, color = :green)
         end
 
-        pipeline = Makie.default_render_graph(; ssao, oit)
-        img = colorbuffer(root; px_per_unit = 1, render_pipeline = pipeline)
+        img = colorbuffer(root; px_per_unit = 1, fxaa = false, ssao, oit)
+        screen = Makie.getscreen(root, GLMakie)
         @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0, 0.5); atol = 4 / 255)
         @test pick(root, Point2f(40, 40))[1] === front
         @test pick(root, Point2f(24, 24))[1] === behind
@@ -676,7 +686,7 @@ end
         end
 
         overlay.clear[] = true
-        img = colorbuffer(root; px_per_unit = 1)
+        img = colorbuffer(screen)
         @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0.5, 1); atol = 4 / 255)
         @test pick(root, Point2f(24, 24)) == (nothing, 0)
     end

@@ -26,9 +26,10 @@ function renderloop end
 * `scalefactor = automatic`: Sets the window scaling factor, such as `2.0` on HiDPI/Retina displays. It is set automatically based on the display, but may be any positive real number.
 
 ## Rendering constants & Postprocessor
-* `oit = false`: Whether to enable order independent transparency for the window.
+* `oit = true`: Whether to enable order independent transparency for the window.
 * `fxaa = true`: Whether to enable fxaa (anti-aliasing) for the window.
-* `ssao = true`: Whether to enable screen space ambient occlusion, which simulates natural shadowing at inner edges and crevices.
+* `ssao = false`: Whether to enable screen space ambient occlusion, which simulates natural shadowing at inner edges and crevices.
+* `scene_render_graph = automatic`: Default graph for scenes without a custom render graph. By default it uses `oit` and `ssao`.
 * `transparency_weight_scale = 1000f0`: Adjusts a factor in the rendering shaders for order independent transparency.
     This should be the same for all of them (within one rendering pipeline) otherwise depth "order" will be broken.
 * `max_lights = 64`: The maximum number of lights with `shading = MultiLightShading`
@@ -56,6 +57,9 @@ mutable struct ScreenConfig
 
     # Render Constants & Postprocessor
     global_render_graph::Makie.RenderGraph
+    scene_render_graph::Union{Makie.Automatic, Makie.RenderGraph}
+    oit::Bool
+    ssao::Bool
     transparency_weight_scale::Float32
     max_lights::Int
     max_light_parameters::Int
@@ -81,6 +85,8 @@ mutable struct ScreenConfig
 
             # Preprocessor
             global_render_graph::Makie.RenderGraph,
+            scene_render_graph::Union{Makie.Automatic, Makie.RenderGraph},
+            oit::Bool, ssao::Bool,
             transparency_weight_scale::Number,
             max_lights::Int,
             max_light_parameters::Int
@@ -104,11 +110,17 @@ mutable struct ScreenConfig
             visible,
             scalefactor isa Makie.Automatic ? nothing : Float32(scalefactor),
             global_render_graph,
+            scene_render_graph, oit, ssao,
             transparency_weight_scale,
             max_lights,
             max_light_parameters
         )
     end
+end
+
+function default_scene_graph(config::ScreenConfig)
+    return config.scene_render_graph === Makie.automatic ?
+        Makie.default_render_graph(; config.oit, config.ssao) : config.scene_render_graph
 end
 
 const LAST_INLINE = Ref{Union{Makie.Automatic, Bool}}(false)
@@ -387,9 +399,11 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     screen.scalefactor[] = !isnothing(config.scalefactor) ? config.scalefactor : scale_factor(glw)
     screen.px_per_unit[] = !isnothing(config.px_per_unit) ? config.px_per_unit : screen.scalefactor[]
 
-    changed = isnothing(screen.config) || (screen.config.global_render_graph != config.global_render_graph)
+    old = screen.config
+    changed = isnothing(old) || old.global_render_graph !== config.global_render_graph ||
+        old.scene_render_graph !== config.scene_render_graph || old.oit != config.oit || old.ssao != config.ssao
     if changed || isempty(screen.render_context.render_pipeline.stages)
-        set_render_pipeline!(screen, config.global_render_graph)
+        set_render_pipeline!(screen, config.global_render_graph, default_scene_graph(config))
     end
     # TODO: replace shader programs with lighting to update N_lights & N_light_parameters
 
@@ -646,7 +660,7 @@ function Base.empty!(screen::Screen)
 
     # disconnected scene -> requires_update callbacks
     # removes all scenes and renderobjects (redundant) from render context
-    destroy!(screen.render_context)
+    destroy!(screen.render_context, [tex.id for tex in screen.framebuffer_manager.buffers])
     unsafe_empty!(screen.render_context)
 
     # Detaches root scene from screen

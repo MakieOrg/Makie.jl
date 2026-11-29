@@ -43,21 +43,8 @@ end
 
 
 
-# TODO: maybe call this a PostProcessor?
-# Vaguely leaning on Vulkan Terminology
 struct RenderPass{Name} <: GLRenderStage
     robj::RenderObject
-end
-
-function reconstruct(pass::RP, screen, inputs, ::Makie.RenderStage) where {RP <: RenderPass}
-    for (k, v) in inputs
-        if haskey(pass.robj.uniforms, k)
-            pass.robj.uniforms[k] = v
-        else
-            @error("Input $k does not exist in recreated RenderPass.")
-        end
-    end
-    return RP(pass.robj)
 end
 
 
@@ -150,20 +137,17 @@ end
 
 struct ScreenClearStage <: GLRenderStage end
 
-reconstruct(pass::ScreenClearStage, screen, inputs, stage) = pass
 construct(::Val{:ScreenClear}, screen, inputs, parent) = ScreenClearStage()
 
 function run_stage(screen, fb, glscenes, ::ScreenClearStage)
     # Clear stencil, depth, objectid (and color, but that should not be needed)
     glDisable(GL_SCISSOR_TEST)
     glDisable(GL_STENCIL_TEST)
-    glClearColor(0, 0, 0, 0)
+    glDepthMask(GL_TRUE)
     glClearStencil(0)
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
-
-    # prepare for stencil being used
-    glEnable(GL_STENCIL_TEST)
-    glStencilFunc(GL_EQUAL, 0, 0xff)
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+    haskey(fb, :color) && glClearBufferfv(GL_COLOR, fb.name2idx[:color] - 1, Ref(ntuple(_ -> 0.0f0, 4)))
+    clear_objectid!(fb)
     return
 end
 
@@ -173,126 +157,38 @@ struct SceneProxyStage <: GLRenderStage end
 
 construct(::Val{:SceneProxy}, screen, inputs, parent) = SceneProxyStage()
 
-# runs on global stencil buffer with global viewport & scissor (from global pipeline)
-function prepare_stencil!()
-    glDisable(GL_SCISSOR_TEST)
-    glDisable(GL_STENCIL_TEST)
-    glClearStencil(0)
-    glClear(GL_STENCIL_BUFFER_BIT)
-
-    # prepare for stencil being used
-    glEnable(GL_STENCIL_TEST)
-    glEnable(GL_SCISSOR_TEST)
-    glStencilFunc(GL_EQUAL, 0, 0xff)
-    return
-end
-
-# Runs on global stencil buffer with scene local viewport & scissor (from scene local pipeline)
-function update_stencil!(glscene)
-    # draw 1 to stencil buffer for every cleared scene viewport
-    glStencilFunc(GL_ALWAYS, 0, 0xff)
-    glClearStencil(1)
-    if glscene.scene.visible[] && glscene.scene.clear[]
-        glClear(GL_STENCIL_BUFFER_BIT)
-    end
-
-    # And reset to a useful stencil function
-    glStencilFunc(GL_EQUAL, 0, 0xff)
-
-    return
-end
-
-
 function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage)
-    require_context(screen.glscreen)
-
     glEnable(GL_SCISSOR_TEST)
-
-    # render each scene with its own render graph back to front
-    for glscene in glscenes
-        scene = glscene.scene
-        if !scene.visible[] || (!scene.clear[] && isempty(scene.plots))
-            continue
-        end
-
-        render_scene(screen, glscene, glscene.render_pipeline)
-    end
-
-    glDisable(GL_SCISSOR_TEST)
-
-    #=
-    TODO: Stencil to avoid drawing in occluded areas. This requires handling
-    scene clearing beforehand in back to front order, as clear commands don't
-    care about the stencil buffer.
-
-    prepare_stencil!(stage.framebuffer)
-
-    glEnable(GL_SCISSOR_TEST)
-    glEnable(GL_STENCIL_TEST)
-    ppu = screen.px_per_unit[]
-
-    # render cleared scenes back to front so we can skip covered regions
-    start = length(glscenes) + 1
-    while start > 1
-        # Find current clear = [true, false, ..., false] block
-        stop = start - 1
-        for i in stop:-1:1
-            if (i == 1) || glscenes[i].scene.clear[]
-                start = i
-                break
-            end
-        end
-
-        # render each scene with its own render graph back to front to get
-        # correct scene-by-scene coverage on top of the cleared scene
-        for glscene in view(glscenes, start:stop)
+    try
+        for glscene in glscenes
             scene = glscene.scene
-            scene.visible[] || continue
-
-            a = viewport(scene)[]
-            rt = (round.(Int, ppu .* minimum(a))..., round.(Int, ppu .* widths(a))...)
-            glScissor(rt...)
-            glViewport(rt...)
-
-            render_frame(screen, glscene, glscene.render_pipeline)
+            scene.visible[] && (scene.clear[] || !isempty(glscene.renderobjects)) || continue
+            render_scene(screen, glscene, glscene.render_pipeline)
         end
-
-        # update the stencil buffer to skip rendering in the space covered by
-        # the cleared scene
-        update_stencil!(screen, glscenes[start], stage.framebuffer)
+    finally
+        glDisable(GL_SCISSOR_TEST)
     end
-
-    glDisable(GL_STENCIL_TEST)
-    glDisable(GL_SCISSOR_TEST)
-    =#
     return
+end
+
+function scene_pixel_viewport(scene, ppu)
+    area = viewport(scene)[]
+    return (round.(Int, ppu .* minimum(area))..., round.(Int, ppu .* widths(area))...)
 end
 
 function render_scene(screen, glscene::GLScene, pipeline::GLRenderGraph)
-    # This is the per-scene part of the render pipeline. It's rendering is
-    # restricted to the scene, so set the appropriate viewport and scissor.
-    # Dispatched to from SceneProxy RenderPass in postprocessing.jl
-    ppu = screen.px_per_unit[]
-    scene = glscene.scene
+    area = scene_pixel_viewport(glscene.scene, screen.px_per_unit[])
+    (area[3] <= 0 || area[4] <= 0) && return
 
     for (stage, framebuffer) in pipeline
         require_context(screen.glscreen)
-
         set_draw_buffers(framebuffer)
-
-        # scene related setup can happen once here.
-        # TODO: Consider updating lighting, camera, ppu uniforms here?
-        a = viewport(scene)[]
-        rt = (round.(Int, ppu .* minimum(a))..., round.(Int, ppu .* widths(a))...)
-        glScissor(rt...)
-        glViewport(rt...)
-
+        glScissor(area...)
+        glViewport(area...)
         run_stage(screen, framebuffer, glscene, stage)
     end
     return
 end
-
-
 
 function construct(::Val{:FXAA1}, screen, inputs, parent)
     filter_fxaa_in_shader = get(parent.attributes, :filter_in_shader, true)
@@ -327,11 +223,6 @@ function construct(::Val{:FXAA2}, screen, inputs, parent)
 end
 
 function run_stage(screen, framebuffer, glscenes, stage::RenderPass{:FXAA1})
-    # FXAA - calculate LUMA
-    # TODO: is this still true?
-    # necessary with negative SSAO bias...
-    # glClearColor(1, 1, 1, 1)
-    # glClear(GL_COLOR_BUFFER_BIT)
     GLAbstraction.render(stage.robj)
     return
 end
@@ -410,7 +301,6 @@ end
 
 struct ClearStage <: GLRenderStage end
 
-reconstruct(pass::ClearStage, screen, inputs, stage) = pass
 construct(::Val{:SceneClear}, screen, inputs, parent) = ClearStage()
 
 function run_stage(screen, framebuffer, glscene, stage::ClearStage)
@@ -421,21 +311,26 @@ function clear_scene!(framebuffer, glscene)
     scene = glscene.scene
 
     # Always clear the depth buffer since each scene should have a fresh one
-    set_draw_buffers(framebuffer, :depth)
+    glDepthMask(GL_TRUE)
     glClearDepth(1)
     glClear(GL_DEPTH_BUFFER_BIT)
 
     # Only clear color buffers if the scene is set to clear
     if scene.clear[]
-        set_draw_buffers(framebuffer, :color)
         c = scene.backgroundcolor[]
-        glClearColor(red(c), green(c), blue(c), alpha(c))
-        glClear(GL_COLOR_BUFFER_BIT)
+        glClearBufferfv(GL_COLOR, framebuffer.name2idx[:color] - 1, Ref((red(c), green(c), blue(c), alpha(c))))
+        clear_objectid!(framebuffer)
     end
 
     return
 end
 
+function clear_objectid!(framebuffer)
+    if haskey(framebuffer, :objectid)
+        glClearBufferuiv(GL_COLOR, framebuffer.name2idx[:objectid] - 1, Ref(ntuple(_ -> UInt32(0), 4)))
+    end
+    return
+end
 
 
 """
@@ -452,7 +347,13 @@ struct RenderPlots{Pre} <: GLRenderStage
     fxaa::FilterOptions
 
     target::Symbol
+    variant::Symbol
     prerender::Pre
+
+    function RenderPlots(clear, ssao, transparency, fxaa, target, prerender::Pre) where {Pre}
+        variant = Symbol(target, '_', Int(ssao), Int(transparency), Int(fxaa))
+        return new{Pre}(clear, ssao, transparency, fxaa, target, variant, prerender)
+    end
 end
 
 function construct(::Val{:Render}, screen, inputs, parent, target = :forward_render_objectid)
@@ -481,34 +382,19 @@ function construct(::Val{Symbol("OIT Render")}, screen, inputs, parent)
 end
 
 function run_stage(screen, framebuffer, glscene, stage::RenderPlots)
-    # Somehow errors in here get ignored silently!?
-    try
-        require_context(screen.glscreen)
+    for (idx, color) in stage.clear
+        idx <= framebuffer.counter || continue
+        glClearBufferfv(GL_COLOR, idx - 1, Ref(Tuple(color)))
+    end
 
-        # This is clearing specific to how we render plots, not scene related clearing
-        wh = size(framebuffer)
-        for (idx, color) in stage.clear
-            idx <= framebuffer.counter || continue
-            glDrawBuffer(framebuffer.attachments[idx])
-            glViewport(0, 0, wh[1], wh[2])
-            glScissor(0, 0, wh[1], wh[2])
-            glClearColor(color...)
-            glClear(GL_COLOR_BUFFER_BIT)
-        end
-
-        ppu = screen.px_per_unit[]
-        set_draw_buffers(framebuffer)
-
-        for elem in glscene.renderobjects
-            elem.visible && haskey(elem.variants, stage.target) || continue
-            elem[:px_per_unit] = ppu
-
-            stage.prerender(elem[:overdraw]::UInt8)
-            render(elem, elem.variants[stage.target])
-        end
-    catch e
-        @error "Error while rendering!" exception = e
-        rethrow(e)
+    ppu = screen.px_per_unit[]
+    for elem in glscene.renderobjects
+        elem.visible || continue
+        instructions = get(elem.variants, stage.variant, nothing)
+        instructions === nothing && continue
+        elem[:px_per_unit] = ppu
+        stage.prerender(elem[:overdraw]::UInt8)
+        render(elem, instructions)
     end
     return
 end
@@ -545,7 +431,8 @@ function construct(::Val{:OIT}, screen, inputs, parent)
 end
 
 function run_stage(screen, framebuffer, glscene, stage::RenderPass{:OIT})
-    # Blend transparent onto opaque
+    # The scissor bounds the resolve; texture coordinates span the framebuffer.
+    glViewport(0, 0, size(framebuffer)...)
     GLAbstraction.render(stage.robj)
     return
 end
@@ -573,6 +460,7 @@ function construct(::Val{:SSAO1}, screen, inputs, parent)
     inputs[:projection] = Mat4f(I)
     inputs[:bias] = 0.025f0
     inputs[:radius] = 0.5f0
+    inputs[:scene_viewport] = Vec4f(0, 0, 1, 1)
     robj = PostProcessRenderObject(screen, inputs, shader)
 
     return RenderPass{:SSAO1}(robj)
@@ -589,7 +477,13 @@ function construct(::Val{:SSAO2}, screen, inputs, parent)
     )
     inputs[:inv_texel_size] = rcpframe(size(screen))
     inputs[:blur_range] = Int32(2)
-    robj = PostProcessRenderObject(screen, inputs, shader)
+    inputs[:scene_viewport] = Vec4f(0, 0, 1, 1)
+    prerender = () -> begin
+        PostprocessPrerender()()
+        glEnablei(GL_BLEND, 0)
+        glBlendFuncSeparate(GL_ZERO, GL_SRC_COLOR, GL_ZERO, GL_ONE)
+    end
+    robj = PostProcessRenderObject(screen, inputs, shader; prerender)
 
     return RenderPass{:SSAO2}(robj)
 end
@@ -602,22 +496,23 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO1})
     data[:projection] = Mat4f(scene.camera.projection[])
     data[:bias] = scene.ssao.bias[]
     data[:radius] = scene.ssao.radius[]
-    data[:noise_scale] = Vec2f(0.25f0 .* size(framebuffer))
+    wh = size(framebuffer)
+    data[:noise_scale] = Vec2f(0.25f0 .* wh)
+    data[:scene_viewport] = Vec4f(scene_pixel_viewport(scene, screen.px_per_unit[])) ./ Vec4f(wh..., wh...)
+    glViewport(0, 0, wh...)
     GLAbstraction.render(stage.robj)
 
     return
 end
 
 function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO2})
-    # TODO: SSAO doesn't copy the full color buffer and writes to a buffer
-    #       previously used for normals. Figure out a better solution than this:
-    # glClearColor(0, 0, 0, 0)
-
     data = stage.robj.uniforms
     scene = glscene.scene
-    # update uniforms
-    data[:blur_range] = scene.ssao.blur
-    data[:inv_texel_size] = rcpframe(size(framebuffer))
+    wh = size(framebuffer)
+    data[:blur_range] = scene.ssao.blur[]
+    data[:inv_texel_size] = rcpframe(wh)
+    data[:scene_viewport] = Vec4f(scene_pixel_viewport(scene, screen.px_per_unit[])) ./ Vec4f(wh..., wh...)
+    glViewport(0, 0, wh...)
     GLAbstraction.render(stage.robj)
 
     return
