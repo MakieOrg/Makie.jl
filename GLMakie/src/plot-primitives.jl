@@ -85,8 +85,8 @@ end
 
 function (updater::RenderObjectUpdater)(args::NamedTuple, changed::NamedTuple, @nospecialize(last))
     # stroke_changed = haskey(updater.gl_names, :stroke_data_packed) &&
-        # haskey(changed, :strokewidth) && changed.strokewidth &&
-        # iszero(args.strokewidth) != iszero(updater.robj.uniforms[:strokewidth])
+    # haskey(changed, :strokewidth) && changed.strokewidth &&
+    # iszero(args.strokewidth) != iszero(updater.robj.uniforms[:strokewidth])
     update_robjs!(updater.robj, args, changed, updater.gl_names)
     # if stroke_changed
     #     GLAbstraction.clear_instructions!(updater.robj)

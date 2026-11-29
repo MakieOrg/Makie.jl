@@ -17,8 +17,8 @@ using Makie: generate_buffers, default_render_graph
         @test f.samples == 1
 
         f = BufferFormat(
-            1, Float16, minfilter=:linear, magfilter=:nearest,
-            mipmap=true, repeat=:repeat, samples=4
+            1, Float16, minfilter = :linear, magfilter = :nearest,
+            mipmap = true, repeat = :repeat, samples = 4
         )
         @test f.dims == 1
         @test f.type == BFT.float16
@@ -72,23 +72,23 @@ using Makie: generate_buffers, default_render_graph
         end
 
         # extras
-        @test is_compatible(BufferFormat(mipmap=true), BufferFormat(mipmap=false))
-        @test !is_compatible(BufferFormat(samples=1), BufferFormat(samples=4))
+        @test is_compatible(BufferFormat(mipmap = true), BufferFormat(mipmap = false))
+        @test !is_compatible(BufferFormat(samples = 1), BufferFormat(samples = 4))
 
-        @test is_compatible(BufferFormat(repeat=:repeat), BufferFormat(repeat=:repeat))
-        @test !is_compatible(BufferFormat(repeat=:repeat), BufferFormat(repeat=:clamp_to_egde))
+        @test is_compatible(BufferFormat(repeat = :repeat), BufferFormat(repeat = :repeat))
+        @test !is_compatible(BufferFormat(repeat = :repeat), BufferFormat(repeat = :clamp_to_egde))
 
-        @test is_compatible(BufferFormat(minfilter=:any), BufferFormat(minfilter=:any))
-        @test is_compatible(BufferFormat(minfilter=:any), BufferFormat(minfilter=:linear))
-        @test is_compatible(BufferFormat(minfilter=:linear), BufferFormat(minfilter=:linear))
-        @test !is_compatible(BufferFormat(minfilter=:nearest), BufferFormat(minfilter=:linear))
+        @test is_compatible(BufferFormat(minfilter = :any), BufferFormat(minfilter = :any))
+        @test is_compatible(BufferFormat(minfilter = :any), BufferFormat(minfilter = :linear))
+        @test is_compatible(BufferFormat(minfilter = :linear), BufferFormat(minfilter = :linear))
+        @test !is_compatible(BufferFormat(minfilter = :nearest), BufferFormat(minfilter = :linear))
 
-        @test is_compatible(BufferFormat(magfilter=:any), BufferFormat(magfilter=:any))
-        @test is_compatible(BufferFormat(magfilter=:any), BufferFormat(magfilter=:linear))
-        @test is_compatible(BufferFormat(magfilter=:linear), BufferFormat(magfilter=:linear))
-        @test !is_compatible(BufferFormat(magfilter=:nearest), BufferFormat(magfilter=:linear))
+        @test is_compatible(BufferFormat(magfilter = :any), BufferFormat(magfilter = :any))
+        @test is_compatible(BufferFormat(magfilter = :any), BufferFormat(magfilter = :linear))
+        @test is_compatible(BufferFormat(magfilter = :linear), BufferFormat(magfilter = :linear))
+        @test !is_compatible(BufferFormat(magfilter = :nearest), BufferFormat(magfilter = :linear))
 
-        @test is_compatible(BufferFormat(2, Int8, minfilter=:any, magfilter=:linear), BufferFormat(1, Int32, minfilter=:nearest))
+        @test is_compatible(BufferFormat(2, Int8, minfilter = :any, magfilter = :linear), BufferFormat(1, Int32, minfilter = :nearest))
     end
 
     @testset "BufferFormat merging" begin
@@ -150,8 +150,8 @@ using Makie: generate_buffers, default_render_graph
             end
         end
 
-        a = BufferFormat(minfilter=:any, magfilter=:any, mipmap=false)
-        b = BufferFormat(minfilter=:linear, magfilter=:nearest, mipmap=true)
+        a = BufferFormat(minfilter = :any, magfilter = :any, mipmap = false)
+        b = BufferFormat(minfilter = :linear, magfilter = :nearest, mipmap = true)
         B = BufferFormat(a, b)
         @test B.minfilter == :linear
         @test B.magfilter == :nearest
@@ -162,17 +162,17 @@ using Makie: generate_buffers, default_render_graph
         @test B.magfilter == :nearest
         @test B.mipmap
 
-        a = BufferFormat(minfilter=:nearest, magfilter=:linear, mipmap=true, repeat=:repeat)
-        b = BufferFormat(minfilter=:nearest, magfilter=:linear, mipmap=true, repeat=:repeat)
+        a = BufferFormat(minfilter = :nearest, magfilter = :linear, mipmap = true, repeat = :repeat)
+        b = BufferFormat(minfilter = :nearest, magfilter = :linear, mipmap = true, repeat = :repeat)
         B = BufferFormat(a, b)
         @test B.minfilter == :nearest
         @test B.magfilter == :linear
         @test B.mipmap
         @test B.repeat == (:repeat, :repeat)
 
-        @test_throws ErrorException BufferFormat(BufferFormat(repeat=:a), BufferFormat(repeat=:b))
-        @test_throws ErrorException BufferFormat(BufferFormat(minfilter=:a), BufferFormat(minfilter=:b))
-        @test_throws ErrorException BufferFormat(BufferFormat(magfilter=:a), BufferFormat(magfilter=:b))
+        @test_throws ErrorException BufferFormat(BufferFormat(repeat = :a), BufferFormat(repeat = :b))
+        @test_throws ErrorException BufferFormat(BufferFormat(minfilter = :a), BufferFormat(minfilter = :b))
+        @test_throws ErrorException BufferFormat(BufferFormat(magfilter = :a), BufferFormat(magfilter = :b))
     end
 end
 
@@ -180,7 +180,7 @@ end
 
     @testset "Consistent stage sample counts" begin
         stage(counts) = RenderStage(
-            :samples; outputs=[Symbol(:buffer_, i) => BufferFormat(samples=n) for (i, n) in enumerate(counts)]
+            :samples; outputs = [Symbol(:buffer_, i) => BufferFormat(samples = n) for (i, n) in enumerate(counts)]
         )
         for counts in ((), (1,), (2,), (4,), (8,), (1, 1), (4, 4), (4, 4, 4))
             @test Makie.validate_render_graph(RenderGraph(stage(counts))) === nothing
@@ -195,24 +195,24 @@ end
         @test RenderStage(:name) == RenderStage("name")
         stage = RenderStage(:test)
         @test stage.name == :test
-        @test stage.inputs == Dict{Symbol,Int}()
-        @test stage.outputs == Dict{Symbol,Int}()
+        @test stage.inputs == Dict{Symbol, Int}()
+        @test stage.outputs == Dict{Symbol, Int}()
         @test stage.input_formats == BufferFormat[]
         @test stage.output_formats == BufferFormat[]
-        @test stage.attributes == Dict{Symbol,Any}()
+        @test stage.attributes == Dict{Symbol, Any}()
 
         stage = RenderStage(
             :test,
-            inputs=[:a => BufferFormat(), :b => BufferFormat(2)],
-            outputs=[:c => BufferFormat(1, Int8)],
-            attr=17.0f0, samples=4
+            inputs = [:a => BufferFormat(), :b => BufferFormat(2)],
+            outputs = [:c => BufferFormat(1, Int8)],
+            attr = 17.0f0, samples = 4
         )
         @test stage.name == :test
         @test stage.inputs == Dict(:a => 1, :b => 2)
         @test stage.outputs == Dict(:c => 1)
         @test stage.input_formats == [BufferFormat(), BufferFormat(2)]
-        @test stage.output_formats == [BufferFormat(1, Int8, samples=4)]
-        @test stage.attributes == Dict{Symbol,Any}(:attr => 17.0f0)
+        @test stage.output_formats == [BufferFormat(1, Int8, samples = 4)]
+        @test stage.attributes == Dict{Symbol, Any}(:attr => 17.0f0)
 
         @test get_input_format(stage, :a) == stage.input_formats[stage.inputs[:a]]
         @test get_output_format(stage, :c) == stage.output_formats[stage.outputs[:c]]
@@ -236,7 +236,7 @@ function check_lowered_representation(pipeline, buffers, mapping)
             sort!(
                 filter!(collect(pairs(old_stage.inputs))) do (name, idx)
                     haskey(pipeline.stageio2idx, (stage_idx, -idx))
-                end, by=last
+                end, by = last
             )
         )
 
@@ -255,7 +255,7 @@ function check_lowered_representation(pipeline, buffers, mapping)
             sort!(
                 filter!(collect(pairs(old_stage.outputs))) do (name, idx)
                     haskey(pipeline.stageio2idx, (stage_idx, idx))
-                end, by=last
+                end, by = last
             )
         )
 
@@ -276,16 +276,16 @@ end
     @test isempty(pipeline.stageio2idx)
     @test isempty(pipeline.formats)
 
-    stage1 = RenderStage(:stage1, outputs=[:a => BufferFormat(), :b => BufferFormat(2)])
+    stage1 = RenderStage(:stage1, outputs = [:a => BufferFormat(), :b => BufferFormat(2)])
     stage2 = RenderStage(
         :stage2,
-        inputs=[:b => BufferFormat(2)],
-        outputs=[:c => BufferFormat(1, Int16)],
-        attr=17.0f0
+        inputs = [:b => BufferFormat(2)],
+        outputs = [:c => BufferFormat(1, Int16)],
+        attr = 17.0f0
     )
-    stage3 = RenderStage(:stage3, inputs=[:b => BufferFormat(4, Float16), :c => BufferFormat(2, Int8)])
-    stage4 = RenderStage(:stage4, inputs=[:x => BufferFormat()], outputs=[:y => BufferFormat()])
-    stage5 = RenderStage(:stage5, inputs=[:z => BufferFormat()])
+    stage3 = RenderStage(:stage3, inputs = [:b => BufferFormat(4, Float16), :c => BufferFormat(2, Int8)])
+    stage4 = RenderStage(:stage4, inputs = [:x => BufferFormat()], outputs = [:y => BufferFormat()])
+    stage5 = RenderStage(:stage5, inputs = [:z => BufferFormat()])
 
     push!(pipeline, stage1)
     push!(pipeline, stage2)
@@ -384,19 +384,19 @@ end
 function build_pipeline(connections...)
     pipeline = RenderGraph()
 
-    stages = [Makie.RenderStage(:stage1, outputs=first(connections))]
+    stages = [Makie.RenderStage(:stage1, outputs = first(connections))]
     for i in 2:length(connections)
         stage = Makie.RenderStage(
             Symbol(:stage, i),
-            inputs=connections[i-1], outputs=connections[i]
+            inputs = connections[i - 1], outputs = connections[i]
         )
         push!(stages, stage)
     end
-    push!(stages, Makie.RenderStage(Symbol(:stage, length(connections) + 1), inputs=last(connections)))
+    push!(stages, Makie.RenderStage(Symbol(:stage, length(connections) + 1), inputs = last(connections)))
 
     push!(pipeline, stages...)
     for i in eachindex(connections)
-        connect!(pipeline, stages[i], stages[i+1])
+        connect!(pipeline, stages[i], stages[i + 1])
     end
 
     return pipeline
@@ -455,11 +455,11 @@ end
         pipeline = RenderGraph()
         stage1 = Makie.RenderStage(
             :first,
-            outputs=[:dropped => BufferFormat(3, N0f8), :color => BufferFormat(3, N0f8)]
+            outputs = [:dropped => BufferFormat(3, N0f8), :color => BufferFormat(3, N0f8)]
         )
         stage2 = Makie.RenderStage(
             :second,
-            inputs=[:color => BufferFormat(3, N0f8)]
+            inputs = [:color => BufferFormat(3, N0f8)]
         )
         push!(pipeline, stage1, stage2)
         # connects color -> color, leaving dropped. This is not allowed to remain
@@ -673,7 +673,7 @@ end
         for picked_idx in (3, 1)
             pipeline = build_pipeline(conn1, conn2, conn3)
             stage1 = first(pipeline.stages)
-            stage5 = push!(pipeline, RenderStage(:stage5, inputs=conn1))
+            stage5 = push!(pipeline, RenderStage(:stage5, inputs = conn1))
             connect!(pipeline, stage1, stage5)
             # stage5 doesn't add anything new because it connects with stage1
             @test length(pipeline.formats) == 4
@@ -756,7 +756,7 @@ end
         @testset "Stages" begin
             @test length(parent.stages) == 5
             @test parent.stages[1] == RenderStage(
-                :ScreenClear, Dict{Symbol,Int}(), BufferFormat[],
+                :ScreenClear, Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
             )
@@ -770,18 +770,18 @@ end
             @test parent.stages[3] == RenderStage(
                 :FXAA1,
                 Dict(:color => 1, :objectid => 2), [BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
-                Dict(:color_luma => 1), [BufferFormat(4, N0f8)], filter_in_shader=true
+                Dict(:color_luma => 1), [BufferFormat(4, N0f8)], filter_in_shader = true
             )
             @test parent.stages[4] == RenderStage(
                 :FXAA2,
-                Dict(:color_luma => 1), [BufferFormat(4, N0f8, minfilter=:linear)],
-                Dict(:color => 1), [BufferFormat(4, N0f8)], filter_in_shader=true
+                Dict(:color_luma => 1), [BufferFormat(4, N0f8, minfilter = :linear)],
+                Dict(:color => 1), [BufferFormat(4, N0f8)], filter_in_shader = true
             )
             @test parent.stages[5] == RenderStage(
                 :Display,
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
-                Dict{Symbol,Int}(), BufferFormat[]
+                Dict{Symbol, Int}(), BufferFormat[]
             )
         end
 
@@ -838,27 +838,27 @@ end
         @testset "Stages" begin
             @test length(child.stages) == 7
             @test child.stages[1] == RenderStage(
-                :InputStage, Dict{Symbol,Int}(), BufferFormat[],
+                :InputStage, Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
             )
             @test child.stages[2] == RenderStage(:ZSort)
             @test child.stages[3] == RenderStage(
-                :SceneClear, Dict{Symbol,Int}(), BufferFormat[],
+                :SceneClear, Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
             )
             @test child.stages[4] == RenderStage(
-                :Render, Dict{Symbol,Int}(), BufferFormat[],
+                :Render, Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
-                transparency=false
+                transparency = false
             )
             @test child.stages[5] == RenderStage(
-                Symbol("OIT Render"), Dict{Symbol,Int}(), BufferFormat[],
+                Symbol("OIT Render"), Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color_sum => 2, :objectid => 3, :transmittance => 4),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, Float16), BufferFormat(2, UInt32), BufferFormat(1, N0f8)],
-                oit=true
+                oit = true
             )
             @test child.stages[6] == RenderStage(
                 :OIT,
@@ -869,7 +869,7 @@ end
                 :OutputStage,
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
-                Dict{Symbol,Int}(), BufferFormat[]
+                Dict{Symbol, Int}(), BufferFormat[]
             )
         end
 
@@ -944,7 +944,7 @@ end
         # All buffers set by SceneProxy/Input/OutputStage are unavailable. All
         # others are avaialble. Nonexistant buffers are unavailable.
         # remap[i] == -1 means buffer available (exists, but not used)
-        init = mapreduce(i -> UInt64(remap[i] == -1) << (i-1), (a, b) -> a | b, eachindex(buffers), init = UInt64(0))
+        init = mapreduce(i -> UInt64(remap[i] == -1) << (i - 1), (a, b) -> a | b, eachindex(buffers), init = UInt64(0))
         availability = fill(init, length(child.stages) - 1)
 
         lg = Makie.LoweredRenderGraph(child, buffers, remap, availability)

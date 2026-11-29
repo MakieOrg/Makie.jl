@@ -11,7 +11,7 @@ function GLScene(scene, obsfuncs, pipeline)
 end
 
 function Base.show(io::IO, s::GLScene)
-    print(io, "GLScene(", length(s.renderobjects), " render objects)")
+    return print(io, "GLScene(", length(s.renderobjects), " render objects)")
 end
 
 """
@@ -64,6 +64,7 @@ RenderContext() = RenderContext(Dict{UInt64, Int}(), Vector{GLScene}(), GLRender
 function destroy!(ctx::RenderContext, preserve = UInt32[])
     destroy!(ctx.render_pipeline, preserve)
     foreach(glscene -> destroy!(glscene.render_pipeline, preserve), ctx.scenes)
+    return
 end
 
 # We don't take care of cleaning up render objects here!

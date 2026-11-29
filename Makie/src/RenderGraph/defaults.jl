@@ -31,16 +31,16 @@ function SceneProxyStage(;
         inputs = [
             :depth => BufferFormat(1, BFT.depth24),
             :color => BufferFormat(4, N0f8),
-            :objectid => BufferFormat(2, UInt32)
+            :objectid => BufferFormat(2, UInt32),
         ],
         outputs = [
             :depth => BufferFormat(1, BFT.depth24),
             :color => BufferFormat(4, N0f8),
-            :objectid => BufferFormat(2, UInt32)
+            :objectid => BufferFormat(2, UInt32),
         ]
     )
 
-    return RenderStage(:SceneProxy, inputs, outputs,)
+    return RenderStage(:SceneProxy, inputs, outputs)
 end
 
 """
@@ -55,11 +55,13 @@ interface with the SceneProxyStage in the global render graph. I.e. the inputs
 set here will define which inputs from the SceneProxyStage are forwarded to the
 parent RenderGraph
 """
-function InputStage(outputs = [
-        :depth => BufferFormat(1, BFT.depth24),
-        :color => BufferFormat(4, N0f8),
-        :objectid => BufferFormat(2, UInt32),
-    ])
+function InputStage(
+        outputs = [
+            :depth => BufferFormat(1, BFT.depth24),
+            :color => BufferFormat(4, N0f8),
+            :objectid => BufferFormat(2, UInt32),
+        ]
+    )
     return RenderStage(:InputStage, outputs = outputs)
 end
 
@@ -76,11 +78,13 @@ interface with the SceneProxyStage in the global render graph. I.e. the outputs
 set here will define which outputs from the SceneProxyStage are connected to the
 parent RenderGraph.
 """
-function OutputStage(inputs = [
-        :depth => BufferFormat(1, BFT.depth24),
-        :color => BufferFormat(4, N0f8),
-        :objectid => BufferFormat(2, UInt32),
-    ])
+function OutputStage(
+        inputs = [
+            :depth => BufferFormat(1, BFT.depth24),
+            :color => BufferFormat(4, N0f8),
+            :objectid => BufferFormat(2, UInt32),
+        ]
+    )
     return RenderStage(:OutputStage, inputs = inputs)
 end
 

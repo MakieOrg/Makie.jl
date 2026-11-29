@@ -119,7 +119,7 @@ function replace_buffer!(pipeline::GLRenderGraph, old, new)
 end
 
 function Base.show(io::IO, ::MIME"text/plain", pipeline::GLRenderGraph)
-    print(io, "GLRenderGraph(", length(pipeline.stages), " stages)")
+    return print(io, "GLRenderGraph(", length(pipeline.stages), " stages)")
 end
 
 ################################################################################

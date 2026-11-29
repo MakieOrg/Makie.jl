@@ -305,7 +305,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             # If bit i is 1 for all transition from start to stop, then buffer i
             # is available for reuse in that region.
             mask = ~UInt64(0)
-            for i in start:stop-1
+            for i in start:(stop - 1)
                 mask = mask & availability[i]
             end
 
@@ -319,8 +319,8 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
                 # at any coordinate, the buffer written to must not be the same as
                 # the buffer being read. So the blocked connection slots extend to
                 # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
-                mark_buffer_available!(availability, 1 : (start - 2), f)
-                mark_buffer_available!(availability, (stop + 1) : length(availability), f)
+                mark_buffer_available!(availability, 1:(start - 2), f)
+                mark_buffer_available!(availability, (stop + 1):length(availability), f)
                 changed_buffers = true
             end
         end
@@ -341,7 +341,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             # If bit i is 1 for all transition from start to stop, then buffer i
             # is available for reuse in that region.
             mask = ~UInt64(0)
-            for i in start:stop-1
+            for i in start:(stop - 1)
                 mask = mask & availability[i]
             end
 
@@ -386,8 +386,8 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             # at any coordinate, the buffer written to must not be the same as
             # the buffer being read. So the blocked connection slots extend to
             # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
-            mark_buffer_available!(availability, 1 : (start - 2), f)
-            mark_buffer_available!(availability, (stop + 1) : length(availability), f)
+            mark_buffer_available!(availability, 1:(start - 2), f)
+            mark_buffer_available!(availability, (stop + 1):length(availability), f)
             changed_buffers = true
         end
     end
@@ -405,7 +405,7 @@ function debug_buffer_optimization(buffers, availability)
 
     print("   1")
     for i in eachindex(availability)
-        print(lpad("$(i+1)", 3))
+        print(lpad("$(i + 1)", 3))
     end
     println("   Stage Indices")
     for bidx in eachindex(buffers)

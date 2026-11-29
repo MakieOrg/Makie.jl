@@ -42,13 +42,11 @@ function PostProcessRenderObject(
 end
 
 
-
 # TODO: maybe call this a PostProcessor?
 # Vaguely leaning on Vulkan Terminology
 struct RenderPass{Name} <: GLRenderStage
     robj::RenderObject
 end
-
 
 
 @enum FilterOptions begin
@@ -58,7 +56,6 @@ end
 end
 compare(val::Bool, filter::FilterOptions) = (filter == FilterAny) || (val == Int(filter))
 compare(val::Integer, filter::FilterOptions) = (filter == FilterAny) || (val == Int(filter))
-
 
 
 # TODO: What's a good place for these?
@@ -130,11 +127,9 @@ function (pre::OITPrerender)(overdraw::UInt8)
 end
 
 
-
 ################################################################################
 ### Global Pipeline Stages
 ################################################################################
-
 
 
 struct ScreenClearStage <: GLRenderStage end
@@ -155,7 +150,6 @@ function run_stage(screen, fb, glscenes, ::ScreenClearStage)
     # glStencilFunc(GL_EQUAL, 0, 0xff)
     return
 end
-
 
 
 struct SceneProxyStage <: GLRenderStage end
@@ -327,7 +321,6 @@ function run_stage(screen, framebuffer, glscenes, stage::RenderPass{:FXAA2})
 end
 
 
-
 struct BlitToScreen <: GLRenderStage
     source_framebuffer::GLFramebuffer
 end
@@ -370,7 +363,6 @@ function copy_to_screen(screen, fb)
 end
 
 
-
 ################################################################################
 ### Scene Pipeline Stages
 ################################################################################
@@ -388,7 +380,6 @@ function run_stage(screen, framebuffer, glscene, ::SortPlots)
     sort!(glscene.renderobjects; by = get_zindex)
     return
 end
-
 
 
 struct ClearStage <: GLRenderStage end
@@ -410,7 +401,6 @@ function run_stage(screen, framebuffer, glscene, stage::ClearStage)
 
     return
 end
-
 
 
 """
@@ -482,8 +472,6 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots)
     end
     return
 end
-
-
 
 
 function construct(::Val{:OIT}, screen, inputs, parent)
@@ -602,7 +590,6 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO2})
 
     return
 end
-
 
 
 #=
