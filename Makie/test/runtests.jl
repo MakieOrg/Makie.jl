@@ -91,6 +91,7 @@ end
 
     include("boundingboxes.jl")
     include("updating.jl")
+    include("theme_config.jl")
     include("deprecated.jl")
     include("specapi.jl")
     include("pipeline.jl")
