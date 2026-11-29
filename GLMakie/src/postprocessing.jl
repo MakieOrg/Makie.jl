@@ -211,7 +211,9 @@ function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage)
     # render each scene with its own render graph back to front
     for glscene in glscenes
         scene = glscene.scene
-        scene.visible[] || continue
+        if !scene.visible[] || (!scene.clear[] && isempty(scene.plots))
+            continue
+        end
 
         render_scene(screen, glscene, glscene.render_pipeline)
     end
