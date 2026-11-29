@@ -414,20 +414,12 @@ reconstruct(pass::ClearStage, screen, inputs, stage) = pass
 construct(::Val{:SceneClear}, screen, inputs, parent) = ClearStage()
 
 function run_stage(screen, framebuffer, glscene, stage::ClearStage)
-    return clear_scene!(framebuffer, glscene)
-end
-
-function clear_scene!(framebuffer, glscene)
-    scene = glscene.scene
-
     # Always clear the depth buffer since each scene should have a fresh one
-    set_draw_buffers(framebuffer, :depth)
-    glClearDepth(1)
     glClear(GL_DEPTH_BUFFER_BIT)
 
     # Only clear color buffers if the scene is set to clear
+    scene = glscene.scene
     if scene.clear[]
-        set_draw_buffers(framebuffer, :color)
         c = scene.backgroundcolor[]
         glClearColor(red(c), green(c), blue(c), alpha(c))
         glClear(GL_COLOR_BUFFER_BIT)
@@ -486,18 +478,18 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots)
         require_context(screen.glscreen)
 
         # This is clearing specific to how we render plots, not scene related clearing
-        wh = size(framebuffer)
-        for (idx, color) in stage.clear
-            idx <= framebuffer.counter || continue
-            glDrawBuffer(framebuffer.attachments[idx])
-            glViewport(0, 0, wh[1], wh[2])
-            glScissor(0, 0, wh[1], wh[2])
-            glClearColor(color...)
-            glClear(GL_COLOR_BUFFER_BIT)
-        end
-
         ppu = screen.px_per_unit[]
-        set_draw_buffers(framebuffer)
+        if !isempty(stage.clear)
+            for (idx, color) in stage.clear
+                idx <= framebuffer.counter || break
+                glDrawBuffer(framebuffer.attachments[idx])
+                glClearColor(color...)
+                glClear(GL_COLOR_BUFFER_BIT)
+            end
+
+            # reset
+            set_draw_buffers(framebuffer)
+        end
 
         for elem in glscene.renderobjects
             elem.visible && haskey(elem.variants, stage.target) || continue
