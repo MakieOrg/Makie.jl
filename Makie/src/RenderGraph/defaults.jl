@@ -94,12 +94,15 @@ SortStage() = RenderStage(:ZSort)
 """
     SceneClearStage()
 
-Clears the color and depth buffer based on the `clear` values of scenes.
+Clears depth and, if `scene.clear = true`, color and picking IDs.
 """
 function SceneClearStage()
     return RenderStage(
         :SceneClear,
-        outputs = [:depth => BufferFormat(1, BFT.depth24), :color => BufferFormat(4, N0f8)]
+        outputs = [
+            :depth => BufferFormat(1, BFT.depth24), :color => BufferFormat(4, N0f8),
+            :objectid => BufferFormat(2, UInt32),
+        ]
     )
 end
 
@@ -166,7 +169,7 @@ function generate_ssao_kernel(N_samples = 64, lerp_min = 0.1f0, lerp_max = 1.0f0
     return map(1:N_samples) do i
         n = normalize(Vec3f(2.0f0, 2.0f0, 1.0f0) .* rand(RNG, Vec3f) .- Vec3f(1.0f0, 1.0f0, 0.0f0))
         scale = lerp_min + (lerp_max - lerp_min) * Float32(i / N_samples)^2
-        return Vec3f(scale * rand() * n)
+        return Vec3f(scale * rand(RNG) * n)
     end
 end
 
@@ -184,7 +187,7 @@ function SSAOStage(; kwargs...)
 
     N_samples = get(kwargs, :N_samples, 64)
     lerp_min = get(kwargs, :lerp_min, 0.1f0)
-    lerp_max = get(kwargs, :lerp_min, 1.0f0)
+    lerp_max = get(kwargs, :lerp_max, 1.0f0)
     kernel = get(kwargs, :kernel) do
         generate_ssao_kernel(N_samples, lerp_min, lerp_max)
     end
@@ -200,7 +203,6 @@ function SSAOStage(; kwargs...)
 
     inputs = [
         :occlusion => BufferFormat(1, N0f8),
-        :color => BufferFormat(4, N0f8),
         :objectid => BufferFormat(2, UInt32),
     ]
     stage2 = RenderStage(:SSAO2, inputs, [:color => BufferFormat()]; kwargs...)
@@ -318,20 +320,20 @@ end
 
 
 """
-    default_render_graph([ssao = false, fxaa = true, oit = true])
+    default_render_graph([; ssao = false, oit = true])
 
-Sets up the default render pipeline. Keyword arguments can be used to turn
+Sets up the default scene render graph. Keyword arguments can be used to turn
 on different postprocessing effects.
 """
-function default_render_graph(; ssao = false, fxaa = true, oit = true)
+function default_render_graph(; ssao = false, oit = true)
     pipeline = RenderGraph()
 
+    # Note - order of stages is important!
+    # TODO: maybe add insert!()?
     input = push!(pipeline, InputStage())
     push!(pipeline, SortStage())
     clear = push!(pipeline, SceneClearStage())
 
-    # Note - order important!
-    # TODO: maybe add insert!()?
     if ssao
         render1 = push!(pipeline, SSAOPlotRenderStage(ssao = true, transparency = false))
         _ssao = push!(pipeline, SSAOStage())
@@ -357,9 +359,10 @@ function default_render_graph(; ssao = false, fxaa = true, oit = true)
 
     if ssao
         connect!(pipeline, render1, _ssao)
+        connect!(pipeline, render1, output)
         connect!(pipeline, _ssao, output, :color)
     end
-    connect!(pipeline, clear, ssao ? _ssao : output)
+    connect!(pipeline, clear, output)
     connect!(pipeline, render2, output)
     if oit
         connect!(pipeline, render3, _oit)
@@ -380,14 +383,16 @@ end
 """
     minimal_render_pipeline()
 
-Constructs the minimal pipeline needed for rendering.
+Constructs a minimal scene render graph which includes only scene clearing and plot drawing.
 """
 function minimal_render_pipeline()
     pipeline = RenderGraph()
+    input = push!(pipeline, InputStage())
     clear = push!(pipeline, SceneClearStage())
     render = push!(pipeline, PlotRenderStage())
-    display = push!(pipeline, DisplayStage())
-    connect!(pipeline, clear, display)
-    connect!(pipeline, render, display)
+    output = push!(pipeline, OutputStage())
+    connect!(pipeline, input, output)
+    connect!(pipeline, clear, output)
+    connect!(pipeline, render, output)
     return pipeline
 end

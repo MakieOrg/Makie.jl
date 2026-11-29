@@ -67,7 +67,7 @@ function destroy!(ctx::RenderContext, preserve = UInt32[])
 end
 
 # We don't take care of cleaning up render objects here!
-function unsafe_empty!(ctx::RenderContext, preserve = UInt32[])
+function unsafe_empty!(ctx::RenderContext)
     empty!(ctx.scene_to_gl_scene)
     foreach(unsafe_empty!, ctx.scenes)
     empty!(ctx.scenes)
@@ -83,8 +83,11 @@ Empties the render context and refills it according to the given scene tree.
 """
 function recreate!(ctx::RenderContext, screen, root::Scene)
     # TODO: Can we do this more cleanly?
-    preserve = UInt32[tex.id for tex in screen.framebuffer_manager.buffers]
-    unsafe_empty!(ctx, preserve)
+    preserve = [tex.id for tex in screen.framebuffer_manager.buffers]
+    for glscene in ctx.scenes
+        destroy!(glscene.render_pipeline, preserve)
+    end
+    unsafe_empty!(ctx)
 
     Makie.collect_scenes!(ctx, root) do ctx, scene
         # Map scene to its index in the scenes array (1-based)

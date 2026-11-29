@@ -28,6 +28,8 @@ function render_frame(screen::Screen; resize_buffers = true)
 end
 
 # TODO: extend this to any kind of buffer
+# TODO: figure out how to use this with SceneProxy. I.e. how to get capture an
+# outout when executing a scene render pipeline
 # See colorbuffer implementation
 function stage_output(
         screen::Screen, stage_index::Int, buffername = :color;
@@ -38,31 +40,21 @@ function stage_output(
     end
     gl_switch_context!(screen.glscreen)
     global_pipeline = screen.render_context.render_pipeline
-    framebuffer = global_pipeline.stages[stage_index].framebuffer
+    framebuffer = global_pipeline.framebuffers[stage_index]
     ctex = get_buffer(framebuffer, buffername)
     pollevents(screen, Makie.BackendTick)
     poll_updates(screen)
 
-    # Render up to target stage
-    for idx in 1:stage_index
-        stage = global_pipeline.stages[idx]
-        require_context(screen.glscreen)
-        run_stage(screen, screen.render_context.scenes, stage)
-    end
-
-    glFinish()
-
     if size(ctex) != size(screen.framecache)
         screen.framecache = Matrix{RGB{N0f8}}(undef, size(ctex))
     end
-    fast_color_data!(screen.framecache, ctex)
-
-    # Render remainign stages
-    for idx in (stage_index + 1):length(global_pipeline.stages)
-        stage = global_pipeline.stages[idx]
-        require_context(screen.glscreen)
-        run_stage(screen, screen.render_context.scenes, stage)
+    function capture(index)
+        index == stage_index || return
+        glFinish()
+        fast_color_data!(screen.framecache, ctex)
+        return
     end
+    render_frame(screen, screen.render_context.scenes, global_pipeline, capture)
 
     if screen.config.visible
         GLFW.SwapBuffers(to_native(screen))

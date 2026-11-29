@@ -86,7 +86,7 @@ function merge_screen_config(::Type{Config}, _config::Dict) where {Config}
     backend = parentmodule(Config)
     key = nameof(backend)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
-    # To not deprecate ssao, fxaa, oit:
+    # Resolve the global graph from the fxaa setting when needed.
     if key == :GLMakie
         config = Dict{Symbol, Any}(_config)
         render_pipeline_compat!(config, _config, backend_defaults)

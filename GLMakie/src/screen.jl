@@ -26,9 +26,6 @@ function renderloop end
 * `scalefactor = automatic`: Sets the window scaling factor, such as `2.0` on HiDPI/Retina displays. It is set automatically based on the display, but may be any positive real number.
 
 ## Rendering constants & Postprocessor
-* `oit = false`: Whether to enable order independent transparency for the window.
-* `fxaa = true`: Whether to enable fxaa (anti-aliasing) for the window.
-* `ssao = true`: Whether to enable screen space ambient occlusion, which simulates natural shadowing at inner edges and crevices.
 * `transparency_weight_scale = 1000f0`: Adjusts a factor in the rendering shaders for order independent transparency.
     This should be the same for all of them (within one rendering pipeline) otherwise depth "order" will be broken.
 * `max_lights = 64`: The maximum number of lights with `shading = MultiLightShading`
@@ -646,7 +643,7 @@ function Base.empty!(screen::Screen)
 
     # disconnected scene -> requires_update callbacks
     # removes all scenes and renderobjects (redundant) from render context
-    destroy!(screen.render_context)
+    destroy!(screen.render_context, [tex.id for tex in screen.framebuffer_manager.buffers])
     unsafe_empty!(screen.render_context)
 
     # Detaches root scene from screen

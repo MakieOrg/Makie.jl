@@ -170,6 +170,7 @@ mutable struct Scene <: AbstractScene
             theme::Attributes,
             children::Vector{Scene},
             current_screens::Vector{MakieScreen},
+            render_graph::RenderGraph,
             backgroundcolor::Observable{RGBAf},
             visible::Observable{Bool},
             ssao::SSAO,
@@ -192,7 +193,7 @@ mutable struct Scene <: AbstractScene
             theme,
             children,
             current_screens,
-            default_render_graph(), # TODO: connect to theme
+            render_graph,
             backgroundcolor,
             visible,
             ssao,
@@ -414,11 +415,14 @@ function Scene(;
     else
         clear = convert(Observable{Bool}, clear)
     end
+
+    render_graph = get(m_theme, :render_graph, default_render_graph())
+
     scene = Scene(
         parent, events, scene_viewport, clear,
         zindex, cam, camera_controls,
         transformation, plots, m_theme,
-        children, current_screens, bg, visible, ssao, _lights;
+        children, current_screens, render_graph, bg, visible, ssao, _lights;
         deregister_callbacks = deregister_callbacks
     )
     camera isa Function && camera(scene)

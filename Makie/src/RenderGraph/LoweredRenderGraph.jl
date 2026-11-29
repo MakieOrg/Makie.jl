@@ -64,10 +64,10 @@ end
 function validate_render_graph(graph::RenderGraph, buffers::Vector{BufferFormat}, remap::Vector{Int}, availability::Vector{UInt64})
     validate_render_graph(graph)
     length(remap) == length(graph.formats) || error("The format -> buffer mapping must have as many entries as `graph.formats`")
-    maximum(remap) <= length(buffers) || error("The format -> buffer mapping must not reference buffers that do not exist. ($(length(low.buffers)) exist, $(maximum(remap)) referenced)")
-    length(availability) == length(graph.stages) - 1 || error("availability must have one entry less than `graph.stages` (one per transition).")
+    maximum(remap; init = 0) <= length(buffers) || error("The format -> buffer mapping must not reference buffers that do not exist. ($(length(buffers)) exist, $(maximum(remap)) referenced)")
+    length(availability) == max(0, length(graph.stages) - 1) || error("availability must have one entry per stage transition.")
     maxval = (UInt64(1) << length(buffers)) - 1 # bits 1..length are 1
-    maximum(availability) <= maxval || error("availability must not mark buffers available that do not exist. (Entries must be <= $maxval, found $(maximum(availability))).")
+    maximum(availability; init = UInt64(0)) <= maxval || error("availability must not mark buffers available that do not exist. (Entries must be <= $maxval, found $(maximum(availability))).")
     return
 end
 
@@ -78,7 +78,7 @@ function apply_remapping(graph::RenderGraph, mapping::Vector{Int})
 end
 
 function apply_remapping!(stages::Vector, graph::RenderGraph, mapping::Vector{Int})
-    N = mapreduce(!is_interface_stage, +, graph.stages)
+    N = count(!is_interface_stage, graph.stages)
     resize!(stages, N)
     i = 1
     for (stage_idx, stage) in enumerate(graph.stages)
@@ -280,7 +280,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
         if new != -1
             # one more validation
             if !is_compatible(buffers[new], graph.formats[old])
-                error("Format $old $(graph.formats[old]) is mapped to an incompatible format $new $(low.buffers[new]).")
+                error("Format $old $(graph.formats[old]) is mapped to an incompatible format $new $(buffers[new]).")
             end
             # Do not re-process formats that are already assigned a buffer
             filter!(t -> t[3] != old, tasks)
@@ -372,7 +372,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
                     changed_buffers = changed_buffers || (new_format != buffers[best_idx])
                     buffers[best_idx] = new_format
                     remap[format_idx] = best_idx
-                    mark_buffer_unavailable!(availability, start : (stop - 1), best_idx)
+                    mark_buffer_unavailable!(availability, max(1, start - 1):min(stop, N - 1), best_idx)
                     continue
                 end
             end

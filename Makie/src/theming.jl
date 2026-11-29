@@ -91,6 +91,7 @@ const MAKIE_DEFAULT_THEME = Attributes(
     #     AmbientLight(RGBf(0.55, 0.55, 0.55)),
     #     DirectionalLight(RGBf(0.8, 0.8, 0.8), Vec3f(2/3, 2/3, 1/3))
     # ],
+    render_graph = default_render_graph(),
 
     CairoMakie = Attributes(
         px_per_unit = 2.0,
@@ -123,8 +124,7 @@ const MAKIE_DEFAULT_THEME = Attributes(
         oit = true,
         fxaa = true,
         ssao = false,
-        global_render_graph = automatic,
-        scene_render_graph = automatic,
+        global_render_graph = default_global_render_graph(),
         # This adjusts a factor in the rendering shaders for order independent
         # transparency. This should be the same for all of them (within one rendering
         # pipeline) otherwise depth "order" will be broken.

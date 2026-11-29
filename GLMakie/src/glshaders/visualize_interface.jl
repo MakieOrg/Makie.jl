@@ -173,7 +173,7 @@ function reinitialize_renderobjects!(screen::Screen)
         for robj in glscene.renderobjects
             GLAbstraction.clear_instructions!(robj)
             plot = screen.cache2plot[robj.id]
-            initialize_renderobject!(screen, robj, plot)
+            initialize_renderobject!(screen, glscene, robj, plot)
         end
     end
     return
