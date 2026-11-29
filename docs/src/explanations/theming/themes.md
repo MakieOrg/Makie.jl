@@ -91,6 +91,39 @@ with_theme(fontsize_theme, fontsize = 25) do
 end
 ```
 
+## Config file
+
+To use the same style in every script, put it in a file `makie.toml`, as matplotlib does with `matplotlibrc`.
+Makie applies it when it is loaded, so `using CairoMakie` is enough.
+Makie uses the first file it finds:
+
+1. `makie.toml` in the current directory, so a project can have its own style
+2. `ENV["MAKIE_CONFIG"]`: a file, or a directory that holds `makie.toml`
+3. `~/.config/makie/makie.toml`, or `makie/makie.toml` in `ENV["XDG_CONFIG_HOME"]` if it is set
+
+The file holds theme attributes.
+A table named after a block or plot type, such as `[Axis]` or `[Lines]`, sets its attributes; the other keys are top-level theme attributes:
+
+```toml
+fontsize = 18
+size = [600, 450]
+
+[Axis]
+xgridvisible = false
+ygridvisible = false
+
+[Lines]
+linewidth = 2
+linestyle = ":dash"
+```
+
+TOML has no symbols or tuples, so a string that starts with a colon becomes a `Symbol` (`":dash"` is `:dash`) and arrays become tuples (`[600, 450]` is `(600, 450)`).
+A misspelled section or attribute gives a warning and is ignored.
+`Makie.theme_config_path()` returns the path of the file in use.
+
+The file only sets the starting theme.
+`update_theme!` and `with_theme` change it, and `set_theme!` replaces it.
+
 ## Theming plot objects
 
 You can theme plot objects by using their uppercase type names as a key in your theme.
