@@ -59,6 +59,11 @@ function set_draw_buffers(fb::GLFramebuffer, N::Integer = fb.counter)
     return
 end
 
+"""
+    draw_buffers(fb::GLFrameBuffer, names::Symbol...)
+
+Activates the buffers attached to the given GLFramebuffer based on names.
+"""
 function set_draw_buffers(fb::GLFramebuffer, key::Symbol)
     gl_switch_context!(fb.context)
     bind(fb)

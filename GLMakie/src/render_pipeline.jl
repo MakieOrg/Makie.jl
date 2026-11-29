@@ -67,25 +67,32 @@ which run in sequence when calling `render_frame!(screen, scene, pipeline)`.
 struct GLRenderGraph
     parent::Makie.LoweredRenderGraph
     stages::Vector{GLRenderStage}
+    framebuffers::Vector{GLFramebuffer}
 end
 
-function GLRenderGraph()
-    return GLRenderGraph(Makie.LoweredRenderGraph(), GLRenderStage[])
-end
+GLRenderGraph() = GLRenderGraph(Makie.LoweredRenderGraph(), GLRenderStage[], GLFramebuffer[])
+GLRenderGraph(parent::Makie.LoweredRenderGraph) = GLRenderGraph(parent, GLRenderStage[], GLFramebuffer[])
 
 # Allow iteration
 function Base.iterate(pipeline::GLRenderGraph, idx = 1)
     idx > length(pipeline) && return nothing
-    return (pipeline.stages[idx], idx + 1)
+    return ((pipeline.stages[idx], pipeline.framebuffers[idx]), idx + 1)
 end
 Base.length(pipeline::GLRenderGraph) = length(pipeline.stages)
 Base.eltype(::Type{GLRenderGraph}) = GLRenderStage
 
 # render each stage
-function render_frame(screen, glscenes, pipeline::GLRenderGraph)
-    for stage in pipeline
+function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph)
+    # This is the outer loop of rendering which takes care of global tasks.
+    # No Scissor, fullscreen viewport
+    for (stage, framebuffer) in pipeline
         require_context(screen.glscreen)
-        run_stage(screen, glscenes, stage)
+
+        set_draw_buffers(framebuffer)
+        w, h = size(framebuffer)
+        glViewport(0, 0, w, h)
+
+        run_stage(screen, framebuffer, glscenes, stage)
     end
     return
 end
@@ -93,13 +100,15 @@ end
 # map framebuffer resize to each stage
 # bundled with framebuffer_manager resizes
 function Base.resize!(pipeline::GLRenderGraph, w, h)
-    for stage in pipeline
+    for (stage, fb) in pipeline
         on_resize(stage, w, h)
+        resize!(fb, w, h)
     end
     return
 end
 
 function destroy!(pipeline::GLRenderGraph, preserve)
+    # does not manage framebuffers
     destroy!.(pipeline.stages, Ref(preserve))
     empty!(pipeline.stages)
     return
@@ -211,7 +220,7 @@ function set_render_pipeline!(screen, graph::Makie.RenderGraph)
         push!(manager.buffers, format_to_texture(manager.context, size(manager), format))
     end
 
-    populate_render_stages!(pipeline.stages, screen, lowered_graph)
+    populate_render_stages!(pipeline, screen)
 
     if must_recreate_scene_buffers
         preserve = [x.id for x in manager.buffers]
@@ -248,7 +257,7 @@ function GLRenderGraph(screen, graph::Makie.RenderGraph)
 
     # extract format -> buffer mapping, availability
     lowered_graph = Makie.LoweredRenderGraph(global_graph.formats)
-    pipeline = GLRenderGraph(lowered_graph, GLRenderStage[])
+    pipeline = GLRenderGraph(lowered_graph)
     set_scene_render_pipeline!(pipeline, screen, graph)
     return pipeline
 end
@@ -319,17 +328,24 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
         end
     end
 
-    populate_render_stages!(pipeline.stages, screen, pipeline.parent)
+    populate_render_stages!(pipeline, screen)
     return pipeline
 end
 
-function populate_render_stages!(stages, screen, lowered_graph)
+function populate_render_stages!(pipeline::GLRenderGraph, screen)
+    manager = screen.framebuffer_manager
+
+    lowered_graph = pipeline.parent
+    framebuffers = empty!(pipeline.framebuffers) # manager by framebuffer_manager
+    stages = pipeline.stages
     destroy!.(stages, Ref([x.id for x in screen.framebuffer_manager.buffers]))
     empty!(stages)
 
     for stage in lowered_graph.stages
         pass = construct(Val(stage.name), screen, stage)
+        framebuffer = generate_framebuffer(manager, stage.outputs)
         push!(stages, pass)
+        push!(framebuffers, framebuffer)
     end
 
     return stages
@@ -339,15 +355,13 @@ end
 function construct(name::Val, screen, stage)
     manager = screen.framebuffer_manager
     inputs = collect_buffers(manager, stage.inputs)
-    framebuffer = generate_framebuffer(manager, stage.outputs)
-    return construct(name, screen, framebuffer, inputs, stage)
+    return construct(name, screen, inputs, stage)
 end
 
 function reconstruct(name::Val, screen, stage)
     manager = screen.framebuffer_manager
     inputs = collect_buffers(manager, stage.inputs)
-    framebuffer = generate_framebuffer(manager, stage.outputs)
-    return reconstruct(name, screen, framebuffer, inputs, stage)
+    return reconstruct(name, screen, inputs, stage)
 end
 
 """

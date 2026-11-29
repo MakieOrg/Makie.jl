@@ -44,13 +44,16 @@ GLAbstraction.get_buffer(fb::FramebufferManager, idx::Int) = fb.buffers[idx]
 function Base.resize!(manager::FramebufferManager, w::Int, h::Int)
     gl_switch_context!(manager.context)
     manager.size = (w, h)
+    for fb in values(manager.framebuffers)
+        resize!(fb, w, h)
+    end
     return
 end
 
 # destroys everything
 function destroy!(manager::FramebufferManager)
     ctx = manager.context
-    ShaderAbstractions.switch_context!(ctx)
+    gl_switch_context!(ctx)
     # avoid try .. catch at call site, and allow cleanup to run
     GLAbstraction.require_context_no_error(ctx)
 
@@ -118,7 +121,7 @@ end
 
 function replace_buffer!(manager::FramebufferManager, idx::Integer, new::Texture{T, 2}) where {T}
     old = manager.buffers[idx]
-    ShaderAbstractions.switch_context!(manager.context)
+    gl_switch_context!(manager.context)
     for fb in values(manager.framebuffers)
         for (i, tex) in enumerate(fb.buffers)
             tex === old && GLAbstraction.replace_attachment!(fb, i, new)
