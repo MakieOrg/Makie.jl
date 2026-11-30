@@ -83,12 +83,78 @@ function apply_real_size!(
     return
 end
 
+"""
+    page_answers(connection::Bonito.FrontendConnection) -> Bool
+
+Whether the page behind `connection` can answer Julia while a figure is set up. One that
+can is asked for the size its canvas really has, and gets the figure serialized for
+that size. One that cannot, a static export (`Bonito.NoConnection`), gets the figure
+with the page, at the size it was made with.
+
+A connection of another package whose pages are written without a Julia to talk to
+adds a method that returns `false`.
+"""
+page_answers(::Bonito.FrontendConnection) = true
+page_answers(::Bonito.NoConnection) = false
+
+"""
+    PageLink
+
+How a figure and the page that shows it talk to each other, once `three_display` has
+set that up: the page reports the size its canvas really has (`canvas_size`), Julia
+answers with the serialized figure (`serialized`), the page says when it has built it,
+or what went wrong (`initialized`), and from then on it reports what mouse and keyboard
+do on the canvas (`events`, the messages `connect_scene_events!` reads).
+
+WGLMakie's JavaScript is the page's side of this. Whatever else plays the page's part,
+a test or a tool that drives an app without a browser, finds the links of a session
+with [`page_links`](@ref).
+"""
+struct PageLink
+    scene::Scene
+    canvas_size::Observable{Any}
+    serialized::Observable{Union{Nothing, Dict{Symbol, Any}}}
+    initialized::Observable{Any}
+    events::Observable{Dict{String, Any}}
+end
+
+"""
+    page_links(session::Session) -> Vector{PageLink}
+
+The figures that the page of `session` shows at the moment, those of its sub-sessions
+included.
+"""
+function page_links(session::Session)
+    root = Bonito.root_session(session)
+    return lock(root.deletion_lock) do
+        copy(Bonito.get_metadata(root, :wglmakie_page_links, PageLink[]))
+    end
+end
+
+# Keep `link` with the root of `session` for as long as `session` shows its figure.
+function link_page!(session::Session, link::PageLink)
+    root = Bonito.root_session(session)
+    links = lock(root.deletion_lock) do
+        links = Bonito.get_metadata(root, :wglmakie_page_links, nothing)
+        if !(links isa Vector{PageLink})
+            links = PageLink[]
+            Bonito.set_metadata!(root, :wglmakie_page_links, links)
+        end
+        push!(links, link)
+    end
+    on(session, session.on_close) do _
+        lock(() -> filter!(shown -> shown !== link, links), root.deletion_lock)
+        return
+    end
+    return link
+end
+
 function three_display(screen::Screen, session::Session, scene::Scene)
     config = screen.config
     window_open = scene.events.window_open
     initial_size = size(scene)
     canvas_width = lift(x -> [round.(Int, widths(x))...], scene, viewport(scene))
-    is_offline = Bonito.root_session(session).connection isa Bonito.NoConnection
+    is_offline = !page_answers(Bonito.root_session(session).connection)
     # Observable to receive the actual canvas size from JS after resize_to calculation
     real_size = Observable{Any}(nothing)
     # Create observable for scene serialization that updates asynchronously
@@ -185,5 +251,6 @@ function three_display(screen::Screen, session::Session, scene::Scene)
         window_open[] = true
     end
     connect_scene_events!(screen, scene, comm)
+    link_page!(session, PageLink(scene, real_size, scene_serialized, done_init, comm))
     return wrapper, done_init, request_resync
 end
