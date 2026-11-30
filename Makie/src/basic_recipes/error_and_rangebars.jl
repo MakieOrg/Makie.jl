@@ -181,8 +181,15 @@ function _plot_bars!(plot)
 
     map!(attr, [:color], :whiskercolors) do color
         # we have twice as many linesegments for whiskers as we have errorbars, so we
-        # need to duplicate colors if a vector of colors is given
-        if color isa AbstractVector
+        # need to duplicate colors if a vector of colors is given. Numeric colors
+        # address the colormap and must not be converted to colors.
+        if color isa VecTypes{3} || color isa VecTypes{4}
+            return to_color(color)::RGBAf
+        elseif color isa AbstractVector{<:Real}
+            return repeat(color, inner = 2)
+        elseif color isa Real
+            return color
+        elseif color isa AbstractVector
             return repeat(to_color(color), inner = 2)::RGBColors
         else
             return to_color(color)::RGBAf
