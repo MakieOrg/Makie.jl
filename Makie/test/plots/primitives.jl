@@ -83,6 +83,45 @@ end
     @test sc.colormap[] == :jet
 end
 
+@testset "numeric colors for errorbars and rangebars" begin
+    colorrange = (1, 2)
+    errorbar_args = ([0, 1], [0, 0], [1, 1])
+
+    for plotfun in (errorbars, rangebars)
+        f, ax, p = plotfun(
+            errorbar_args...; color = 1, colorrange = colorrange, colormap = :viridis,
+            lowclip = :red, highclip = :blue, nan_color = :green, whiskerwidth = 1
+        )
+        @test p.whiskercolors[] isa Real
+        @test p.whiskercolors[] == 1
+        @test p.plots[1].color[] == 1
+        @test p.plots[1].colorrange[] == Vec2f(colorrange)
+        @test p.plots[1].colormap[] == :viridis
+        @test p.plots[1].lowclip[] == Makie.to_color(:red)
+        @test p.plots[1].highclip[] == Makie.to_color(:blue)
+        @test p.plots[1].nan_color[] == Makie.to_color(:green)
+        @test p.plots[2].color[] == 1
+        @test p.plots[2].colorrange[] == Vec2f(colorrange)
+        @test p.plots[2].colormap[] == :viridis
+        @test p.plots[2].lowclip[] == Makie.to_color(:red)
+        @test p.plots[2].highclip[] == Makie.to_color(:blue)
+        @test p.plots[2].nan_color[] == Makie.to_color(:green)
+
+        f, ax, p = plotfun(errorbar_args...; color = [1, 2], colorrange = colorrange, whiskerwidth = 1)
+        @test p.whiskercolors[] isa AbstractVector{<:Real}
+        @test p.whiskercolors[] == [1, 1, 2, 2]
+        @test p.plots[1].color[] == [1, 2]
+        @test p.plots[1].colorrange[] == Vec2f(colorrange)
+        @test p.plots[2].color[] == [1, 1, 2, 2]
+        @test p.plots[2].colorrange[] == Vec2f(colorrange)
+    end
+
+    colors = [RGBf(1, 0, 0), RGBf(0, 0, 1)]
+    f, ax, p = errorbars(errorbar_args...; color = colors, whiskerwidth = 1)
+    @test p.whiskercolors[] isa Vector{RGBAf}
+    @test p.whiskercolors[] == repeat(RGBAf.(colors), inner = 2)
+end
+
 @testset "adaptive colorrange one end" begin
     colorrange = (30, Makie.automatic)
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = colorrange)
