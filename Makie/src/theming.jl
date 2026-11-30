@@ -91,7 +91,7 @@ const MAKIE_DEFAULT_THEME = Attributes(
     #     AmbientLight(RGBf(0.55, 0.55, 0.55)),
     #     DirectionalLight(RGBf(0.8, 0.8, 0.8), Vec3f(2/3, 2/3, 1/3))
     # ],
-    render_graph = default_render_graph(),
+    render_graph = automatic,
 
     CairoMakie = Attributes(
         px_per_unit = 2.0,

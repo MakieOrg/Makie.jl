@@ -416,7 +416,16 @@ function Scene(;
         clear = convert(Observable{Bool}, clear)
     end
 
-    render_graph = get(m_theme, :render_graph, default_render_graph())
+    render_graph = let
+        x = get(m_theme, :render_graph, automatic)
+        if x isa RenderGraph
+            x
+        else
+            _ssao = get(m_theme[:GLMakie], :ssao, false)
+            _oit = get(m_theme[:GLMakie], :oit, true)
+            default_render_graph(ssao = _ssao, oit = _oit)
+        end
+    end
 
     scene = Scene(
         parent, events, scene_viewport, clear,

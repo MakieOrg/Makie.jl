@@ -295,6 +295,7 @@ end
 # Default RenderGraphs
 ################################################################################
 
+
 function default_global_render_graph(; fxaa = true)
     graph = RenderGraph()
 
@@ -317,7 +318,6 @@ function default_global_render_graph(; fxaa = true)
     end
     connect!(graph, :objectid)
     connect!(graph, :depth)
-
 
     return graph
 end

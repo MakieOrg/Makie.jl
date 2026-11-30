@@ -214,8 +214,8 @@ end
                 end
             end
         end
+        f
     end
-    f
 end
 
 @reference_test "render stage parameters without SSAO postprocessor" begin
@@ -316,7 +316,7 @@ end
     img1 = copy(colorbuffer(screen))
     id = screen.render_context.scenes[1].renderobjects[1].id
     set_theme!(render_pipeline = Makie.default_render_graph())
-    screen = display(scenevisible = false)
+    screen = display(scene, visible = false)
     img2 = copy(colorbuffer(screen))
     # renderobjects should not get destroyed here, so ids should persist
     @test id == screen.render_context.scenes[1].renderobjects[1].id

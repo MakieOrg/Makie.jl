@@ -171,27 +171,22 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
         # image so we have a user generated texture in the mix
         # texture atlas is triggered by text
         # include SSAO to make sure its cleanup works too
-        f, a, p = image(rand(4, 4))
-
-        # make sure switching the render pipeline doesn't cause errors
-        screen = display(f, ssao = true, visible = false)
-        colorbuffer(screen)
-        screen = display(f, ssao = false, visible = false)
-        colorbuffer(screen)
-        screen = display(f, ssao = true, visible = false)
-        colorbuffer(screen)
+        f, a, p = with_theme(GLMakie = Attributes(ssao = true)) do
+            image(rand(4, 4))
+        end
+        screen = display(f, visible = false)
 
         # verify that SSAO is active
-        @test :SSAO1 in map(x -> x.name, screen.render_pipeline.parent.stages)
+        @test :SSAO1 in map(x -> x.name, screen.render_context.scenes[1].render_pipeline.parent.stages)
 
         framebuffer = screen.framebuffer_manager
         framebuffer_depth = GLMakie.get_depth_buffer(GLMakie.display_framebuffer(screen))
         framebuffer_textures = copy(screen.framebuffer_manager.buffers)
-        framebuffer_children = copy(screen.framebuffer_manager.children)
+        framebuffer_children = copy(collect(values(screen.framebuffer_manager.framebuffers)))
         atlas_textures = first.(values(GLMakie.atlas_texture_cache))
         shaders = vcat([[shader for shader in values(shaders)] for shaders in values(screen.shader_cache.shader_cache)]...)
         programs = [program for program in values(screen.shader_cache.program_cache)]
-        pipeline = copy(screen.render_pipeline.stages)
+        stages = copy(screen.render_context.scenes[1].render_pipeline.stages)
         robjs = [robj for glscene in screen.render_context.scenes for robj in glscene.renderobjects]
 
         GLMakie.destroy!(screen)
@@ -205,7 +200,7 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
 
         @testset "Framebuffer" begin
             # FramebufferManager object
-            @test isempty(framebuffer.children)
+            @test isempty(framebuffer.framebuffers)
             @test isempty(framebuffer.buffers)
 
             @test !isempty(framebuffer_textures)
@@ -254,8 +249,9 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
         end
 
         @testset "PostProcessors" begin
-            @test length(pipeline) == 11
-            for stage in pipeline
+            # sort, clear, ssao render, ssao resolve 1, ssao resolve 2, render, oit render, oit resolve
+            @test length(stages) == 8
+            for stage in stages
                 if hasfield(typeof(stage), :robj)
                     validate_robj(getfield(stage, :robj))
                 end
