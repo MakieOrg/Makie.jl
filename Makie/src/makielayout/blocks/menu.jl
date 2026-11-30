@@ -1,13 +1,16 @@
+# Converted per entry: the theme colors can be Symbols and RGB values mixed,
+# which a `Vector{Any}` color attribute does not resolve.
 function _option_text_colors(hovered, optionstrings, m, filtered_indices)
     return map(eachindex(optionstrings)) do idx
         global_idx = filtered_indices[][idx]
-        if global_idx == m.i_selected[]
-            return m.textcolor_active[]
+        color = if global_idx == m.i_selected[]
+            m.textcolor_active[]
         elseif idx == hovered
-            return m.textcolor_hover[]
+            m.textcolor_hover[]
         else
-            return m.textcolor[]
+            m.textcolor[]
         end
+        return to_color(color)::RGBAf
     end
 end
 
@@ -16,17 +19,16 @@ function _update_option_colors!(hovered, optionstrings, optionpolycolors, option
     resize!(optionpolycolors.val, n)
     map!(optionpolycolors.val, 1:n) do idx
         global_idx = filtered_indices[][idx]
-        if global_idx == m.i_selected[]
-            return m.cell_color_active[]
+        color = if global_idx == m.i_selected[]
+            m.cell_color_active[]
         elseif idx == hovered
-            return m.cell_color_hover[]
+            m.cell_color_hover[]
+        elseif iseven(idx)
+            m.cell_color_inactive_even[]
         else
-            if iseven(idx)
-                m.cell_color_inactive_even[]
-            else
-                m.cell_color_inactive_odd[]
-            end
+            m.cell_color_inactive_odd[]
         end
+        return to_color(color)
     end
     optiontexts.color = _option_text_colors(hovered, optionstrings[], m, filtered_indices)
     return notify(optionpolycolors)
@@ -193,10 +195,16 @@ function initialize_block!(m::Menu; default = 1)
         color = m.textcolor,
         fontsize = m.fontsize,
         cursor_color = m.textcolor,
-        space = :pixel,
+        # Default (data) space: block content is laid out in the window-absolute
+        # coordinates of the `campixel!(; absolute = true)` blockscene, which
+        # `:pixel` space would offset again inside a ScrollArea or Modal.
         multiline = false,
         manage_focus = false,
         on_submit = (text) -> begin
+            # Enter takes the top match of a search, as clicking it would.
+            if m.searchable[] && !isempty(search_text[]) && !isempty(filtered_indices[])
+                m.i_selected[] = first(filtered_indices[])
+            end
             m.is_open[] = false
         end,
     )
@@ -220,8 +228,11 @@ function initialize_block!(m::Menu; default = 1)
     )
     translate!(placeholder_text, 0, 0, 1)
 
+    # Size the menu to the label's glyphs only: the caret and selection
+    # children are drawn in pixel space and would stretch a combined bbox.
+    label_plot = only(p for p in selectiontext.plots if p isa Text)
     onany(blockscene, selected_text, m.fontsize, m.textpadding) do _, _, (l, r, b, t)
-        bb = boundingbox(selectiontext, :data)
+        bb = boundingbox(label_plot, :pixel)
         m.layoutobservables.autosize[] = width(bb) + l + r, height(bb) + b + t
     end
     notify(selected_text)

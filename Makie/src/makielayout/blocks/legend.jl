@@ -1188,15 +1188,19 @@ function Legend(
         ax::Union{Axis, Axis3}, _title = nothing;
         position = :rt, title = _title, kwargs...
     )
-    # This effectively replaces the default set for margin in @Block without
-    # breaking theming rules. It prioritizes kwargs > theme overwrites > default
-    margin = get(
-        kwargs, :margin,
-        get(something(theme(:Legend), NamedTuple()), :margin, (6, 6, 6, 6))
-    )
     pos_kw = legend_position_to_aligns(position)
-    return Legend(ax.parent, ax, title; margin, bbox = ax.scene.viewport, pos_kw..., kwargs...)
+    return Legend(
+        ax.parent, ax, title; margin = axislegend_margin(kwargs),
+        bbox = ax.scene.viewport, pos_kw..., kwargs...
+    )
 end
+
+# This effectively replaces the default set for margin in @Block without
+# breaking theming rules. It prioritizes kwargs > theme overwrites > default
+axislegend_margin(kwargs) = get(
+    kwargs, :margin,
+    get(something(theme(:Legend), NamedTuple()), :margin, (6, 6, 6, 6))
+)
 
 # convenience constructor for axis legend
 axislegend(ax = current_axis(); kwargs...) = Legend(ax; kwargs...)
@@ -1227,9 +1231,12 @@ to one occurrence.
 Note: This is equivalent to `Legend(ax; position, kwargs...)`.
 """
 function axislegend(ax, args...; position = :rt, kwargs...)
+    # `args` are explicit legend contents (contents, labels[, title]), so the
+    # legend belongs to the axis' parent, placed over the axis' viewport.
     return Legend(
-        ax, args...;
+        ax.parent, args...;
         bbox = ax.scene.viewport,
+        margin = axislegend_margin(kwargs),
         legend_position_to_aligns(position)...,
         kwargs...
     )

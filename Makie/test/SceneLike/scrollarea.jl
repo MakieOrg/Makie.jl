@@ -91,3 +91,27 @@ end
     Makie.update_state_before_display!(f)
     @test nblocks() == 3
 end
+
+@testset "Menu label is drawn inside its box within a Modal" begin
+    # Block content is laid out in window-absolute coordinates. The Menu's
+    # label used `space = :pixel`, which a Modal's offset content scene then
+    # shifted out of the menu box (and off the modal), leaving it blank.
+    f = Figure(size = (500, 300))
+    modal = Modal(f; title = "t")
+    menu = Ref{Menu}()
+    replace_content!(modal) do sf
+        menu[] = Menu(sf.layout[1, 1]; options = ["x", "y", "z"], default = 2, width = 120)
+    end
+    open!(modal)
+    Makie.update_state_before_display!(f)
+    label = only(p for p in menu[].blockscene.plots[2].plots if p isa Makie.Text)
+    @test only(label.text[]) == "y"
+    bb = Makie.boundingbox(label, :pixel)   # relative to the scene's viewport
+    offset = minimum(menu[].blockscene.viewport[])
+    lo = offset .+ Vec2f(minimum(bb)[1], minimum(bb)[2])
+    hi = offset .+ Vec2f(maximum(bb)[1], maximum(bb)[2])
+    box = menu[].layoutobservables.computedbbox[]
+    @test all(minimum(box) .<= lo) && all(hi .<= maximum(box))
+    # sized to the label, not stretched by the editable text's caret
+    @test height(box) < 40
+end
