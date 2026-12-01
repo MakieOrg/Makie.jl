@@ -118,8 +118,23 @@ function configure_window_inputs!(screen, scene, win, w, h, ppu)
     screen.px_per_unit = Mantle.canvasdensity(win)
     resize!(screen, size(win)...)
     scene.events.window_open[] = true
+    # Kept for the render loop, which hands them to the scene (`poll_canvas_events!`).
+    # Not here: this runs in the task that receives the page's messages, one after
+    # the other. A handler of the scene can wait for what a frame holds while that
+    # frame waits for an answer of the page, which is the next message.
     on(scene, Mantle.canvasevents(win); update = true) do event
-        event === nothing || canvas_event!(screen, scene.events, event)
+        event === nothing || put!(screen.canvas_events, event)
+    end
+    return nothing
+end
+
+"""
+Hand the scene what the page's canvas reported since the last frame, in the order it
+arrived: the events of a window are polled by the loop that draws it.
+"""
+function poll_canvas_events!(screen, scene)
+    while isready(screen.canvas_events)
+        canvas_event!(screen, scene.events, take!(screen.canvas_events))
     end
     return nothing
 end

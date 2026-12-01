@@ -319,6 +319,10 @@ mutable struct Screen <: Makie.MakieScreen
     # The HDR capture's device planes and the blank overlay base, sized to the
     # output; see `renderbuffers`. Reused frame to frame, `nothing` until then.
     hdrplanes::Any
+    # What a page's canvas reported (pointer, keys, its size) and no frame has
+    # handed to the scene yet; see `poll_canvas_events!`. Empty for a GLFW window,
+    # whose events GLFW delivers when the loop polls it.
+    canvas_events::Channel{Any}
 
     function Screen(scene, state, config)
         s = new(scene, state, RayMakieState[], nothing, nothing, config,   # …, output_buffer, memory, …
@@ -337,7 +341,8 @@ mutable struct Screen <: Makie.MakieScreen
                 Dict{Symbol, Tuple{Any, Any, Any, Any}}(), # frame_plans
                 1.0f0,                                      # px_per_unit
                 nothing, nothing,                           # shadowmap, aomap
-                nothing)                                    # hdrplanes
+                nothing,                                    # hdrplanes
+                Channel{Any}(Inf))                          # canvas_events
         # Only set the stop flag from the finalizer — never wait on tasks or
         # touch GLFW from GC (runs during allocation, can't yield or call C libs safely).
         finalizer(s -> (s.stop_renderloop[] = true), s)
@@ -1500,6 +1505,7 @@ function start_renderloop!(screen::Screen, root_scene::Scene)
                 !isopen(win) && (exit_reason = :window_closed; break)
                 tick(Makie.RegularRenderTick)
 
+                poll_canvas_events!(screen, root_scene)
                 Mantle.pollwindow!(win)
                 cur_w, cur_h = size(win)
                 if (cur_w, cur_h) != (w, h)
