@@ -30,3 +30,12 @@ using Makie.FreeTypeAbstraction
     downsampled_size = ceil.(Int, ext.scale ./ atlas.downsample .+ 2 * atlas.glyph_padding)
     @test downsampled_size == widths(rect)
 end
+
+@testset "Cache dir isn't baked into the precompiled code" begin
+    # App bundles run precompiled code on another machine, where the cache dir
+    # of the machine that precompiled Makie can't be created. A fresh process
+    # is needed: tests in this one have already resolved it.
+    code = "using Makie; print(Makie.makie_cache_dir[])"
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`
+    @test isempty(read(cmd, String))
+end

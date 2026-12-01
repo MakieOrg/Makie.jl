@@ -548,7 +548,7 @@ function logo()
     return PNGFiles.load(assetpath("logo.png"))
 end
 
-# populated by __init__()
+# reset by __init__(), resolved on first use by get_cache_path()
 const makie_cache_dir = Ref{String}("")
 
 function get_cache_path()
@@ -576,6 +576,9 @@ function __init__()
     end
     # fonts aren't cacheable by precompilation, so we need to empty it on load!
     empty!(FONT_CACHE)
+    # The precompile workload resolves the cache dir on the machine that
+    # precompiled; an app bundle runs elsewhere. Resolve it again on first use.
+    makie_cache_dir[] = ""
     # Load any user-configured ffmpeg path from Preferences
     _ffmpeg_path[] = Preferences.load_preference(@__MODULE__, "ffmpeg_path", nothing)
     cfg_path = joinpath(homedir(), ".config", "makie", "theme.jl")
