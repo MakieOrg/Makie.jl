@@ -769,6 +769,25 @@ function instanced_bounds(geometry, instances)
 end
 
 """
+Put the instance buffers of a mesh stage into `buffers`. The stage reads entry 1 for
+all instances or entry i for instance i (`per_instance`); any other length would read
+past the buffer.
+"""
+function instance_buffers!(buffers, instances)
+    n = length(instances.positions)
+    for (name, v) in pairs((rotations = instances.rotations, scales = instances.scales,
+                            uv_transforms = instances.uv_transforms))
+        length(v) == 1 || length(v) == n || throw(ArgumentError(
+            "meshscatter: $(length(v)) $name for $n positions; give one, or one per position"))
+    end
+    buffers[:instance_positions] = nonempty(instances.positions)
+    buffers[:instance_rotations] = instances.rotations
+    buffers[:instance_scales] = instances.scales
+    buffers[:instance_uv_transforms] = instances.uv_transforms
+    return buffers
+end
+
+"""
     mesh_raster!(screen, plot, args, changed, last_robj) -> RenderObject
 
 A `mesh` in RASTER mode, through the ported GLMakie mesh shader. Each buffer is
@@ -804,20 +823,7 @@ function mesh_raster!(screen, plot, args, changed, last_robj)
     buffers = Dict{Symbol, Any}()
     local colorinfo, glow
     instances = raster_instances(plot, args)
-    if instances_dirty
-        # The stage reads entry 1 for all instances or entry i for instance i
-        # (`per_instance`); any other length would read past the buffer.
-        n = length(instances.positions)
-        for (name, v) in pairs((rotations = instances.rotations, scales = instances.scales,
-                                uv_transforms = instances.uv_transforms))
-            length(v) == 1 || length(v) == n || throw(ArgumentError(
-                "meshscatter: $(length(v)) $name for $n positions; give one, or one per position"))
-        end
-        buffers[:instance_positions] = nonempty(instances.positions)
-        buffers[:instance_rotations] = instances.rotations
-        buffers[:instance_scales] = instances.scales
-        buffers[:instance_uv_transforms] = instances.uv_transforms
-    end
+    instances_dirty && instance_buffers!(buffers, instances)
     uniforms = merge(uniforms, (f32c_scale = instances.f32c_scale,
                                 transform_marker = instances.transform_marker,
                                 color_per_instance = instances.colors))
@@ -832,9 +838,15 @@ function mesh_raster!(screen, plot, args, changed, last_robj)
         ntextures = colorinfo.texture === nothing ? 0 : glow === nothing ? 1 : 2
         see_through = is_see_through(look, plot)
         pickable = plot.inspectable[] !== false
-        fresh |= !fresh && last_robj.pipeline !== get_mesh_pipeline!(screen, ntextures, see_through, pickable)
+        if !fresh && last_robj.pipeline !== get_mesh_pipeline!(screen, ntextures, see_through, pickable)
+            # Another pipeline (see-through or textured where it was not) is another
+            # object, which has none of the buffers yet: the instances' too, which
+            # were left alone above because they did not change.
+            fresh = true
+            instances_dirty || instance_buffers!(buffers, instances)
+        end
         # What the shadow map is fitted around; not a stage argument.
-        (geometry_dirty || instances_dirty) &&
+        (fresh || geometry_dirty || instances_dirty) &&
             (uniforms = merge(uniforms, (local_bounds = instanced_bounds(geometry, instances),)))
         uniforms = merge(uniforms, (
             has_normals = Int32(geometry.normals !== nothing),
