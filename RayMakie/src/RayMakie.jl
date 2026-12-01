@@ -981,6 +981,7 @@ include("pbrt_to_makie.jl")
 
 # Standalone Vulkan viewer (GLFW + Lava swapchain, no GLMakie)
 include("vulkan_viewer.jl")
+include("page.jl")
 
 # Export RayMakie-specific types
 export Screen, ScreenConfig, activate!, colorbuffer, vulkan_viewer, wait_viewer

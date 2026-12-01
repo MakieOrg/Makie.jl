@@ -24,6 +24,12 @@ Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 Raycore = "afc56b53-c9a9-482a-a956-d1d800e05559"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 
+[weakdeps]
+Bonito = "824d6782-a2ef-11e9-3a09-e5662e0c26f8"
+
+[extensions]
+RayMakieBonitoExt = "Bonito"
+
 [sources]
 Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "sd/webgpu"}
 Hikari = {url = "https://github.com/JuliaGraphics/Hikari.jl", rev = "sd/webgpu"}
@@ -33,6 +39,7 @@ Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
 AcceleratedKernels = "0.5.13"
 Adapt = "4.4.0"
 Atomix = "1.5"
+Bonito = "5"
 Colors = "0.13"
 GLFW = "4"
 GPUArraysCore = "0.2.1"
