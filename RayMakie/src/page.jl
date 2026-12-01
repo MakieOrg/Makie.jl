@@ -45,3 +45,27 @@ settings asks for the device itself, before its figures do.
 kernels a figure needs do not depend on the GPU of whoever opens the page.
 """
 function page_device end
+
+"""
+    PageFigure
+
+A figure that a page shows through [`WithConfig`](@ref), as its session knows it: the
+`scene`, and the `screen` that renders it once the page has the figure's element and
+its device (`nothing` until then). If that could not be set up, `failure` says why.
+"""
+mutable struct PageFigure
+    const scene::Makie.Scene
+    screen::Union{Nothing, Screen}
+    failure::Union{Nothing, Exception}
+end
+PageFigure(scene::Makie.Scene) = PageFigure(scene, nothing, nothing)
+
+"""
+    page_figures(session) -> Vector{PageFigure}
+
+The figures that the page of `session` (a `Bonito.Session`) shows through
+[`WithConfig`](@ref) at the moment, those of its sub-sessions included: for whatever
+has to wait for them or to act on them from outside, a test or a tool that operates
+an app.
+"""
+function page_figures end

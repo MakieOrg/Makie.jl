@@ -38,6 +38,31 @@ function RayMakie.page_device(session::Session; memory::Integer = 576 * 2^20, ma
     end
 end
 
+function RayMakie.page_figures(session::Session)
+    root = Bonito.root_session(session)
+    return lock(root.deletion_lock) do
+        copy(Bonito.get_metadata(root, :raymakie_figures, RayMakie.PageFigure[]))
+    end
+end
+
+# Keep `figure` with the root of `session` for as long as `session` shows it.
+function keep_figure!(session::Session, figure::RayMakie.PageFigure)
+    root = Bonito.root_session(session)
+    figures = lock(root.deletion_lock) do
+        figures = Bonito.get_metadata(root, :raymakie_figures, nothing)
+        if !(figures isa Vector{RayMakie.PageFigure})
+            figures = RayMakie.PageFigure[]
+            Bonito.set_metadata!(root, :raymakie_figures, figures)
+        end
+        push!(figures, figure)
+    end
+    on(session.on_close) do _
+        lock(() -> filter!(kept -> kept !== figure, figures), root.deletion_lock)
+        figure.screen === nothing || close(figure.screen)
+    end
+    return figure
+end
+
 """
 What a viewport in a page is unless the figure says otherwise: one sample per frame,
 kept for as long as nothing moves, and traced in software, which is all WebGPU has.
@@ -74,20 +99,24 @@ function Bonito.jsrender(session::Session, wconfig::RayMakie.WithConfig)
     container = DOM.div("Starting RayMakie…"; class = "raymakie-figure",
                         style = "width: min($(width)px, 100%); aspect-ratio: $(width) / $(height); " *
                                 "display: flex; align-items: center; justify-content: center;")
+    shown_figure = keep_figure!(session, RayMakie.PageFigure(scene))
     # the page says when it has the element: before that there is no page to ask for a device
     shown = Observable(false)
     Bonito.onload(session, container, js"(container) => ($(ADOPT_CANVAS))(container, $(title), $(shown))")
     on(session, shown) do _
-        Base.errormonitor(@async begin
+        Base.errormonitor(@async try
             # (the element's script runs while the page is still loading what came with it)
             Bonito.wait_for_ready(Bonito.root_session(session)) === :success || return
             device = get(() -> RayMakie.page_device(session), wconfig.config, :device)
             config = viewport_config(wconfig.config)
             screen = RayMakie.Screen(scene; config..., device, visible = true, title)
-            on(session.on_close) do _
-                close(screen)
-            end
-            display(screen, scene)
+            shown_figure.screen = screen
+            # (closed in the meantime: then nobody else closes the screen)
+            isopen(session) ? display(screen, scene) : close(screen)
+        catch failure
+            # whoever waits for the figure learns why it does not come
+            failure isa Exception && (shown_figure.failure = failure)
+            rethrow()
         end)
     end
     return Bonito.jsrender(session, container)
