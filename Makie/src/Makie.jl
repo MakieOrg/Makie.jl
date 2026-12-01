@@ -575,6 +575,10 @@ function __init__()
     end
     # fonts aren't cacheable by precompilation, so we need to empty it on load!
     empty!(FONT_CACHE)
+    # Neither is where the cache is: a precompile workload that asked for it left the
+    # scratch space of the machine and depot that precompiled, which need not be the
+    # ones that load the package (a relocated depot, another machine).
+    makie_cache_dir[] = ""
     # Load any user-configured ffmpeg path from Preferences
     _ffmpeg_path[] = Preferences.load_preference(@__MODULE__, "ffmpeg_path", nothing)
     cfg_path = joinpath(homedir(), ".config", "makie", "theme.jl")
