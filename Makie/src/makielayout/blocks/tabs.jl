@@ -8,10 +8,10 @@ function initialize_block!(t::Tabs, labels::AbstractVector = ["Tab 1", "Tab 2"];
     t.close_hovered = Observable(0; ignore_equal_values = true)
     t.headerheight = Observable(0.0; ignore_equal_values = true)
     t.separator_path = Observable(Point2f[])
-    # Defaults are sane for most sans-serif fonts so the first frame doesn't draw
-    # the × at (0, 0); replaced once a label plot resolves its font.
-    t.font_metrics = Observable(TabFontMetrics(0.95f0, -0.21f0, 0.52f0))
-    t.font_metrics_captured = false
+    fonts = lookup_default(Text, blockscene, :fonts)
+    t.close_glyph_extent = lift(blockscene, t.font, fonts) do font, fonts
+        return GlyphExtent(to_font(fonts, font), 'x')
+    end
 
     t.content_area = lift(blockscene, t.layoutobservables.computedbbox, t.headerheight) do cbb, hh
         return round_to_IRect2D(BBox(left(cbb), right(cbb), bottom(cbb), top(cbb) - hh))
@@ -37,7 +37,7 @@ function initialize_block!(t::Tabs, labels::AbstractVector = ["Tab 1", "Tab 2"];
         blockscene, t.layoutobservables.computedbbox, t.active, t.hovered, t.close_hovered,
         t.tabheight, t.tabpadding, t.tabgap, t.tabcolor_active, t.tabcolor_inactive,
         t.tabcolor_hover, t.labelcolor_active, t.labelcolor_inactive,
-        t.closecolor, t.closecolor_hover, t.font_metrics,
+        t.closecolor, t.closecolor_hover, t.close_glyph_extent,
     ) do args...
         recompute_layout!(t)
     end
@@ -145,17 +145,6 @@ function add_tab!(
     on(_ -> recompute_layout!(t), blockscene, labelboundingboxes)
     on(_ -> recompute_layout!(t), blockscene, closable_obs)
 
-    # Capture the resolved label font's metrics once, so the × is sized to the
-    # x-height and sits on the label's baseline.
-    if !t.font_metrics_captured
-        t.font_metrics_captured = true
-        on(blockscene, labelplot.selected_font; update = true) do f
-            x = GlyphExtent(f, 'x')
-            t.font_metrics[] = TabFontMetrics(x.ascender, x.descender, height(x.ink_bounding_box))
-            return
-        end
-    end
-
     isempty(kwargs) || set_tab!(t, length(t.tabs); kwargs...)
 
     if activate || t.active[] < 1
@@ -250,8 +239,8 @@ function recompute_layout!(t::Tabs)
     pad = t.tabpadding[]
     gap = t.tabgap[]
     fs = Float32(t.fontsize[])
-    fm = t.font_metrics[]
-    x_height_px = fm.x_height * fs
+    extent = t.close_glyph_extent[]
+    x_height_px = height(extent.ink_bounding_box) * fs
     widths_ = Vector{Float32}(undef, n)
     labelws = Vector{Float32}(undef, n)
     close_ws = Vector{Float32}(undef, n)
@@ -291,7 +280,7 @@ function recompute_layout!(t::Tabs)
         td.close_visible[] = close_ws[i] > 0
         if close_ws[i] > 0
             close_cx = x0 + pad[1] + labelws[i] + close_gaps[i] + close_ws[i] / 2
-            baseline_y = top_ - hh / 2 - (fm.ascent + fm.descent) / 2 * fs
+            baseline_y = top_ - hh / 2 - (extent.ascender + extent.descender) / 2 * fs
             half = x_height_px / 2
             y_top = baseline_y + x_height_px
             y_bot = baseline_y

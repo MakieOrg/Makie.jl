@@ -108,6 +108,22 @@ closable_of(t) = [td.closable[] for td in t.tabs]
     @test content_scene(t, 2) === scenes0[3]
 end
 
+@testset "Tabs close icon follows the font after closing the first tab" begin
+    alternate_font = Makie.assetpath("fonts", "DejaVuSans.ttf")
+    f = Figure(fonts = Attributes(alternate = alternate_font))
+    t = Tabs(f[1, 1], ["A", "B"])
+    remove_tab!(t, 1)
+
+    icon_height() = let points = only(t.tabs).close_segments[]
+        points[1][2] - points[2][2]
+    end
+    original_height = icon_height()
+    t.font = :alternate
+    extent = Makie.GlyphExtent(Makie.to_font(alternate_font), 'x')
+    @test icon_height() ≈ Makie.height(extent.ink_bounding_box) * t.fontsize[]
+    @test !isapprox(icon_height(), original_height)
+end
+
 @testset "Tabs setter API" begin
     f = Figure()
     t = Tabs(f[1, 1], ["A", "B"])

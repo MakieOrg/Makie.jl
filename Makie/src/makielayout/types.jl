@@ -1497,16 +1497,6 @@ end
 
 
 """
-Resolved metrics of a tab label's font, in EM units (multiply by fontsize for
-pixels). Used to size and baseline-align the close `×`.
-"""
-struct TabFontMetrics
-    ascent::Float32
-    descent::Float32
-    x_height::Float32
-end
-
-"""
 Per-tab state for [`Tabs`](@ref): the tab's content [`ScrollArea`](@ref), its
 label and closability, and the observables backing its header rendering. One
 `TabData` exists per live tab, so closing a tab in the middle is a single
@@ -1554,8 +1544,7 @@ closable). The active tab is the scalar `active` attribute.
     separator_path::Observable{Vector{Point2f}}
     hovered::Observable{Int}
     close_hovered::Observable{Int}
-    font_metrics::Observable{TabFontMetrics}
-    font_metrics_captured::Bool
+    close_glyph_extent::Observable{GlyphExtent}
     @attributes begin
         "Index of the active (visible) tab, or `0` when there are no tabs."
         active = 1
