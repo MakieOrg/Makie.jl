@@ -134,7 +134,6 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         (args...) -> screen.requires_update = true,
         scene,
         scene.visible, scene.backgroundcolor, scene.clear,
-        scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
     )
 
     render_pipeline = GLRenderGraph(screen, scene.render_graph)

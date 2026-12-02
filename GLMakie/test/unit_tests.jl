@@ -687,12 +687,12 @@ end
 
         graph = overlay.render_graph
         if oit
-            graph[Symbol("OIT Render")].attributes[:transparency_weight_scale] = 500
+            graph[Symbol("OIT Render")][:transparency_weight_scale] = 500
         end
         if ssao
-            graph[:SSAO1].attributes[:bias] = 0.05
-            graph[:SSAO1].attributes[:radius] = 1
-            graph[:SSAO2].attributes[:blur] = 3
+            graph[:SSAO1][:bias] = 0.05
+            graph[:SSAO1][:radius] = 1
+            graph[:SSAO2][:blur] = 3
         end
         overlay.clear[] = true
         img = colorbuffer(root; px_per_unit = 1)
