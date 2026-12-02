@@ -171,13 +171,13 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
         # image so we have a user generated texture in the mix
         # texture atlas is triggered by text
         # include SSAO to make sure its cleanup works too
-        f, a, p = with_theme(GLMakie = Attributes(ssao = true)) do
+        f, a, p = with_theme(ssao = true) do
             image(rand(4, 4))
         end
         screen = display(f, visible = false)
 
         # verify that SSAO is active
-        @test :SSAO1 in map(x -> x.name, screen.render_context.scenes[1].render_pipeline.parent.stages)
+        @test :SSAO1 in map(x -> x.name, screen.render_context.scenes[1].render_graph.parent.stages)
 
         framebuffer = screen.framebuffer_manager
         framebuffer_depth = GLMakie.get_depth_buffer(GLMakie.display_framebuffer(screen))
@@ -186,7 +186,7 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
         atlas_textures = first.(values(GLMakie.atlas_texture_cache))
         shaders = vcat([[shader for shader in values(shaders)] for shaders in values(screen.shader_cache.shader_cache)]...)
         programs = [program for program in values(screen.shader_cache.program_cache)]
-        stages = copy(screen.render_context.scenes[1].render_pipeline.stages)
+        stages = copy(screen.render_context.scenes[1].render_graph.stages)
         robjs = [robj for glscene in screen.render_context.scenes for robj in glscene.renderobjects]
 
         GLMakie.destroy!(screen)

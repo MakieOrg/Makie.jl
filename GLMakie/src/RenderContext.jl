@@ -3,11 +3,11 @@ struct GLScene
     scene::Scene
     obsfuncs::Vector{ObserverFunction} # for cleanup
     renderobjects::Vector{RenderObject} # lowered plots
-    render_pipeline::GLRenderGraph
+    render_graph::GLRenderGraph
 end
 
-function GLScene(scene, obsfuncs, pipeline)
-    return GLScene(scene, obsfuncs, Vector{RenderObject}(), pipeline)
+function GLScene(scene, obsfuncs, gl_graph)
+    return GLScene(scene, obsfuncs, Vector{RenderObject}(), gl_graph)
 end
 
 function Base.show(io::IO, s::GLScene)
@@ -40,9 +40,9 @@ struct RenderContext
     # sorted back (root scene) to front
     scenes::Vector{GLScene}
 
-    # This is the "global" render pipeline, which takes care of the frame setup
+    # The global render graph takes care of the frame setup
     # and completion.
-    render_pipeline::GLRenderGraph
+    global_render_graph::GLRenderGraph
 end
 
 function Base.show(io::IO, ctx::RenderContext)
@@ -62,8 +62,8 @@ end
 RenderContext() = RenderContext(Dict{UInt64, Int}(), Vector{GLScene}(), GLRenderGraph())
 
 function destroy!(ctx::RenderContext, preserve = UInt32[])
-    destroy!(ctx.render_pipeline, preserve)
-    foreach(glscene -> destroy!(glscene.render_pipeline, preserve), ctx.scenes)
+    destroy!(ctx.global_render_graph, preserve)
+    foreach(glscene -> destroy!(glscene.render_graph, preserve), ctx.scenes)
     return
 end
 
@@ -86,7 +86,7 @@ function recreate!(ctx::RenderContext, screen, root::Scene)
     # TODO: Can we do this more cleanly?
     preserve = [tex.id for tex in screen.framebuffer_manager.buffers]
     for glscene in ctx.scenes
-        destroy!(glscene.render_pipeline, preserve)
+        destroy!(glscene.render_graph, preserve)
     end
     unsafe_empty!(ctx)
 
@@ -99,11 +99,10 @@ function recreate!(ctx::RenderContext, screen, root::Scene)
             (args...) -> screen.requires_update = true,
             scene,
             scene.visible, scene.backgroundcolor, scene.clear,
-            scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
         )
 
-        render_pipeline = GLRenderGraph(screen, scene.render_graph)
-        gl_scene = GLScene(scene, obsfuncs, render_pipeline)
+        render_graph = GLRenderGraph(screen, scene.render_graph)
+        gl_scene = GLScene(scene, obsfuncs, render_graph)
         push!(ctx.scenes, gl_scene)
     end
 
@@ -135,13 +134,12 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         (args...) -> screen.requires_update = true,
         scene,
         scene.visible, scene.backgroundcolor, scene.clear,
-        scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
     )
 
-    render_pipeline = GLRenderGraph(screen, scene.render_graph)
+    render_graph = GLRenderGraph(screen, scene.render_graph)
 
     # Create new GLScene and insert after previous
-    new_gl_scene = GLScene(scene, obsfuncs, render_pipeline)
+    new_gl_scene = GLScene(scene, obsfuncs, render_graph)
     insert!(ctx.scenes, prev_idx + 1, new_gl_scene)
     ctx.scene_to_gl_scene[objectid(scene)] = prev_idx + 1
 
@@ -156,9 +154,9 @@ function delete_scene!(screen, ctx::RenderContext, scene::Scene)
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
 
-    # Disconnect scene and clean up render pipeline objects
+    # Disconnect the scene and clean up its render graph.
     foreach(off, ctx.scenes[scene_idx].obsfuncs)
-    destroy!(ctx.scenes[scene_idx].render_pipeline, [x.id for x in screen.framebuffer_manager.buffers])
+    destroy!(ctx.scenes[scene_idx].render_graph, [x.id for x in screen.framebuffer_manager.buffers])
 
     # Remove the GLScene from the scenes array
     deleteat!(ctx.scenes, scene_idx)
@@ -194,15 +192,15 @@ function delete_robj!(ctx::RenderContext, scene::Scene, robj::RenderObject)
 end
 
 function Base.resize!(ctx::RenderContext, w, h)
-    resize!(ctx.render_pipeline, w, h)
-    foreach(gls -> resize!(gls.render_pipeline, w, h), ctx.scenes)
+    resize!(ctx.global_render_graph, w, h)
+    foreach(gls -> resize!(gls.render_graph, w, h), ctx.scenes)
     return
 end
 
 function replace_buffer!(ctx::RenderContext, old, new)
-    replace_buffer!(ctx.render_pipeline, old, new)
+    replace_buffer!(ctx.global_render_graph, old, new)
     for glscene in ctx.scenes
-        replace_buffer!(glscene.render_pipeline, old, new)
+        replace_buffer!(glscene.render_graph, old, new)
     end
     return
 end

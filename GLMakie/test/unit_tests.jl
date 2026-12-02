@@ -652,14 +652,14 @@ end
     @test img[20, 30] == RGBf(0, 0, 1)
 
     screen = Makie.getscreen(root, GLMakie)
-    pipeline = screen.render_context.render_pipeline
-    clear_stage = findfirst(stage -> stage isa GLMakie.ScreenClearStage, pipeline.stages)
+    gl_graph = screen.render_context.global_render_graph
+    clear_stage = findfirst(stage -> stage isa GLMakie.ScreenClearStage, gl_graph.stages)
     @test size(GLMakie.stage_output(screen, clear_stage)) == (40, 40)
-    proxy_stage = findfirst(stage -> stage isa GLMakie.SceneProxyStage, pipeline.stages)
+    proxy_stage = findfirst(stage -> stage isa GLMakie.SceneProxyStage, gl_graph.stages)
     @test GLMakie.stage_output(screen, proxy_stage)[20, 30] == RGBf(0, 0, 1)
 
     manager = screen.framebuffer_manager
-    color_idx = only(last(pair) for pair in pipeline.parent.stages[clear_stage].outputs if first(pair) == :color)
+    color_idx = only(last(pair) for pair in gl_graph.parent.stages[clear_stage].outputs if first(pair) == :color)
     first_fb = GLMakie.generate_framebuffer(manager, [:first_color => color_idx])
     second_fb = GLMakie.generate_framebuffer(manager, [:second_color => color_idx])
     @test first_fb !== second_fb
@@ -668,7 +668,7 @@ end
 
 @testset "Per-scene depth with postprocessing" begin
     for (ssao, oit) in ((false, false), (false, true), (true, true))
-        root = Scene(; size = (80, 80), camera = campixel!, clear = true, backgroundcolor = :white)
+        root = Scene(; size = (80, 80), camera = campixel!, clear = true, backgroundcolor = :white, ssao, oit)
         behind = scatter!(root, Point3f[(40, 40, 25), (24, 24, 25)]; color = :red, markersize = 12)
         overlay = Scene(root; camera = campixel!, viewport = Rect2i(20, 20, 40, 40), backgroundcolor = :white)
         front = scatter!(overlay, Point3f[(20, 20, -25)]; color = (:blue, 0.5), transparency = true, markersize = 12)
@@ -676,20 +676,42 @@ end
             mesh!(overlay, Rect2f(29, 29, 9, 9); ssao = true, color = :green)
         end
 
-        with_theme(render_graph = Makie.default_render_graph(; ssao, oit)) do
-            img = colorbuffer(root; px_per_unit = 1)
-            screen = Makie.getscreen(root, GLMakie)
-            @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0, 0.5); atol = 4 / 255)
-            @test pick(root, Point2f(40, 40))[1] === front
-            @test pick(root, Point2f(24, 24))[1] === behind
-            if ssao
-                @test Makie.green(img[26, 53]) > 0.25
-            end
+        img = colorbuffer(root; px_per_unit = 1)
+        screen = Makie.getscreen(root, GLMakie)
+        @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0, 0.5); atol = 4 / 255)
+        @test pick(root, Point2f(40, 40))[1] === front
+        @test pick(root, Point2f(24, 24))[1] === behind
+        if ssao
+            @test Makie.green(img[26, 53]) > 0.25
+        end
 
-            overlay.clear[] = true
-            img = colorbuffer(root; px_per_unit = 1)
-            @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0.5, 1); atol = 4 / 255)
-            @test pick(root, Point2f(24, 24)) == (nothing, 0)
+        graph = overlay.render_graph
+        if oit
+            graph[Symbol("OIT Render")].attributes[:transparency_weight_scale] = 500
+        end
+        if ssao
+            graph[:SSAO1].attributes[:bias] = 0.05
+            graph[:SSAO1].attributes[:radius] = 1
+            graph[:SSAO2].attributes[:blur] = 3
+        end
+        overlay.clear[] = true
+        img = colorbuffer(root; px_per_unit = 1)
+        @test isapprox(RGBf(img[40, 40]), RGBf(0.5, 0.5, 1); atol = 4 / 255)
+        @test pick(root, Point2f(24, 24)) == (nothing, 0)
+
+        context = screen.render_context
+        glscene = context.scenes[context.scene_to_gl_scene[objectid(overlay)]]
+        if oit
+            robj = only(robj for robj in glscene.renderobjects if screen.cache2plot[robj.id] === front)
+            @test robj[:oit_scale] === 500.0f0
+        end
+        if ssao
+            stages = glscene.render_graph.stages
+            ssao1 = only(stage for stage in stages if stage isa GLMakie.RenderPass{:SSAO1})
+            ssao2 = only(stage for stage in stages if stage isa GLMakie.RenderPass{:SSAO2})
+            @test ssao1.robj[:bias] === 0.05f0
+            @test ssao1.robj[:radius] === 1.0f0
+            @test ssao2.robj[:blur_range] === Int32(3)
         end
     end
 end

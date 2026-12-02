@@ -26,8 +26,6 @@ function renderloop end
 * `scalefactor = automatic`: Sets the window scaling factor, such as `2.0` on HiDPI/Retina displays. It is set automatically based on the display, but may be any positive real number.
 
 ## Rendering constants & Postprocessor
-* `transparency_weight_scale = 1000f0`: Adjusts a factor in the rendering shaders for order independent transparency.
-    This should be the same for all of them (within one rendering pipeline) otherwise depth "order" will be broken.
 * `max_lights = 64`: The maximum number of lights with `shading = MultiLightShading`
 * `max_light_parameters = 5 * N_lights`: The maximum number of light parameters that can be uploaded. These include everything other than the light color (i.e. position, direction, attenuation, angles) in terms of scalar floats.
 """
@@ -53,7 +51,6 @@ mutable struct ScreenConfig
 
     # Render Constants & Postprocessor
     global_render_graph::Makie.RenderGraph
-    transparency_weight_scale::Float32
     max_lights::Int
     max_light_parameters::Int
 
@@ -78,7 +75,6 @@ mutable struct ScreenConfig
 
             # Preprocessor
             global_render_graph::Makie.RenderGraph,
-            transparency_weight_scale::Number,
             max_lights::Int,
             max_light_parameters::Int
         )
@@ -101,7 +97,6 @@ mutable struct ScreenConfig
             visible,
             scalefactor isa Makie.Automatic ? nothing : Float32(scalefactor),
             global_render_graph,
-            transparency_weight_scale,
             max_lights,
             max_light_parameters
         )
@@ -202,7 +197,7 @@ end
 # The exact size in pixel of the render targert (the actual matrix of pixels)
 framebuffer_size(screen::Screen) = size(screen.framebuffer_manager)
 function display_framebuffer(screen::Screen)
-    return screen.render_context.render_pipeline.stages[end].source_framebuffer
+    return screen.render_context.global_render_graph.stages[end].source_framebuffer
 end
 
 # The size of the window in Makie's own units
@@ -385,8 +380,8 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     screen.px_per_unit[] = !isnothing(config.px_per_unit) ? config.px_per_unit : screen.scalefactor[]
 
     changed = isnothing(screen.config) || (screen.config.global_render_graph != config.global_render_graph)
-    if changed || isempty(screen.render_context.render_pipeline.stages)
-        set_render_pipeline!(screen, config.global_render_graph)
+    if changed || isempty(screen.render_context.global_render_graph.stages)
+        set_render_graph!(screen, config.global_render_graph)
     end
     # TODO: replace shader programs with lighting to update N_lights & N_light_parameters
 

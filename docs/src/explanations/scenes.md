@@ -28,7 +28,7 @@ A subscene is no different than a normal Scene, except that it is linked to a "p
 ## Scene Attributes
 
 * `scene.clear = true`: If true, clears the content drawn in the scenes viewport and replaces it with the scenes `backgroundcolor`. See [Render Order](@ref) for details.
-* `ssao = SSAO(bias = 0.025, blur=2, radius=0.5)`: Controls SSAO settings, see lighting documentation.
+* `render_graph`: Sets the scene's stages in GLMakie. See [SSAO](@ref) for an example.
 * `size = (800, 600)`: Sets the size of the created window if the scene is the root scene.
 
 ## Modifying A Scene

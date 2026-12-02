@@ -190,35 +190,39 @@ end
 
 # The kernel uses random which creates differences between CI runs without using
 # StableRNG
-function ssao_pipeline()
-    pipeline = Makie.default_render_graph(ssao = true)
-    attr = only(stage.attributes for stage in pipeline.stages if stage.name === :SSAO1)
+function ssao_render_graph()
+    graph = Makie.RenderGraph(; ssao = true)
+    attr = graph[:SSAO1].attributes
     attr[:kernel] = Makie.generate_ssao_kernel(
-        attr[:N_samples][], attr[:lerp_min][], attr[:lerp_max][], RNG.STABLE_RNG
+        attr[:N_samples], attr[:lerp_min], attr[:lerp_max], RNG.STABLE_RNG
     )
-    return pipeline
+    attr[:noise] = map(attr[:noise]) do _
+        s, c = sincos(2pi * rand(RNG.STABLE_RNG))
+        return Vec2f(c, s)
+    end
+    return graph
 end
 
 @reference_test "render stage parameters with SSAO postprocessor" begin
-    with_theme(render_graph = ssao_pipeline()) do
-        f = Figure()
-        ps = [Point3f(x, y, sin(x * y + y - x)) for x in range(-2, 2, length = 21) for y in range(-2, 2, length = 21)]
-        for (i, ssao) in zip(1:2, (false, true))
-            for (j, fxaa) in zip(1:2, (false, true))
-                for (k, transparency) in zip(1:2, (false, true))
-                    Label(f[2i - 1, k + 2(j - 1)], "$ssao, $fxaa, $transparency", tellwidth = false)
-                    a, p = meshscatter(
-                        f[2i, k + 2(j - 1)], ps, marker = Rect3f(Point3f(-0.5), Vec3f(1)),
-                        markersize = 1, color = :white; ssao, fxaa, transparency
-                    )
-                end
+    update_theme!(render_graph = ssao_render_graph())
+    f = Figure()
+    ps = [Point3f(x, y, sin(x * y + y - x)) for x in range(-2, 2, length = 21) for y in range(-2, 2, length = 21)]
+    for (i, ssao) in zip(1:2, (false, true))
+        for (j, fxaa) in zip(1:2, (false, true))
+            for (k, transparency) in zip(1:2, (false, true))
+                Label(f[2i - 1, k + 2(j - 1)], "$ssao, $fxaa, $transparency", tellwidth = false)
+                a, p = meshscatter(
+                    f[2i, k + 2(j - 1)], ps, marker = Rect3f(Point3f(-0.5), Vec3f(1)),
+                    markersize = 1, color = :white; ssao, fxaa, transparency
+                )
             end
         end
-        f
     end
+    f
 end
 
 @reference_test "render stage parameters without SSAO postprocessor" begin
+    update_theme!(ssao = false)
     f = Figure()
     ps = [Point3f(x, y, sin(x * y + y - x)) for x in range(-2, 2, length = 21) for y in range(-2, 2, length = 21)]
     for (i, ssao) in zip(1:2, (false, true))
@@ -249,7 +253,6 @@ end
         void main(void) {
             vec4 c = texture(color_buffer, frag_uv).rgba;
             fragment_color = vec4(color_transform * c.rgb, c.a);
-            // fragment_color = vec4(1,0,0, c.a);
         }
         """
 
@@ -259,67 +262,63 @@ end
             GLMakie.ShaderSource(frag_shader, :frag)
         )
 
-        inputs[:color_transform] = parent.attributes[:color_transform]
-
         robj = GLMakie.PostProcessRenderObject(screen, inputs, shader)
 
         return GLMakie.RenderPass{:Tint}(robj)
     end
 
-    function GLMakie.run_stage(screen, framebuffer, glscenes, stage::GLMakie.RenderPass{:Tint})
+    function GLMakie.run_stage(screen, framebuffer, glscenes, stage::GLMakie.RenderPass{:Tint}, parent)
+        stage.robj[:color_transform] = parent.attributes[:color_transform]
         GLMakie.GLAbstraction.render(stage.robj)
         return
     end
 
-    pipeline = Makie.RenderGraph()
-    clear = push!(pipeline, Makie.ScreenClearStage())
-    scenes = push!(pipeline, Makie.SceneProxyStage())
-    fxaa = push!(pipeline, Makie.FXAAStage())
+    graph = Makie.RenderGraph()
+    clear = push!(graph, Makie.ScreenClearStage())
+    scenes = push!(graph, Makie.SceneProxyStage())
+    fxaa = push!(graph, Makie.FXAAStage())
     color_tint = push!(
-        pipeline, Makie.RenderStage(
+        graph, Makie.RenderStage(
             :Tint,
             inputs = [:color => Makie.BufferFormat()], # defaults to 4x N0f8, i.e. 32Bit color
             outputs = [:color => Makie.BufferFormat()],
-            color_transform = Observable(
-                Makie.Mat3f(
-                    # sepia filter
-                    0.393, 0.349, 0.272,
-                    0.769, 0.686, 0.534,
-                    0.189, 0.168, 0.131
-                )
+            color_transform = Makie.Mat3f(
+                # sepia filter
+                0.393, 0.349, 0.272,
+                0.769, 0.686, 0.534,
+                0.189, 0.168, 0.131
             )
         )
     )
-    display_stage = push!(pipeline, Makie.DisplayStage())
+    display_stage = push!(graph, Makie.DisplayStage())
 
-    connect!(pipeline, clear, scenes)
-    connect!(pipeline, clear, fxaa, :color)
-    connect!(pipeline, scenes, fxaa)
-    connect!(pipeline, fxaa, color_tint)
-    connect!(pipeline, color_tint, display_stage, :color)
-    connect!(pipeline, :objectid)
-    connect!(pipeline, :depth)
+    connect!(graph, clear, scenes)
+    connect!(graph, clear, fxaa, :color)
+    connect!(graph, scenes, fxaa)
+    connect!(graph, fxaa, color_tint)
+    connect!(graph, color_tint, display_stage, :color)
+    connect!(graph, :objectid)
+    connect!(graph, :depth)
 
-    with_theme(global_render_graph = pipeline) do
-        cow = load(Makie.assetpath("cow.png"))
-        f, a, p = image(rotr90(cow))
-    end
+    update_theme!(GLMakie = (global_render_graph = graph,))
+    cow = load(Makie.assetpath("cow.png"))
+    image(rotr90(cow))
 end
 
 
 @reference_test "Dynamic Render Graph replacement" begin
-    scene = Scene(size = (300, 300))
+    scene = Scene(size = (300, 300), render_graph = Makie.minimal_render_graph())
     meshscatter!(scene, Rect2f(-0.5, -0.5, 1, 1), alpha = 0.5, markersize = Vec3f(0.4, 0.6, 0.5), transparency = true)
     meshscatter!(scene, [0, 0], [-0.5, 0.5], [0.5, -0.5], alpha = 0.5, markersize = 0.2, transparency = true)
-    set_theme!(render_pipeline = Makie.minimal_render_pipeline())
     screen = display(scene, visible = false)
     img1 = copy(colorbuffer(screen))
     id = screen.render_context.scenes[1].renderobjects[1].id
-    set_theme!(render_pipeline = Makie.default_render_graph())
-    screen = display(scene, visible = false)
+    scene.render_graph = Makie.RenderGraph(; oit = true)
+    GLMakie.set_render_graph!(screen, screen.config.global_render_graph)
     img2 = copy(colorbuffer(screen))
     # renderobjects should not get destroyed here, so ids should persist
     @test id == screen.render_context.scenes[1].renderobjects[1].id
+    @test img1 != img2
 
     scene = Scene(size = (600, 300), camera = campixel!)
     image!(scene, 0 .. 300, 0 .. 300, img1)

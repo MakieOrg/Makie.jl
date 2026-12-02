@@ -54,7 +54,7 @@ function delete_screen!(scene::Scene, screen::MakieScreen)
     return
 end
 
-function render_pipeline_compat!(target, source, defaults)
+function resolve_global_render_graph!(target, source, defaults)
     if haskey(source, :global_render_graph)
         target[:global_render_graph] = source[:global_render_graph]
     elseif haskey(source, :fxaa) || (defaults[:global_render_graph] === automatic)
@@ -71,7 +71,7 @@ function set_screen_config!(backend::Module, new_values)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
     bkeys = keys(backend_defaults)
     if key == :GLMakie
-        render_pipeline_compat!(backend_defaults, pairs(new_values), backend_defaults)
+        resolve_global_render_graph!(backend_defaults, pairs(new_values), backend_defaults)
     end
     for (k, v) in pairs(new_values)
         if !(k in bkeys)
@@ -89,7 +89,7 @@ function merge_screen_config(::Type{Config}, _config::Dict) where {Config}
     # Resolve the global graph from the fxaa setting when needed.
     if key == :GLMakie
         config = Dict{Symbol, Any}(_config)
-        render_pipeline_compat!(config, _config, backend_defaults)
+        resolve_global_render_graph!(config, _config, backend_defaults)
     else
         config = _config
     end

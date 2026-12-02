@@ -1,66 +1,4 @@
 """
-    struct SSAO
-
-Settings for Screen Space Ambient Occlusion.
-
-Screen Space Ambient Occlusion darkens corners and creases. To do this, each
-pixel samples depth values from its surrounding area and compares them to itself.
-The more samples are in front of the pixel, the more occluded it is. The
-occlusion information gets blurred with neighboring pixels before being applied
-to reduce aliasing.
-
-Settings:
-- `radius`: Controls the sample range, in world space units.
-- `bias`: Sets the minimum difference in depth required to treat a sample as
-    "in front". This is needed to differentiate smoothly curved surfaces from
-    corners and creases.
-- `blur`: Sets the range of blurring.
-
-Note: SSAO is only implemented in GLMakie and needs to be explicitly turned on
-with `GLMakie.activate!(ssao = true)`, `display(figure/scene, ssao = true)` or
-by setting the render pipeline to one that includes SSAO.
-"""
-struct SSAO
-    """
-    Sets the range of SSAO, i.e. how far away a sample point can be from the
-    point whose occlusion is getting calculated. This should be scaled to the
-    scene so that only nearby points are considered.
-    """
-    radius::Observable{Float32}
-
-    """
-    Sets the minimum difference in depth required for a pixel to be occluded.
-    Decreasing this will strengthen the occlusion effect but may also add
-    occlusion to smoothly varying surfaces.
-    """
-    bias::Observable{Float32}
-
-    """
-    Sets the (pixel) range of the blur applied to the occlusion texture to
-    decrease aliasing. Small `blur` will be faster, sharper and more aliased.
-    Large `blur` will be slower and smoother. Typically `blur = 2` is
-    a good compromise.
-    """
-    blur::Observable{Int32}
-end
-
-function Base.show(io::IO, ssao::SSAO)
-    println(io, "SSAO:")
-    println(io, "    radius: ", ssao.radius[])
-    println(io, "    bias:   ", ssao.bias[])
-    println(io, "    blur:   ", ssao.blur[])
-    return
-end
-
-function SSAO(; radius = nothing, bias = nothing, blur = nothing)
-    defaults = theme(nothing, :SSAO)
-    _radius = isnothing(radius) ? defaults.radius[] : radius
-    _bias = isnothing(bias) ? defaults.bias[] : bias
-    _blur = isnothing(blur) ? defaults.blur[] : blur
-    return SSAO(_radius, _bias, _blur)
-end
-
-"""
     insert_scene!(screen, scene)
 
 Adds a newly created scene to a backend screen. This is not expected to add
@@ -148,7 +86,6 @@ mutable struct Scene <: AbstractScene
     # Attributes
     backgroundcolor::Observable{RGBAf}
     visible::Observable{Bool}
-    ssao::SSAO
     deregister_callbacks::Vector{Observables.ObserverFunction}
     compute::ComputeGraph
 
@@ -173,7 +110,6 @@ mutable struct Scene <: AbstractScene
             render_graph::RenderGraph,
             backgroundcolor::Observable{RGBAf},
             visible::Observable{Bool},
-            ssao::SSAO,
             lights::Vector;
             deregister_callbacks = Observables.ObserverFunction[]
         )
@@ -196,7 +132,6 @@ mutable struct Scene <: AbstractScene
             render_graph,
             backgroundcolor,
             visible,
-            ssao,
             deregister_callbacks,
             ComputeGraph(),
             DimConversions(),
@@ -352,7 +287,6 @@ function Scene(;
         current_screens::Vector{MakieScreen} = MakieScreen[],
         parent = nothing,
         visible = Observable(true),
-        ssao = SSAO(),
         lights = automatic,
         theme = Attributes(),
         deregister_callbacks = Observables.ObserverFunction[],
@@ -417,13 +351,11 @@ function Scene(;
     end
 
     render_graph = let
-        x = get(m_theme, :render_graph, automatic)
+        x = to_value(m_theme[:render_graph])
         if x isa RenderGraph
             x
         else
-            _ssao = get(m_theme[:GLMakie], :ssao, false)
-            _oit = get(m_theme[:GLMakie], :oit, true)
-            default_render_graph(ssao = _ssao, oit = _oit)
+            default_render_graph(; ssao = to_value(m_theme[:ssao]), oit = to_value(m_theme[:oit]))
         end
     end
 
@@ -431,7 +363,7 @@ function Scene(;
         parent, events, scene_viewport, clear,
         zindex, cam, camera_controls,
         transformation, plots, m_theme,
-        children, current_screens, render_graph, bg, visible, ssao, _lights;
+        children, current_screens, render_graph, bg, visible, _lights;
         deregister_callbacks = deregister_callbacks
     )
     camera isa Function && camera(scene)

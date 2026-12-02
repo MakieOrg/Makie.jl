@@ -20,7 +20,7 @@ function render_frame(screen::Screen; resize_buffers = true)
         resize!(screen.render_context, new_size...)
     end
 
-    render_frame(screen, screen.render_context.scenes, screen.render_context.render_pipeline)
+    render_frame(screen, screen.render_context.scenes, screen.render_context.global_render_graph)
 
     GLAbstraction.require_context(to_native(screen))
 
@@ -29,7 +29,7 @@ end
 
 # TODO: extend this to any kind of buffer
 # TODO: figure out how to use this with SceneProxy. I.e. how to get capture an
-# outout when executing a scene render pipeline
+# outout when executing a scene render render graph
 # See colorbuffer implementation
 function stage_output(
         screen::Screen, stage_index::Int, buffername = :color;
@@ -39,8 +39,8 @@ function stage_output(
         error("Screen not open!")
     end
     gl_switch_context!(screen.glscreen)
-    global_pipeline = screen.render_context.render_pipeline
-    framebuffer = global_pipeline.framebuffers[stage_index]
+    global_graph = screen.render_context.global_render_graph
+    framebuffer = global_graph.framebuffers[stage_index]
     ctex = get_buffer(framebuffer, buffername)
     pollevents(screen, Makie.BackendTick)
     poll_updates(screen)
@@ -54,7 +54,7 @@ function stage_output(
         fast_color_data!(screen.framecache, ctex)
         return
     end
-    render_frame(screen, screen.render_context.scenes, global_pipeline, capture)
+    render_frame(screen, screen.render_context.scenes, global_graph, capture)
 
     if screen.config.visible
         GLFW.SwapBuffers(to_native(screen))

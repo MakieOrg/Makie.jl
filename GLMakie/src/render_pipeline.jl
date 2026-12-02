@@ -6,8 +6,8 @@ Represents a task or stage that needs to run when rendering a frame. These
 tasks are collected in the RenderGraph.
 
 Each task may implement:
-- `run_stage(screen, framebuffer, glscene, stage)`: Run the task. Depending on the parent
-    GLRenderGraph a `glscene` may be a GLScene or a Vector of them.
+- `run_stage(screen, framebuffer, glscene, stage, parent)`: Run the task. The third
+    argument is a GLScene for a scene stage or a Vector of them for a global stage.
 - `destroy!(stage, preserve)`: Clean up the stage. Preserve is a vector of texture ids
     used by framebuffers that should be preserved when destroying a RenderObject.
 - `on_resize(stage, width, height)`: Called when the screen resizes. Framebuffers
@@ -54,10 +54,9 @@ end
 
 
 """
-    GLRenderGraph(pipeline::Makie.RenderGraph, stages::Vector{GLRenderStage})
+    GLRenderGraph(parent::Makie.LoweredRenderGraph)
 
-Creates a `GLRenderGraph`. The pipeline mostly acts as a collection of stages
-which run in sequence when calling `render_frame!(screen, scene, pipeline)`.
+Stores the OpenGL stages and their framebuffers in execution order.
 """
 struct GLRenderGraph
     parent::Makie.LoweredRenderGraph
@@ -69,25 +68,25 @@ GLRenderGraph() = GLRenderGraph(Makie.LoweredRenderGraph(), GLRenderStage[], GLF
 GLRenderGraph(parent::Makie.LoweredRenderGraph) = GLRenderGraph(parent, GLRenderStage[], GLFramebuffer[])
 
 # Allow iteration
-function Base.iterate(pipeline::GLRenderGraph, idx = 1)
-    idx > length(pipeline) && return nothing
-    return ((pipeline.stages[idx], pipeline.framebuffers[idx]), idx + 1)
+function Base.iterate(gl_graph::GLRenderGraph, idx = 1)
+    idx > length(gl_graph) && return nothing
+    return ((gl_graph.stages[idx], gl_graph.framebuffers[idx]), idx + 1)
 end
-Base.length(pipeline::GLRenderGraph) = length(pipeline.stages)
+Base.length(gl_graph::GLRenderGraph) = length(gl_graph.stages)
 Base.eltype(::Type{GLRenderGraph}) = Tuple{GLRenderStage, GLFramebuffer}
 
 # render each stage
-function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph, capture = Returns(nothing))
+function render_frame(screen, glscenes::Vector, gl_graph::GLRenderGraph, capture = Returns(nothing))
     # This is the outer loop of rendering which takes care of global tasks.
     # No Scissor, fullscreen viewport
-    for (index, (stage, framebuffer)) in enumerate(pipeline)
+    for (index, (stage, framebuffer)) in enumerate(gl_graph)
         require_context(screen.glscreen)
 
         set_draw_buffers(framebuffer)
         w, h = size(framebuffer)
         glViewport(0, 0, w, h)
 
-        run_stage(screen, framebuffer, glscenes, stage)
+        run_stage(screen, framebuffer, glscenes, stage, gl_graph.parent.stages[index])
         capture(index)
     end
     return
@@ -95,35 +94,35 @@ end
 
 # map framebuffer resize to each stage
 # bundled with framebuffer_manager resizes
-function Base.resize!(pipeline::GLRenderGraph, w, h)
-    for (stage, fb) in pipeline
+function Base.resize!(gl_graph::GLRenderGraph, w, h)
+    for (stage, fb) in gl_graph
         on_resize(stage, w, h)
         resize!(fb, w, h)
     end
     return
 end
 
-function destroy!(pipeline::GLRenderGraph, preserve)
+function destroy!(gl_graph::GLRenderGraph, preserve)
     # does not manage framebuffers
-    destroy!.(pipeline.stages, Ref(preserve))
-    empty!(pipeline.stages)
-    empty!(pipeline.framebuffers)
+    destroy!.(gl_graph.stages, Ref(preserve))
+    empty!(gl_graph.stages)
+    empty!(gl_graph.framebuffers)
     return
 end
 
-function replace_buffer!(pipeline::GLRenderGraph, old, new)
-    for stage in pipeline.stages
+function replace_buffer!(gl_graph::GLRenderGraph, old, new)
+    for stage in gl_graph.stages
         replace_buffer!(stage, old, new)
     end
     return
 end
 
-function Base.show(io::IO, ::MIME"text/plain", pipeline::GLRenderGraph)
-    return print(io, "GLRenderGraph(", length(pipeline.stages), " stages)")
+function Base.show(io::IO, ::MIME"text/plain", gl_graph::GLRenderGraph)
+    return print(io, "GLRenderGraph(", length(gl_graph.stages), " stages)")
 end
 
 ################################################################################
-# Pipeline creation/lowering
+# Graph creation/lowering
 ################################################################################
 
 Makie.@noconstprop function format_to_texture(context, size, format::Makie.BufferFormat)
@@ -186,7 +185,7 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
     # TODO: Figure out what we need to do for mipmaps. Do we need to call
     #       glGenerateMipmap before every stage using the buffer? Should
     #       Stages do that? Do we need anything extra for setup?
-    format.mipmap && error("Mipmaps not yet implemented for Pipeline buffers")
+    format.mipmap && error("Mipmaps not yet implemented for render graph buffers")
 
     return Texture(
         context, T, size, minfilter = minfilter, magfilter = magfilter,
@@ -195,10 +194,10 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
     )
 end
 
-function set_render_pipeline!(screen, graph::Makie.RenderGraph)
+function set_render_graph!(screen, graph::Makie.RenderGraph)
     ctx = screen.render_context
-    pipeline = ctx.render_pipeline
-    lowered_graph = pipeline.parent
+    gl_graph = ctx.global_render_graph
+    lowered_graph = gl_graph.parent
     manager = screen.framebuffer_manager
     destroy!(ctx, [tex.id for tex in manager.buffers])
     empty!(lowered_graph.stages)
@@ -212,10 +211,10 @@ function set_render_pipeline!(screen, graph::Makie.RenderGraph)
         push!(manager.buffers, format_to_texture(manager.context, size(manager), format))
     end
 
-    populate_render_stages!(pipeline, screen)
+    populate_render_stages!(gl_graph, screen)
 
     for glscene in ctx.scenes
-        set_scene_render_pipeline!(glscene.render_pipeline, screen, glscene.scene.render_graph)
+        set_scene_render_graph!(glscene.render_graph, screen, glscene.scene.render_graph)
     end
     reinitialize_renderobjects!(screen)
 
@@ -224,7 +223,7 @@ end
 
 function GLRenderGraph(screen, graph::Makie.RenderGraph)
     # figure out mappings of scene proxy stage
-    global_graph = screen.render_context.render_pipeline.parent
+    global_graph = screen.render_context.global_render_graph.parent
     idx = findfirst(stage -> stage.name === :SceneProxy, global_graph.stages)::Int
     input_format_indices = global_graph.stages[idx].inputs
     output_format_indices = global_graph.stages[idx].outputs # name => index array
@@ -246,13 +245,13 @@ function GLRenderGraph(screen, graph::Makie.RenderGraph)
 
     # extract format -> buffer mapping, availability
     lowered_graph = Makie.LoweredRenderGraph(global_graph.formats)
-    pipeline = GLRenderGraph(lowered_graph)
-    set_scene_render_pipeline!(pipeline, screen, graph)
-    return pipeline
+    gl_graph = GLRenderGraph(lowered_graph)
+    set_scene_render_graph!(gl_graph, screen, graph)
+    return gl_graph
 end
 
-function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
-    global_graph = screen.render_context.render_pipeline.parent
+function set_scene_render_graph!(gl_graph::GLRenderGraph, screen, graph)
+    global_graph = screen.render_context.global_render_graph.parent
     idx = findfirst(stage -> stage.name === :SceneProxy, global_graph.stages)::Int
     input_format_indices = global_graph.stages[idx].inputs
     output_format_indices = global_graph.stages[idx].outputs # name => index array
@@ -299,7 +298,7 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
     # flagged as available. As a result we may need to replace buffers in the
     # framebuffer manager and in GLRenderGraph steps.
     before = copy(global_graph.formats)
-    Makie.init_render_graph!(pipeline.parent, graph, mapping, availability)
+    Makie.init_render_graph!(gl_graph.parent, graph, mapping, availability)
 
     # Update modified buffers, create added buffers
     manager = screen.framebuffer_manager
@@ -315,16 +314,16 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
         end
     end
 
-    populate_render_stages!(pipeline, screen)
-    return pipeline
+    populate_render_stages!(gl_graph, screen)
+    return gl_graph
 end
 
-function populate_render_stages!(pipeline::GLRenderGraph, screen)
+function populate_render_stages!(gl_graph::GLRenderGraph, screen)
     manager = screen.framebuffer_manager
 
-    lowered_graph = pipeline.parent
-    framebuffers = empty!(pipeline.framebuffers) # manager by framebuffer_manager
-    stages = pipeline.stages
+    lowered_graph = gl_graph.parent
+    framebuffers = empty!(gl_graph.framebuffers) # manager by framebuffer_manager
+    stages = gl_graph.stages
     destroy!.(stages, Ref([x.id for x in screen.framebuffer_manager.buffers]))
     empty!(stages)
 
