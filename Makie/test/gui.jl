@@ -449,3 +449,30 @@ end
     @test clicked == [3]
     @test t.selection[] == (n = 2,)
 end
+
+@testset "Table double clicks follow the tick clock" begin
+    f = Figure()
+    clicks, doubles = Int[], Int[]
+    t = Table(
+        f[1, 1]; data = (n = [1, 2, 3],),
+        on_row_click = (_, row, _) -> push!(clicks, row),
+        on_row_doubleclick = (_, row, _) -> push!(doubles, row),
+    )
+    Makie.update_state_before_display!(f)
+    p = only(t.blockscene.plots)
+    bbox = p.bbox[]
+    e = events(f)
+    e.mouseposition[] = (minimum(bbox)[1] + 4, maximum(bbox)[2] - p.header.height[] - 4)
+    click_at(time) = begin
+        e.tick[] = Makie.Tick(Makie.RegularRenderTick, 0, time, 0.0)
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    end
+    click_at(1.0)
+    click_at(1.5)   # half a second later: another click
+    @test clicks == [1, 1]
+    @test isempty(doubles)
+    click_at(1.6)   # a tenth of a second later: a double click
+    @test clicks == [1, 1]
+    @test doubles == [1]
+end

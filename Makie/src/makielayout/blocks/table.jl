@@ -522,7 +522,9 @@ function initialize_block!(t::Table)
     # EVENT HANDLING
     ################
     e = scene.events
-    last_click_time = Ref(0.0)
+    # Click times come from the tick clock, like the mouse state machine's
+    # double clicks, so replayed and recorded events time them consistently.
+    last_click_time = Ref(-Inf)
     last_click_cell = Ref((0, 0))
     was_inside = Ref(false)
 
@@ -569,7 +571,7 @@ function initialize_block!(t::Table)
 
             elseif row isa Int && row > 0 && col > 0
                 actual_row = get_actual_row(plot, row)
-                current_time = time()
+                current_time = e.tick[].time
 
                 # Double click check (same cell)
                 if current_time - last_click_time[] < 0.3 && last_click_cell[] == (actual_row, col)
