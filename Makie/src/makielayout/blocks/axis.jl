@@ -754,6 +754,17 @@ end
 
 limitunion(lims1, lims2) = (min(lims1..., lims2...), max(lims1..., lims2...))
 
+# Keep scaled limits inside the image of the interval the scale is defined on,
+# so that the margins can't push them out of its domain (e.g. below 0 for `sqrt`)
+function clamp_to_scaled_interval(lims_scaled, scale)
+    interval = defined_interval(scale)
+    lo, hi = lims_scaled
+    left, right = leftendpoint(interval), rightendpoint(interval)
+    isfinite(left) && (lo = max(lo, scale(left)))
+    isfinite(right) && (hi = min(hi, scale(right)))
+    return (lo, hi)
+end
+
 function expandlimits(lims, margin_low, margin_high, scale)
     # expand limits so that the margins are applied at the current axis scale
     limsordered = (min(lims[1], lims[2]), max(lims[1], lims[2]))
@@ -763,7 +774,10 @@ function expandlimits(lims, margin_low, margin_high, scale)
     d_low_scaled = w_scaled * margin_low
     d_high_scaled = w_scaled * margin_high
     inverse = Makie.inverse_transform(scale)
-    lims = inverse.((lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled))
+    lims_scaled = clamp_to_scaled_interval(
+        (lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled), scale
+    )
+    lims = inverse.(lims_scaled)
 
     # guard against singular limits from something like a vline or hline
     if lims[2] - lims[1] ≈ 0
