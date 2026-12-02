@@ -84,6 +84,9 @@ function Base.:(==)(s1::RenderStage, s2::RenderStage)
         (s1.attributes == s2.attributes)
 end
 
+Base.getindex(s::RenderStage, key::Symbol) = getindex(s.attributes, key)
+Base.setindex!(s::RenderStage, val, key::Symbol) = setindex!(s.attributes, val, key)
+
 struct RenderGraph
     stages::Vector{RenderStage}
 
@@ -112,6 +115,15 @@ function RenderGraph(stages::RenderStage...)
     return graph
 end
 
+
+function Base.getindex(graph::RenderGraph, name::Symbol)
+    matches = Iterators.filter(stage -> stage.name === name, graph.stages)
+    result = iterate(matches)
+    result === nothing && throw(KeyError(name))
+    stage, state = result
+    iterate(matches, state) === nothing || throw(ArgumentError("Multiple render stages are named `$name`."))
+    return stage
+end
 
 # RenderStages are allowed to be duplicates. E.g. you could have something like this:
 # render -> effect 1 -.

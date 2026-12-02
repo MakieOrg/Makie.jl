@@ -4,6 +4,27 @@ using Makie: RenderStage, get_input_format, get_output_format
 using Makie: RenderGraph, connect!
 using Makie: generate_buffers, default_render_graph
 
+@testset "Render graph stage lookup and postprocessors" begin
+    empty_graph = RenderGraph()
+    @test_throws KeyError empty_graph[:SSAO1]
+    duplicate = RenderStage(:Duplicate)
+    push!(empty_graph, duplicate, duplicate)
+    @test_throws ArgumentError empty_graph[:Duplicate]
+
+    @test Scene().render_graph[Symbol("OIT Render")].attributes[:transparency_weight_scale] == 1000.0f0
+    @test_throws KeyError Scene().render_graph[:SSAO1]
+
+    with_theme(ssao = true, oit = false) do
+        scene = Scene()
+        @test scene.render_graph[:SSAO1].attributes[:radius] == 0.5f0
+        @test Scene(scene).render_graph[:SSAO2].attributes[:blur] == 2
+        @test_throws KeyError scene.render_graph[:OIT]
+
+        graph = RenderGraph(; ssao = false, oit = true)
+        @test Scene(; render_graph = graph).render_graph === graph
+    end
+end
+
 
 @testset "BufferFormat" begin
     @testset "Constructors" begin
@@ -858,7 +879,7 @@ end
                 Symbol("OIT Render"), Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color_sum => 2, :objectid => 3, :transmittance => 4),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, Float16), BufferFormat(2, UInt32), BufferFormat(1, N0f8)],
-                oit = true
+                oit = true, transparency_weight_scale = 1000.0f0
             )
             @test child.stages[6] == RenderStage(
                 :OIT,

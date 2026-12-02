@@ -6,8 +6,8 @@ Represents a task or stage that needs to run when rendering a frame. These
 tasks are collected in the RenderGraph.
 
 Each task may implement:
-- `run_stage(screen, framebuffer, glscene, stage)`: Run the task. Depending on the parent
-    GLRenderGraph a `glscene` may be a GLScene or a Vector of them.
+- `run_stage(screen, framebuffer, glscene, stage, parent)`: Run the task. The third
+    argument is a GLScene for a scene stage or a Vector of them for a global stage.
 - `destroy!(stage, preserve)`: Clean up the stage. Preserve is a vector of texture ids
     used by framebuffers that should be preserved when destroying a RenderObject.
 - `on_resize(stage, width, height)`: Called when the screen resizes. Framebuffers
@@ -71,23 +71,24 @@ GLRenderGraph(parent::Makie.LoweredRenderGraph) = GLRenderGraph(parent, GLRender
 # Allow iteration
 function Base.iterate(pipeline::GLRenderGraph, idx = 1)
     idx > length(pipeline) && return nothing
-    return ((pipeline.stages[idx], pipeline.framebuffers[idx]), idx + 1)
+    output = (pipeline.stages[idx], pipeline.framebuffers[idx], pipeline.parent.stages[idx])
+    return (output, idx + 1)
 end
 Base.length(pipeline::GLRenderGraph) = length(pipeline.stages)
-Base.eltype(::Type{GLRenderGraph}) = Tuple{GLRenderStage, GLFramebuffer}
+Base.eltype(::Type{GLRenderGraph}) = Tuple{GLRenderStage, GLFramebuffer, Makie.LoweredStage}
 
 # render each stage
 function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph, capture = Returns(nothing))
     # This is the outer loop of rendering which takes care of global tasks.
     # No Scissor, fullscreen viewport
-    for (index, (stage, framebuffer)) in enumerate(pipeline)
+    for (index, (stage, framebuffer, parent)) in enumerate(pipeline)
         require_context(screen.glscreen)
 
         set_draw_buffers(framebuffer)
         w, h = size(framebuffer)
         glViewport(0, 0, w, h)
 
-        run_stage(screen, framebuffer, glscenes, stage)
+        run_stage(screen, framebuffer, glscenes, stage, parent)
         capture(index)
     end
     return
@@ -186,7 +187,7 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
     # TODO: Figure out what we need to do for mipmaps. Do we need to call
     #       glGenerateMipmap before every stage using the buffer? Should
     #       Stages do that? Do we need anything extra for setup?
-    format.mipmap && error("Mipmaps not yet implemented for Pipeline buffers")
+    format.mipmap && error("Mipmaps not yet implemented for render graph buffers")
 
     return Texture(
         context, T, size, minfilter = minfilter, magfilter = magfilter,
@@ -195,7 +196,7 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
     )
 end
 
-function set_render_pipeline!(screen, graph::Makie.RenderGraph)
+function set_render_graph!(screen, graph::Makie.RenderGraph)
     ctx = screen.render_context
     pipeline = ctx.render_pipeline
     lowered_graph = pipeline.parent

@@ -19,6 +19,9 @@ struct LoweredStage
     attributes::Dict{Symbol, Any}
 end
 
+Base.getindex(s::LoweredStage, key::Symbol) = getindex(s.attributes, key)
+
+
 # - same stages represented by different types
 # - optimized formats/buffers
 struct LoweredRenderGraph

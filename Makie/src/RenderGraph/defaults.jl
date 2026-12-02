@@ -153,18 +153,17 @@ end
 
 Renders plots with depth, color_sum, objectid, transmittance outputs.
 
-Optionally `fxaa`, `ssao` and `oit` can be set to true or false to filter plots
-with the respective `fxaa`, `ssao` and `transparency` attribute values. By
-default any value passes.
+The weight scale controls how strongly nearby transparent fragments contribute
+to the final color.
 """
-function TransparentPlotRenderStage(; oit = true)
+function TransparentPlotRenderStage(; oit = true, transparency_weight_scale = 1000.0f0)
     outputs = [
         :depth => BufferFormat(1, BFT.depth24),
         :color_sum => BufferFormat(4, Float16),
         :objectid => BufferFormat(2, UInt32),
         :transmittance => BufferFormat(1, N0f8),
     ]
-    return RenderStage(Symbol("OIT Render"); oit, outputs)
+    return RenderStage(Symbol("OIT Render"); outputs, oit, transparency_weight_scale)
 end
 
 # for testing with a consistent kernel we want to be able to generate it from
@@ -178,12 +177,12 @@ function generate_ssao_kernel(N_samples = 64, lerp_min = 0.1f0, lerp_max = 1.0f0
 end
 
 """
-    SSAOStage()
+    SSAOStage(; bias = 0.025f0, radius = 0.5f0, blur = 2)
 
-Applies Screen Space Ambient Occlusion to the color buffer using a position and
+Applies Screen Space Ambient Occlusion to the color buffer using position and
 normal inputs.
 """
-function SSAOStage(; kwargs...)
+function SSAOStage(; bias = 0.025f0, radius = 0.5f0, blur = 2, kwargs...)
     inputs = [
         :position => BufferFormat(3, Float32),
         :normal => BufferFormat(3, Float16),
@@ -202,14 +201,14 @@ function SSAOStage(; kwargs...)
 
     stage1 = RenderStage(
         :SSAO1, inputs, [:occlusion => BufferFormat(1, N0f8)];
-        N_samples, lerp_min, lerp_max, kernel = kernel, noise = noise,
+        kernel, noise, bias, radius,
     )
 
     inputs = [
         :occlusion => BufferFormat(1, N0f8),
         :objectid => BufferFormat(2, UInt32),
     ]
-    stage2 = RenderStage(:SSAO2, inputs, [:color => BufferFormat()]; kwargs...)
+    stage2 = RenderStage(:SSAO2, inputs, [:color => BufferFormat()]; blur, kwargs...)
 
     graph = RenderGraph(stage1, stage2)
     connect!(graph, stage1, 1, stage2, 1)
