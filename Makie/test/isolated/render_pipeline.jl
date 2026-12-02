@@ -20,7 +20,7 @@ using Makie: generate_buffers, default_render_graph
         @test Scene(scene).render_graph[:SSAO2].attributes[:blur] == 2
         @test_throws KeyError scene.render_graph[:OIT]
 
-        graph = RenderGraph(; ssao = false, oit = true)
+        graph = default_render_graph(ssao = false, oit = true)
         @test Scene(; render_graph = graph).render_graph === graph
     end
 end
