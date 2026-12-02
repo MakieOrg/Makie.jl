@@ -123,7 +123,7 @@ Another problem you may run into is that part of your plot becomes black or whit
 2. Reduce the weight scale on the OIT render stage. The default is `1000f0`.
 
    ```julia
-   graph = Makie.RenderGraph(; oit = true)
+   graph = Makie.default_render_graph(oit = true)
    graph[Symbol("OIT Render")].attributes[:transparency_weight_scale] = 100f0
    set_theme!(render_graph = graph)
    ```

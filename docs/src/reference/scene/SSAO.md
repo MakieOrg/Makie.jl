@@ -11,7 +11,7 @@ To customize the effect, create a graph with `Makie.RenderGraph(; ssao = true)` 
 ## Example
 
 ```@figure backend=GLMakie
-graph = Makie.RenderGraph(; ssao = true, oit = true)
+graph = Makie.default_render_graph(ssao = true, oit = true)
 graph[:SSAO1].attributes[:radius] = 5.0f0
 graph[:SSAO2].attributes[:blur] = 3
 
