@@ -43,6 +43,8 @@ end
 
 GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
 @testset "GLMakie" begin
+    include("fastpixel_markers.jl")
+
     @testset "mimes" begin
         Makie.inline!(true)
         f, ax, pl = scatter(1:4)
