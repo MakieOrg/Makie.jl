@@ -166,3 +166,26 @@ end
     @test !modal.open[]
     @test receives_events(sibling)
 end
+
+@testset "A Modal covers the button of a Menu below it" begin
+    # A click inside the modal, where a menu of the window lies under it, must
+    # not reach that menu: it would toggle open behind the modal and swallow
+    # the release meant for the modal's own menus.
+    f = Figure(size = (600, 400))
+    menu = Menu(f[1, 1]; options = ["a", "b"], width = 150)
+    modal = Modal(f; width = 400, height = 300)
+    Makie.update_state_before_display!(f)
+    open!(modal)
+    e = events(f)
+    bb = menu.layoutobservables.computedbbox[]
+    e.mouseposition[] = Tuple(Float64.(bb.origin .+ bb.widths ./ 2))
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test modal.open[]
+    @test !menu.is_open[]
+    # Without the modal the same click opens it.
+    close!(modal)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test menu.is_open[]
+end

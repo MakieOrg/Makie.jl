@@ -349,8 +349,10 @@ function initialize_block!(m::Menu; default = 1)
             consume = true
         else
             # If not inside menuscene, we check the state for the menu button
-            # (use position because selectionpoly is in blockscene)
-            if position in selectionpoly.converted[][1]
+            # (use position because selectionpoly is in blockscene). Like the
+            # other blocks (`addmouseevents!`), only react where the events
+            # reach blockscene: a Modal over the menu covers its button.
+            if position in selectionpoly.converted[][1] && mouse_over_scene(blockscene)
                 # If over, we either click it to open/close the menu, or we just hover it
                 is_over_button = true
                 was_inside_button[] = true
