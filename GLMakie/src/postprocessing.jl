@@ -414,35 +414,34 @@ struct RenderPlots{Pre} <: GLRenderStage
 
     ssao::FilterOptions
     transparency::FilterOptions
-    fxaa::FilterOptions
 
-    target::Symbol
+    robj_target_stage::String
+    variant::Symbol
     prerender::Pre
 end
 
-function construct(::Val{:Render}, screen, inputs, parent, target = :forward_render_objectid)
-    # can't do FilterOptions(::FilterOptions) ???
-    ssao = FilterOptions(get(parent.attributes, :ssao, 2))
-    fxaa = FilterOptions(get(parent.attributes, :fxaa, 2))
-    transparency = FilterOptions(get(parent.attributes, :transparency, 2))
-    return RenderPlots(
-        [3 => Vec4f(0), 4 => Vec4f(0)], ssao, transparency, fxaa,
-        target, StandardPrerender()
+function RenderPlots(
+        parent, robj_target_stage;
+        clear = Pair{Int, Vec4f}[], prerender = StandardPrerender()
     )
+    # Passes with different filters can use the same shader outputs.
+    ssao = FilterOptions(get(parent.attributes, :ssao, 2))
+    transparency = FilterOptions(get(parent.attributes, :transparency, 2))
+    # name of the instructions we run to render a RenderObject
+    variant = Symbol(:render_, Int(ssao), Int(transparency))
+    return RenderPlots(clear, ssao, transparency, robj_target_stage, variant, prerender)
 end
 
+construct(::Val{:Render}, screen, inputs, parent) = RenderPlots(parent, "#define DEFAULT_TARGET")
+
 function construct(::Val{Symbol("SSAO Render")}, screen, inputs, parent)
-    return construct(Val{:Render}(), screen, inputs, parent, :forward_render_objectid_geom)
+    return RenderPlots(parent, "#define SSAO_TARGET", clear = [3 => Vec4f(0), 4 => Vec4f(0)])
 end
 
 function construct(::Val{Symbol("OIT Render")}, screen, inputs, parent)
     # HDR_color containing sums clears to 0
     # OIT_weight containing products clears to 1
-    clear = [1 => Vec4f(0), 3 => Vec4f(1)]
-    return RenderPlots(
-        clear, FilterAny, FilterTrue, FilterAny,
-        :forward_render_objectid_oit, OITPrerender()
-    )
+    return RenderPlots(parent, "#define OIT_TARGET", clear = [1 => Vec4f(0), 3 => Vec4f(1)], prerender = OITPrerender())
 end
 
 function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
@@ -462,12 +461,14 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
         is_oit = stage.prerender isa OITPrerender
         oit_scale = is_oit ? Float32(to_value(parent.attributes[:transparency_weight_scale])) : 0.0f0
         for elem in glscene.renderobjects
-            elem.visible && haskey(elem.variants, stage.target) || continue
+            elem.visible || continue
+            instructions = get(elem.variants, stage.variant, nothing)
+            instructions === nothing && continue
             elem[:px_per_unit] = ppu
             is_oit && (elem[:oit_scale] = oit_scale)
 
             stage.prerender(elem[:overdraw]::UInt8)
-            render(elem, elem.variants[stage.target])
+            render(elem, instructions)
         end
     catch e
         @error "Error while rendering!" exception = e

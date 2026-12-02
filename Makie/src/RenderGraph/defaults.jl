@@ -149,21 +149,21 @@ function SSAOPlotRenderStage(; ssao = true, kwargs...)
 end
 
 """
-    TransparentPlotRenderStage(; oit = true, transparency_weight_scale = 1000f0)
+    TransparentPlotRenderStage(; transparency = true, transparency_weight_scale = 1000f0)
 
 Renders plots with depth, color_sum, objectid, transmittance outputs.
 
 The weight scale controls how strongly nearby transparent fragments contribute
 to the final color.
 """
-function TransparentPlotRenderStage(; oit = true, transparency_weight_scale = 1000.0f0)
+function TransparentPlotRenderStage(; transparency = true, transparency_weight_scale = 1000.0f0)
     outputs = [
         :depth => BufferFormat(1, BFT.depth24),
         :color_sum => BufferFormat(4, Float16),
         :objectid => BufferFormat(2, UInt32),
         :transmittance => BufferFormat(1, N0f8),
     ]
-    return RenderStage(Symbol("OIT Render"); outputs, oit, transparency_weight_scale)
+    return RenderStage(Symbol("OIT Render"); outputs, transparency, transparency_weight_scale)
 end
 
 # for testing with a consistent kernel we want to be able to generate it from
