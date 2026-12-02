@@ -879,7 +879,7 @@ end
                 Symbol("OIT Render"), Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color_sum => 2, :objectid => 3, :transmittance => 4),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, Float16), BufferFormat(2, UInt32), BufferFormat(1, N0f8)],
-                oit = true, transparency_weight_scale = 1000.0f0
+                transparency = true, transparency_weight_scale = 1000.0
             )
             @test child.stages[6] == RenderStage(
                 :OIT,
