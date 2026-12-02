@@ -27,9 +27,9 @@ struct LoweredRenderGraph
 end
 
 """
-    LoweredRenderGraph(pipeline::RenderGraph)
+    LoweredRenderGraph(graph::RenderGraph)
 
-Creates a lower level representation of the given render pipeline for use in backends.
+Creates a lower level representation of the given render graph for use in backends.
 
 The new representation optimizes the number of buffers used by reusing them when
 they are free to be reused. RenderStages directly refer to these buffers here, and
@@ -96,7 +96,7 @@ function apply_remapping!(stages::Vector, graph::RenderGraph, mapping::Vector{In
 end
 
 function apply_remapping(
-        pipeline::RenderGraph, mapping::Vector{<:Integer},
+        graph::RenderGraph, mapping::Vector{<:Integer},
         stage_idx::Integer, name2idx::Dict{Symbol, <:Integer}, sign
     )
     # get input/output names in order
@@ -106,12 +106,12 @@ function apply_remapping(
     end
 
     # get the index into the new `buffers` from the index into the old
-    # `pipeline.formats` and associate it with the respective stage input/output
+    # `graph.formats` and associate it with the respective stage input/output
     # name. Any unused inputs/outputs are removed here
     buffer_idx_name = Pair{Symbol, Int64}[]
     for (io_idx, name) in enumerate(old_names)
-        if haskey(pipeline.stageio2idx, (stage_idx, sign * io_idx))
-            format_idx = pipeline.stageio2idx[(stage_idx, sign * io_idx)]
+        if haskey(graph.stageio2idx, (stage_idx, sign * io_idx))
+            format_idx = graph.stageio2idx[(stage_idx, sign * io_idx)]
             remapped_idx = mapping[format_idx]
             push!(buffer_idx_name, name => remapped_idx)
         end
@@ -125,8 +125,8 @@ format_complexity(dims, type) = dims * BFT.bytesize(type)
 # complexity of merged, not max of either
 format_complexity(f1::BufferFormat, f2::BufferFormat) = max(f1.dims, f2.dims) * max(BFT.bytesize(f1.type), BFT.bytesize(f2.type))
 
-function validate_render_graph(pipeline::RenderGraph)
-    for (i, stage) in enumerate(pipeline.stages)
+function validate_render_graph(graph::RenderGraph)
+    for (i, stage) in enumerate(graph.stages)
         # Confirm that all outputs have the same number of samples
         if !allequal(format.samples for format in stage.output_formats)
             error("RenderStage $stage does not have a consistent sample count for all outputs.")
@@ -146,8 +146,8 @@ function validate_render_graph(pipeline::RenderGraph)
 
     # Confirm that all buffer types are valid
     # if they are not try to bump the bytesize by one (which only actually affects depth24)
-    for i in eachindex(pipeline.formats)
-        format = pipeline.formats[i]
+    for i in eachindex(graph.formats)
+        format = graph.formats[i]
         bft_type = format.type
         if BFT.to_type(bft_type) === Nothing
             while BFT.can_advance(bft_type) && BFT.to_type(bft_type) === Nothing
@@ -157,7 +157,7 @@ function validate_render_graph(pipeline::RenderGraph)
             if BFT.to_type(bft_type) === Nothing
                 error("Invalid format found: $format (invalid type)")
             else
-                pipeline.formats[i] = BufferFormat(format, type = bft_type)
+                graph.formats[i] = BufferFormat(format, type = bft_type)
             end
         end
     end
@@ -165,14 +165,14 @@ function validate_render_graph(pipeline::RenderGraph)
     # Verify that outputs are continuously connected, i.e. that if stage.outputs[N]
     # is connected all the outputs from 1:N-1 are too. (Otherwise there may be
     # mapping issues in the backend, because output[i] != shader output i)
-    output_max = zeros(Int, length(pipeline.stages))
-    output_sum = zeros(Int, length(pipeline.stages))
-    for (stage_idx, io_idx) in keys(pipeline.stageio2idx)
+    output_max = zeros(Int, length(graph.stages))
+    output_sum = zeros(Int, length(graph.stages))
+    for (stage_idx, io_idx) in keys(graph.stageio2idx)
         # io_idx < 0 signifies inputs which are not relevant for this
         io_idx < 0 && continue
 
         # Interface changes are expected to sometimes be incomplete
-        if pipeline.stages[stage_idx].name in (:InputStage, :OutputStage, :SceneProxy) # , :ScreenClear, :SceneClear)
+        if graph.stages[stage_idx].name in (:InputStage, :OutputStage, :SceneProxy) # , :ScreenClear, :SceneClear)
             continue
         end
 
@@ -186,7 +186,7 @@ function validate_render_graph(pipeline::RenderGraph)
         s = output_sum[i]
         m = output_max[i]
         if s != div(m * (m + 1), 2)
-            error("RenderStage $i $(pipeline.stages[i]) has an incomplete set of output connections.")
+            error("RenderStage $i $(graph.stages[i]) has an incomplete set of output connections.")
         end
     end
 
@@ -196,7 +196,7 @@ end
 """
     generate_buffers(graph::RenderGraph[, buffers = BufferFormat[]])
 
-Maps the connections in the given pipeline to a vector of buffer formats and
+Maps the connections in the given graph to a vector of buffer formats and
 returns them together with a connection-to-index map. This will attempt to
 optimize buffers for the lowest memory overhead. I.e. it will reuse buffers for
 multiple connections and upgrade them if it is cheaper than creating a new one.

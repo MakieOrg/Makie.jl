@@ -219,23 +219,23 @@ end
     end
 end
 
-function check_lowered_representation(pipeline, buffers, mapping)
+function check_lowered_representation(graph, buffers, mapping)
     # lowered representation applies the mapping so that backends don't
     # have to deal with it
-    lp = Makie.LoweredRenderGraph(pipeline)
+    lp = Makie.LoweredRenderGraph(graph)
     @test lp.formats == buffers
-    @test length(lp.stages) == length(pipeline.stages)
+    @test length(lp.stages) == length(graph.stages)
 
-    for (stage_idx, old_stage) in enumerate(pipeline.stages)
+    for (stage_idx, old_stage) in enumerate(graph.stages)
         new_stage = lp.stages[stage_idx]
 
         # Every input and output that is connected should continue to exist
-        # in the lowered pipeline. It is connected if it has a format in
-        # `pipeline.formats` associated to it via `pipeline.stageio2idx`
+        # in the lowered graph. It is connected if it has a format in
+        # `graph.formats` associated to it via `graph.stageio2idx`
         input_names = first.(
             sort!(
                 filter!(collect(pairs(old_stage.inputs))) do (name, idx)
-                    haskey(pipeline.stageio2idx, (stage_idx, -idx))
+                    haskey(graph.stageio2idx, (stage_idx, -idx))
                 end, by = last
             )
         )
@@ -243,18 +243,18 @@ function check_lowered_representation(pipeline, buffers, mapping)
         @test length(input_names) == length(new_stage.inputs)
 
         for (j, (name, new_idx)) in enumerate(new_stage.inputs)
-            # `pipeline.stageio2idx[(stage_idx, -j)]` is the index into the
-            # unoptimized `pipeline.formats`. `mapping` converts that to an
+            # `graph.stageio2idx[(stage_idx, -j)]` is the index into the
+            # unoptimized `graph.formats`. `mapping` converts that to an
             # index into the optimized `buffers`, which mirrors the index
-            # in the lowered pipeline pointing into `lp.formats`
-            @test new_idx == mapping[pipeline.stageio2idx[(stage_idx, -j)]]
+            # in the lowered graph pointing into `lp.formats`
+            @test new_idx == mapping[graph.stageio2idx[(stage_idx, -j)]]
             @test name == input_names[j]
         end
 
         output_names = first.(
             sort!(
                 filter!(collect(pairs(old_stage.outputs))) do (name, idx)
-                    haskey(pipeline.stageio2idx, (stage_idx, idx))
+                    haskey(graph.stageio2idx, (stage_idx, idx))
                 end, by = last
             )
         )
@@ -262,7 +262,7 @@ function check_lowered_representation(pipeline, buffers, mapping)
         @test length(output_names) == length(new_stage.outputs)
 
         for (j, (name, new_idx)) in enumerate(new_stage.outputs)
-            @test new_idx == mapping[pipeline.stageio2idx[(stage_idx, j)]]
+            @test new_idx == mapping[graph.stageio2idx[(stage_idx, j)]]
             @test name == output_names[j]
         end
     end
@@ -270,11 +270,11 @@ function check_lowered_representation(pipeline, buffers, mapping)
 end
 
 @testset "RenderGraph & Connections" begin
-    pipeline = RenderGraph()
+    graph = RenderGraph()
 
-    @test isempty(pipeline.stages)
-    @test isempty(pipeline.stageio2idx)
-    @test isempty(pipeline.formats)
+    @test isempty(graph.stages)
+    @test isempty(graph.stageio2idx)
+    @test isempty(graph.formats)
 
     stage1 = RenderStage(:stage1, outputs = [:a => BufferFormat(), :b => BufferFormat(2)])
     stage2 = RenderStage(
@@ -287,61 +287,61 @@ end
     stage4 = RenderStage(:stage4, inputs = [:x => BufferFormat()], outputs = [:y => BufferFormat()])
     stage5 = RenderStage(:stage5, inputs = [:z => BufferFormat()])
 
-    push!(pipeline, stage1)
-    push!(pipeline, stage2)
-    push!(pipeline, stage3)
-    push!(pipeline, stage4)
-    push!(pipeline, stage5)
+    push!(graph, stage1)
+    push!(graph, stage2)
+    push!(graph, stage3)
+    push!(graph, stage4)
+    push!(graph, stage5)
 
-    @test all(pipeline.stages .== [stage1, stage2, stage3, stage4, stage5])
-    @test isempty(pipeline.stageio2idx)
-    @test isempty(pipeline.formats)
+    @test all(graph.stages .== [stage1, stage2, stage3, stage4, stage5])
+    @test isempty(graph.stageio2idx)
+    @test isempty(graph.formats)
 
     for _ in 1:2 # also verify that double-connect doesn't ruin things
-        connect!(pipeline, stage1, stage2)
+        connect!(graph, stage1, stage2)
 
-        @test length(pipeline.formats) == 1
-        @test length(pipeline.stageio2idx) == 2
-        @test pipeline.formats[end] == BufferFormat(2)
-        @test pipeline.stageio2idx[(1, 2)] == 1
-        @test pipeline.stageio2idx[(2, -1)] == 1
+        @test length(graph.formats) == 1
+        @test length(graph.stageio2idx) == 2
+        @test graph.formats[end] == BufferFormat(2)
+        @test graph.stageio2idx[(1, 2)] == 1
+        @test graph.stageio2idx[(2, -1)] == 1
     end
 
-    connect!(pipeline, stage2, stage3, :c)
+    connect!(graph, stage2, stage3, :c)
 
-    @test length(pipeline.formats) == 2
-    @test length(pipeline.stageio2idx) == 4
-    @test pipeline.formats[end] == BufferFormat(2, Int16)
-    @test pipeline.stageio2idx[(2, 1)] == 2
-    @test pipeline.stageio2idx[(3, -2)] == 2
+    @test length(graph.formats) == 2
+    @test length(graph.stageio2idx) == 4
+    @test graph.formats[end] == BufferFormat(2, Int16)
+    @test graph.stageio2idx[(2, 1)] == 2
+    @test graph.stageio2idx[(3, -2)] == 2
 
-    connect!(pipeline, stage1, stage3, :b)
+    connect!(graph, stage1, stage3, :b)
 
-    @test length(pipeline.formats) == 2
-    @test length(pipeline.stageio2idx) == 5
-    @test pipeline.formats[pipeline.stageio2idx[(1, 2)]] == BufferFormat(4, Float16)
-    @test pipeline.stageio2idx[(1, 2)] == 1
-    @test pipeline.stageio2idx[(2, -1)] == 1
-    @test pipeline.stageio2idx[(3, -1)] == 1
+    @test length(graph.formats) == 2
+    @test length(graph.stageio2idx) == 5
+    @test graph.formats[graph.stageio2idx[(1, 2)]] == BufferFormat(4, Float16)
+    @test graph.stageio2idx[(1, 2)] == 1
+    @test graph.stageio2idx[(2, -1)] == 1
+    @test graph.stageio2idx[(3, -1)] == 1
 
     # RenderStage 1 incomplete - if output 2 is connected all previous outputs must be connected too
-    @test_throws Exception generate_buffers(pipeline)
+    @test_throws Exception generate_buffers(graph)
 
-    connect!(pipeline, stage1, :a, stage4, :x)
+    connect!(graph, stage1, :a, stage4, :x)
 
-    @test length(pipeline.formats) == 3
-    @test length(pipeline.stageio2idx) == 7
-    @test pipeline.formats[end] == BufferFormat()
-    @test pipeline.stageio2idx[(1, 1)] == 3
-    @test pipeline.stageio2idx[(4, -1)] == 3
+    @test length(graph.formats) == 3
+    @test length(graph.stageio2idx) == 7
+    @test graph.formats[end] == BufferFormat()
+    @test graph.stageio2idx[(1, 1)] == 3
+    @test graph.stageio2idx[(4, -1)] == 3
 
-    connect!(pipeline, stage4, :y, stage5, :z)
+    connect!(graph, stage4, :y, stage5, :z)
 
-    @test length(pipeline.formats) == 4
-    @test length(pipeline.stageio2idx) == 9
-    @test pipeline.formats[end] == BufferFormat()
-    @test pipeline.stageio2idx[(4, 1)] == 4
-    @test pipeline.stageio2idx[(5, -1)] == 4
+    @test length(graph.formats) == 4
+    @test length(graph.stageio2idx) == 9
+    @test graph.formats[end] == BufferFormat()
+    @test graph.stageio2idx[(4, 1)] == 4
+    @test graph.stageio2idx[(5, -1)] == 4
 
     #=
         1       2       3    4      5  (stages)
@@ -349,40 +349,40 @@ end
         b -+----------> b
            '-> b c ---> c
         =#
-    buffers, remap = generate_buffers(pipeline)
+    buffers, remap = generate_buffers(graph)
     @test length(buffers) == 3 # 3 buffer textures are needed for transfers
     @test length(remap) == 4 # 4 connections map to them
-    @test buffers[remap[1]] == pipeline.formats[1]
-    @test buffers[remap[2]] == pipeline.formats[2]
-    @test buffers[remap[3]] == pipeline.formats[3]
+    @test buffers[remap[1]] == graph.formats[1]
+    @test buffers[remap[2]] == graph.formats[2]
+    @test buffers[remap[3]] == graph.formats[3]
     # reuse from (4 x --> 5 z):
     # (1 a --> 4 x)     not yet available for reuse
     # (1 b --> 2 b, 3b) available, upgrades
     # (2 c --> 3 c)     not allowed, incompatible types (int16)
-    @test buffers[remap[4]] == pipeline.formats[1]
+    @test buffers[remap[4]] == graph.formats[1]
 
     # text connecting two nodes that each have connections
-    connect!(pipeline, stage1, :b, stage5, :z)
+    connect!(graph, stage1, :b, stage5, :z)
 
-    @test length(pipeline.formats) == 3
-    @test length(pipeline.stageio2idx) == 9
-    @test pipeline.formats == [BufferFormat(4, Float16), BufferFormat(2, Int16), BufferFormat(4, N0f8)]
+    @test length(graph.formats) == 3
+    @test length(graph.stageio2idx) == 9
+    @test graph.formats == [BufferFormat(4, Float16), BufferFormat(2, Int16), BufferFormat(4, N0f8)]
     for (k, v) in [(3, -1) => 1, (1, 2) => 1, (1, 1) => 3, (4, -1) => 3, (5, -1) => 1, (4, 1) => 1, (2, -1) => 1, (2, 1) => 2, (3, -2) => 2]
-        @test pipeline.stageio2idx[k] == v
+        @test graph.stageio2idx[k] == v
     end
 
-    buffers, remap = generate_buffers(pipeline)
+    buffers, remap = generate_buffers(graph)
     @test length(buffers) == 3
     @test length(remap) == 3
-    @test buffers[remap[1]] == pipeline.formats[1]
-    @test buffers[remap[2]] == pipeline.formats[2]
-    @test buffers[remap[3]] == pipeline.formats[3]
+    @test buffers[remap[1]] == graph.formats[1]
+    @test buffers[remap[2]] == graph.formats[2]
+    @test buffers[remap[3]] == graph.formats[3]
 
-    check_lowered_representation(pipeline, buffers, remap)
+    check_lowered_representation(graph, buffers, remap)
 end
 
 function build_pipeline(connections...)
-    pipeline = RenderGraph()
+    graph = RenderGraph()
 
     stages = [Makie.RenderStage(:stage1, outputs = first(connections))]
     for i in 2:length(connections)
@@ -394,12 +394,12 @@ function build_pipeline(connections...)
     end
     push!(stages, Makie.RenderStage(Symbol(:stage, length(connections) + 1), inputs = last(connections)))
 
-    push!(pipeline, stages...)
+    push!(graph, stages...)
     for i in eachindex(connections)
-        connect!(pipeline, stages[i], stages[i + 1])
+        connect!(graph, stages[i], stages[i + 1])
     end
 
-    return pipeline
+    return graph
 end
 
 @testset "RenderGraph resolution" begin
@@ -420,39 +420,39 @@ end
     end
 
     @testset "sanity checks" begin
-        # Nothing to generate in an empty pipeline
-        pipeline = RenderGraph()
-        buffers, mapping = generate_buffers(pipeline)
+        # Nothing to generate in an empty graph
+        graph = RenderGraph()
+        buffers, mapping = generate_buffers(graph)
         @test isempty(buffers)
         @test isempty(mapping)
 
         # no connections means no buffer usage
-        push!(pipeline, Makie.PlotRenderStage())
-        push!(pipeline, Makie.DisplayStage())
-        buffers, mapping = generate_buffers(pipeline)
+        push!(graph, Makie.PlotRenderStage())
+        push!(graph, Makie.DisplayStage())
+        buffers, mapping = generate_buffers(graph)
         @test isempty(buffers)
         @test isempty(mapping)
 
         # direct connection between two stages without any type changes or reuse
-        pipeline = RenderGraph()
-        render = push!(pipeline, Makie.PlotRenderStage())
-        display = push!(pipeline, Makie.DisplayStage())
-        connect!(pipeline, render, display)
-        buffers, mapping = generate_buffers(pipeline)
+        graph = RenderGraph()
+        render = push!(graph, Makie.PlotRenderStage())
+        display = push!(graph, Makie.DisplayStage())
+        connect!(graph, render, display)
+        buffers, mapping = generate_buffers(graph)
         @test length(buffers) == 3
         @test length(mapping) == 3
-        @test buffers[mapping[pipeline.stageio2idx[(1, 1)]]] == Makie.get_output_format(render, :depth)
-        @test buffers[mapping[pipeline.stageio2idx[(1, 2)]]] == Makie.get_output_format(render, :color)
-        @test buffers[mapping[pipeline.stageio2idx[(1, 3)]]] == Makie.get_output_format(render, :objectid)
-        @test buffers[mapping[pipeline.stageio2idx[(2, -1)]]] == Makie.get_input_format(display, :depth)
-        @test buffers[mapping[pipeline.stageio2idx[(2, -2)]]] == Makie.get_input_format(display, :color)
-        @test buffers[mapping[pipeline.stageio2idx[(2, -3)]]] == Makie.get_input_format(display, :objectid)
+        @test buffers[mapping[graph.stageio2idx[(1, 1)]]] == Makie.get_output_format(render, :depth)
+        @test buffers[mapping[graph.stageio2idx[(1, 2)]]] == Makie.get_output_format(render, :color)
+        @test buffers[mapping[graph.stageio2idx[(1, 3)]]] == Makie.get_output_format(render, :objectid)
+        @test buffers[mapping[graph.stageio2idx[(2, -1)]]] == Makie.get_input_format(display, :depth)
+        @test buffers[mapping[graph.stageio2idx[(2, -2)]]] == Makie.get_input_format(display, :color)
+        @test buffers[mapping[graph.stageio2idx[(2, -3)]]] == Makie.get_input_format(display, :objectid)
 
-        check_lowered_representation(pipeline, buffers, mapping)
+        check_lowered_representation(graph, buffers, mapping)
     end
 
     @testset "Verify complete-output-usage check" begin
-        pipeline = RenderGraph()
+        graph = RenderGraph()
         stage1 = Makie.RenderStage(
             :first,
             outputs = [:dropped => BufferFormat(3, N0f8), :color => BufferFormat(3, N0f8)]
@@ -461,10 +461,10 @@ end
             :second,
             inputs = [:color => BufferFormat(3, N0f8)]
         )
-        push!(pipeline, stage1, stage2)
+        push!(graph, stage1, stage2)
         # connects color -> color, leaving dropped. This is not allowed to remain
-        connect!(pipeline, stage1, stage2)
-        @test_throws ErrorException generate_buffers(pipeline)
+        connect!(graph, stage1, stage2)
+        @test_throws ErrorException generate_buffers(graph)
     end
 
     @testset "Exact type reuse" begin
@@ -473,32 +473,32 @@ end
         conn3 = [:out => BufferFormat(3, Float16)]
 
         for _ in 1:2
-            pipeline = build_pipeline(conn1, conn2, conn3)
-            @test length(pipeline.formats) == 5 # no reuse here
+            graph = build_pipeline(conn1, conn2, conn3)
+            @test length(graph.formats) == 5 # no reuse here
 
             # trans is not allowed to reuse anything from conn1, but :out is and should
-            buffers, mapping = generate_buffers(pipeline)
+            buffers, mapping = generate_buffers(graph)
             @test length(buffers) == 4
 
             # verify types (specifically the last one which should not pick Float32)
             for i in eachindex(conn1)
-                @test buffers[mapping[pipeline.stageio2idx[(1, i)]]] == conn1[i][2]
+                @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
             end
-            @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(3, 1)]]] == conn3[1][2]
+            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
+            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == conn3[1][2]
 
             # verify correct reuse
             unique_buffer_idxs = [
-                mapping[pipeline.stageio2idx[(1, 1)]]
-                mapping[pipeline.stageio2idx[(1, 2)]]
-                mapping[pipeline.stageio2idx[(1, 3)]]
-                mapping[pipeline.stageio2idx[(2, 1)]]
+                mapping[graph.stageio2idx[(1, 1)]]
+                mapping[graph.stageio2idx[(1, 2)]]
+                mapping[graph.stageio2idx[(1, 3)]]
+                mapping[graph.stageio2idx[(2, 1)]]
             ]
             @test allunique(unique_buffer_idxs) # these do not reuse
-            @test mapping[pipeline.stageio2idx[(3, 1)]] in unique_buffer_idxs # :out does
-            @test mapping[pipeline.stageio2idx[(3, 1)]] == unique_buffer_idxs[2] # reuses Float16 buffer
+            @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs # :out does
+            @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[2] # reuses Float16 buffer
 
-            check_lowered_representation(pipeline, buffers, mapping)
+            check_lowered_representation(graph, buffers, mapping)
 
             # retest with different buffer order in first stage
             reverse!(conn1)
@@ -513,30 +513,30 @@ end
         conn3 = [:out => BufferFormat(3, Float16)]
 
         for picked_idx in (2, 1)
-            pipeline = build_pipeline(conn1, conn2, conn3)
-            @test length(pipeline.formats) == 4
+            graph = build_pipeline(conn1, conn2, conn3)
+            @test length(graph.formats) == 4
 
-            buffers, mapping = generate_buffers(pipeline)
+            buffers, mapping = generate_buffers(graph)
             @test length(buffers) == 3
 
             for i in eachindex(conn1)
-                @test buffers[mapping[pipeline.stageio2idx[(1, i)]]] == conn1[i][2]
+                @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
             end
-            @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(3, 1)]]] == BufferFormat(3, Float32)
+            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
+            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == BufferFormat(3, Float32)
             # ^ type is now Float32
 
             unique_buffer_idxs = [
-                mapping[pipeline.stageio2idx[(1, 1)]]
-                mapping[pipeline.stageio2idx[(1, 2)]]
-                mapping[pipeline.stageio2idx[(2, 1)]]
+                mapping[graph.stageio2idx[(1, 1)]]
+                mapping[graph.stageio2idx[(1, 2)]]
+                mapping[graph.stageio2idx[(2, 1)]]
             ]
             @test allunique(unique_buffer_idxs)
-            @test mapping[pipeline.stageio2idx[(3, 1)]] in unique_buffer_idxs
-            @test mapping[pipeline.stageio2idx[(3, 1)]] == unique_buffer_idxs[picked_idx]
+            @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs
+            @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[picked_idx]
             # ^ reuses Float32 buffer from conn1 (last in iteration 1, first in iteration 2)
 
-            check_lowered_representation(pipeline, buffers, mapping)
+            check_lowered_representation(graph, buffers, mapping)
 
             reverse!(conn1)
         end
@@ -551,27 +551,27 @@ end
         conn3 = [:out => BufferFormat(3, Float32)]
 
         for picked_idx in (2, 1)
-            pipeline = build_pipeline(conn1, conn2, conn3)
-            @test length(pipeline.formats) == 4
+            graph = build_pipeline(conn1, conn2, conn3)
+            @test length(graph.formats) == 4
 
-            buffers, mapping = generate_buffers(pipeline)
+            buffers, mapping = generate_buffers(graph)
             @test length(buffers) == 3
 
-            @test buffers[mapping[pipeline.stageio2idx[(1, 3 - picked_idx)]]] == BufferFormat(3, N0f8)
-            @test buffers[mapping[pipeline.stageio2idx[(1, picked_idx)]]] == BufferFormat(3, Float32)
-            @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(3, 1)]]] == conn3[1][2]
+            @test buffers[mapping[graph.stageio2idx[(1, 3 - picked_idx)]]] == BufferFormat(3, N0f8)
+            @test buffers[mapping[graph.stageio2idx[(1, picked_idx)]]] == BufferFormat(3, Float32)
+            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
+            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == conn3[1][2]
 
             unique_buffer_idxs = [
-                mapping[pipeline.stageio2idx[(1, 1)]]
-                mapping[pipeline.stageio2idx[(1, 2)]]
-                mapping[pipeline.stageio2idx[(2, 1)]]
+                mapping[graph.stageio2idx[(1, 1)]]
+                mapping[graph.stageio2idx[(1, 2)]]
+                mapping[graph.stageio2idx[(2, 1)]]
             ]
             @test allunique(unique_buffer_idxs)
-            @test mapping[pipeline.stageio2idx[(3, 1)]] in unique_buffer_idxs
-            @test mapping[pipeline.stageio2idx[(3, 1)]] == unique_buffer_idxs[picked_idx]
+            @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs
+            @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[picked_idx]
 
-            check_lowered_representation(pipeline, buffers, mapping)
+            check_lowered_representation(graph, buffers, mapping)
 
             reverse!(conn1)
         end
@@ -584,29 +584,29 @@ end
         conn3 = [:out => BufferFormat(4, Float16)] # 4 channels
 
         for _ in 1:2
-            pipeline = build_pipeline(conn1, conn2, conn3)
-            @test length(pipeline.formats) == 5
+            graph = build_pipeline(conn1, conn2, conn3)
+            @test length(graph.formats) == 5
 
-            buffers, mapping = generate_buffers(pipeline)
+            buffers, mapping = generate_buffers(graph)
             @test length(buffers) == 4
 
-            @test buffers[mapping[pipeline.stageio2idx[(1, 1)]]] == conn1[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(1, 2)]]] == BufferFormat(4, Float16)
-            @test buffers[mapping[pipeline.stageio2idx[(1, 3)]]] == conn1[3][2]
-            @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(3, 1)]]] == conn3[1][2]
+            @test buffers[mapping[graph.stageio2idx[(1, 1)]]] == conn1[1][2]
+            @test buffers[mapping[graph.stageio2idx[(1, 2)]]] == BufferFormat(4, Float16)
+            @test buffers[mapping[graph.stageio2idx[(1, 3)]]] == conn1[3][2]
+            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
+            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == conn3[1][2]
 
             unique_buffer_idxs = [
-                mapping[pipeline.stageio2idx[(1, 1)]]
-                mapping[pipeline.stageio2idx[(1, 2)]]
-                mapping[pipeline.stageio2idx[(1, 3)]]
-                mapping[pipeline.stageio2idx[(2, 1)]]
+                mapping[graph.stageio2idx[(1, 1)]]
+                mapping[graph.stageio2idx[(1, 2)]]
+                mapping[graph.stageio2idx[(1, 3)]]
+                mapping[graph.stageio2idx[(2, 1)]]
             ]
             @test allunique(unique_buffer_idxs)
-            @test mapping[pipeline.stageio2idx[(3, 1)]] in unique_buffer_idxs
-            @test mapping[pipeline.stageio2idx[(3, 1)]] == unique_buffer_idxs[2]
+            @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs
+            @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[2]
 
-            check_lowered_representation(pipeline, buffers, mapping)
+            check_lowered_representation(graph, buffers, mapping)
 
             reverse!(conn1)
         end
@@ -621,39 +621,39 @@ end
 
         for picked_idx in (3, 1)
             for _ in 1:2
-                pipeline = build_pipeline(conn1, conn2, conn3)
-                @test length(pipeline.formats) == 6
+                graph = build_pipeline(conn1, conn2, conn3)
+                @test length(graph.formats) == 6
 
                 # 2 reused
-                buffers, mapping = generate_buffers(pipeline)
+                buffers, mapping = generate_buffers(graph)
                 @test length(buffers) == 4
 
                 for i in 1:3
-                    @test buffers[mapping[pipeline.stageio2idx[(1, i)]]] == conn1[i][2]
+                    @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
                 end
-                @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
+                @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
                 # Either :out1 must reuse :f32 or :out2 must do it. The other must use :f16
-                out1_buffer = buffers[mapping[pipeline.stageio2idx[(3, 1)]]]
-                out2_buffer = buffers[mapping[pipeline.stageio2idx[(3, 2)]]]
+                out1_buffer = buffers[mapping[graph.stageio2idx[(3, 1)]]]
+                out2_buffer = buffers[mapping[graph.stageio2idx[(3, 2)]]]
                 @test (out1_buffer == conn1[2][2] && out2_buffer == conn1[picked_idx][2]) ||
                     (out2_buffer == conn1[2][2] && out1_buffer == conn1[picked_idx][2])
 
                 unique_buffer_idxs = [
-                    mapping[pipeline.stageio2idx[(1, 1)]]
-                    mapping[pipeline.stageio2idx[(1, 2)]]
-                    mapping[pipeline.stageio2idx[(1, 3)]]
-                    mapping[pipeline.stageio2idx[(2, 1)]]
+                    mapping[graph.stageio2idx[(1, 1)]]
+                    mapping[graph.stageio2idx[(1, 2)]]
+                    mapping[graph.stageio2idx[(1, 3)]]
+                    mapping[graph.stageio2idx[(2, 1)]]
                 ]
                 @test allunique(unique_buffer_idxs)
-                @test mapping[pipeline.stageio2idx[(3, 1)]] in unique_buffer_idxs
-                @test mapping[pipeline.stageio2idx[(3, 2)]] in unique_buffer_idxs
+                @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs
+                @test mapping[graph.stageio2idx[(3, 2)]] in unique_buffer_idxs
                 # Same as above
-                out1_idx = mapping[pipeline.stageio2idx[(3, 1)]]
-                out2_idx = mapping[pipeline.stageio2idx[(3, 2)]]
+                out1_idx = mapping[graph.stageio2idx[(3, 1)]]
+                out2_idx = mapping[graph.stageio2idx[(3, 2)]]
                 @test (out1_idx == unique_buffer_idxs[2] && out2_idx == unique_buffer_idxs[picked_idx]) ||
                     (out2_idx == unique_buffer_idxs[2] && out1_idx == unique_buffer_idxs[picked_idx])
 
-                check_lowered_representation(pipeline, buffers, mapping)
+                check_lowered_representation(graph, buffers, mapping)
 
                 reverse!(conn3)
             end
@@ -663,7 +663,7 @@ end
     end
 
     # A buffer does not stop being in use once it's used as input. That's
-    # controlled by the connections of the pipeline. Here the :f8 and :f16
+    # controlled by the connections of the graph. Here the :f8 and :f16
     # buffers are still in use and :trans is not yet free, so a new buffer is needed
     @testset "don't reuse what's in use" begin
         conn1 = [:f8 => BufferFormat(3, N0f8), :f16 => BufferFormat(3, Float16)]
@@ -671,26 +671,26 @@ end
         conn3 = [:out1 => BufferFormat(3, Float16)]
 
         for picked_idx in (3, 1)
-            pipeline = build_pipeline(conn1, conn2, conn3)
-            stage1 = first(pipeline.stages)
-            stage5 = push!(pipeline, RenderStage(:stage5, inputs = conn1))
-            connect!(pipeline, stage1, stage5)
+            graph = build_pipeline(conn1, conn2, conn3)
+            stage1 = first(graph.stages)
+            stage5 = push!(graph, RenderStage(:stage5, inputs = conn1))
+            connect!(graph, stage1, stage5)
             # stage5 doesn't add anything new because it connects with stage1
-            @test length(pipeline.formats) == 4
+            @test length(graph.formats) == 4
 
-            buffers, mapping = generate_buffers(pipeline)
+            buffers, mapping = generate_buffers(graph)
             @test length(buffers) == 4
 
-            @test buffers[mapping[pipeline.stageio2idx[(1, 1)]]] == conn1[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(1, 2)]]] == conn1[2][2]
-            @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(3, 1)]]] == conn3[1][2]
+            @test buffers[mapping[graph.stageio2idx[(1, 1)]]] == conn1[1][2]
+            @test buffers[mapping[graph.stageio2idx[(1, 2)]]] == conn1[2][2]
+            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
+            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == conn3[1][2]
 
-            # no buffer reuse, so every pipeline.format index maps to a
+            # no buffer reuse, so every graph.format index maps to a
             # unique index in buffers
             @test allunique(mapping)
 
-            check_lowered_representation(pipeline, buffers, mapping)
+            check_lowered_representation(graph, buffers, mapping)
 
             reverse!(conn1)
         end
@@ -709,34 +709,34 @@ end
                 @test buffers[mapping[pipeline1.stageio2idx[(1, i)]]] == conn1[i][2]
             end
 
-            pipeline = build_pipeline(conn1, conn2, conn3)
-            @test length(pipeline.formats) == 5 # no reuse here
+            graph = build_pipeline(conn1, conn2, conn3)
+            @test length(graph.formats) == 5 # no reuse here
 
             # trans is not allowed to reuse anything from conn1, but :out is and should
             mapping = [mapping..., -1, -1]
             availability = UInt64[0, 0, 7] # bit 1, 2, 4 corresponding to buffers 1, 2, 3 available in last transition
-            lg = Makie.LoweredRenderGraph(pipeline, buffers, mapping, availability)
+            lg = Makie.LoweredRenderGraph(graph, buffers, mapping, availability)
             @test length(buffers) == 4
 
             # verify types (specifically the last one which should not pick Float32)
             for i in eachindex(conn1)
-                @test buffers[mapping[pipeline.stageio2idx[(1, i)]]] == conn1[i][2]
+                @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
             end
-            @test buffers[mapping[pipeline.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[pipeline.stageio2idx[(3, 1)]]] == conn3[1][2]
+            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
+            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == conn3[1][2]
 
             # verify correct reuse
             unique_buffer_idxs = [
-                mapping[pipeline.stageio2idx[(1, 1)]]
-                mapping[pipeline.stageio2idx[(1, 2)]]
-                mapping[pipeline.stageio2idx[(1, 3)]]
-                mapping[pipeline.stageio2idx[(2, 1)]]
+                mapping[graph.stageio2idx[(1, 1)]]
+                mapping[graph.stageio2idx[(1, 2)]]
+                mapping[graph.stageio2idx[(1, 3)]]
+                mapping[graph.stageio2idx[(2, 1)]]
             ]
             @test allunique(unique_buffer_idxs) # these do not reuse
-            @test mapping[pipeline.stageio2idx[(3, 1)]] in unique_buffer_idxs # :out does
-            @test mapping[pipeline.stageio2idx[(3, 1)]] == unique_buffer_idxs[2] # reuses Float16 buffer
+            @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs # :out does
+            @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[2] # reuses Float16 buffer
 
-            check_lowered_representation(pipeline, buffers, mapping)
+            check_lowered_representation(graph, buffers, mapping)
 
             @test Set(mapping[1:3]) == Set(1:3)
             @test buffers[mapping[1:3]] == pipeline1.formats

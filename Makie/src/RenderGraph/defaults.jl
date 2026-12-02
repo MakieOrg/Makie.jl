@@ -1,5 +1,5 @@
 # This defines the RenderStages available in base GLMakie as well as the default
-# render pipeline
+# render graph
 
 """
     ScreenClearStage()
@@ -149,7 +149,7 @@ function SSAOPlotRenderStage(; ssao = true, kwargs...)
 end
 
 """
-    TransparentPlotRenderStage([; fxaa, ssao, oit])
+    TransparentPlotRenderStage(; oit = true, transparency_weight_scale = 1000f0)
 
 Renders plots with depth, color_sum, objectid, transmittance outputs.
 
@@ -211,10 +211,10 @@ function SSAOStage(; kwargs...)
     ]
     stage2 = RenderStage(:SSAO2, inputs, [:color => BufferFormat()]; kwargs...)
 
-    pipeline = RenderGraph(stage1, stage2)
-    connect!(pipeline, stage1, 1, stage2, 1)
+    graph = RenderGraph(stage1, stage2)
+    connect!(graph, stage1, 1, stage2, 1)
 
-    return pipeline
+    return graph
 end
 
 """
@@ -249,10 +249,10 @@ function FXAAStage(; kwargs...)
         kwargs...
     )
 
-    pipeline = RenderGraph(stage1, stage2)
-    connect!(pipeline, stage1, 1, stage2, 1)
+    graph = RenderGraph(stage1, stage2)
+    connect!(graph, stage1, 1, stage2, 1)
 
-    return pipeline
+    return graph
 end
 
 """
@@ -330,26 +330,26 @@ Sets up the default scene render graph. Keyword arguments can be used to turn
 on different postprocessing effects.
 """
 function default_render_graph(; ssao = false, oit = true)
-    pipeline = RenderGraph()
+    graph = RenderGraph()
 
     # Note - order of stages is important!
     # TODO: maybe add insert!()?
-    input = push!(pipeline, InputStage())
-    push!(pipeline, SortStage())
-    clear = push!(pipeline, SceneClearStage())
+    input = push!(graph, InputStage())
+    push!(graph, SortStage())
+    clear = push!(graph, SceneClearStage())
 
     if ssao
-        render1 = push!(pipeline, SSAOPlotRenderStage(ssao = true, transparency = false))
-        _ssao = push!(pipeline, SSAOStage())
-        render2 = push!(pipeline, PlotRenderStage(ssao = false, transparency = false))
+        render1 = push!(graph, SSAOPlotRenderStage(ssao = true, transparency = false))
+        _ssao = push!(graph, SSAOStage())
+        render2 = push!(graph, PlotRenderStage(ssao = false, transparency = false))
     else
-        render2 = push!(pipeline, PlotRenderStage(transparency = false))
+        render2 = push!(graph, PlotRenderStage(transparency = false))
     end
     if oit
-        render3 = push!(pipeline, TransparentPlotRenderStage())
-        _oit = push!(pipeline, OITStage())
+        render3 = push!(graph, TransparentPlotRenderStage())
+        _oit = push!(graph, OITStage())
     else
-        render3 = push!(pipeline, PlotRenderStage(transparency = true))
+        render3 = push!(graph, PlotRenderStage(transparency = true))
     end
     # Note for future:
     # For scene clipping, transformation, etc a stage could be added before
@@ -358,45 +358,45 @@ function default_render_graph(; ssao = false, oit = true)
     # instead.
     # We could also do blending in that stage to make translucent
     # scene background colors useful
-    output = push!(pipeline, OutputStage())
+    output = push!(graph, OutputStage())
 
 
     if ssao
-        connect!(pipeline, render1, _ssao)
-        connect!(pipeline, render1, output)
-        connect!(pipeline, _ssao, output, :color)
+        connect!(graph, render1, _ssao)
+        connect!(graph, render1, output)
+        connect!(graph, _ssao, output, :color)
     end
-    connect!(pipeline, clear, output)
-    connect!(pipeline, render2, output)
+    connect!(graph, clear, output)
+    connect!(graph, render2, output)
     if oit
-        connect!(pipeline, render3, _oit)
-        connect!(pipeline, _oit, output, :color)
+        connect!(graph, render3, _oit)
+        connect!(graph, _oit, output, :color)
     else
-        connect!(pipeline, render3, output, :color)
+        connect!(graph, render3, output, :color)
     end
-    connect!(pipeline, :objectid)
-    connect!(pipeline, :depth)
+    connect!(graph, :objectid)
+    connect!(graph, :depth)
 
     # Protect the accumulation buffers from being reused/overwritten/cleared.
     # Is this a must?
-    connect!(pipeline, input, output)
+    connect!(graph, input, output)
 
-    return pipeline
+    return graph
 end
 
 """
-    minimal_render_pipeline()
+    minimal_render_graph()
 
 Constructs a minimal scene render graph which includes only scene clearing and plot drawing.
 """
-function minimal_render_pipeline()
-    pipeline = RenderGraph()
-    input = push!(pipeline, InputStage())
-    clear = push!(pipeline, SceneClearStage())
-    render = push!(pipeline, PlotRenderStage())
-    output = push!(pipeline, OutputStage())
-    connect!(pipeline, input, output)
-    connect!(pipeline, clear, output)
-    connect!(pipeline, render, output)
-    return pipeline
+function minimal_render_graph()
+    graph = RenderGraph()
+    input = push!(graph, InputStage())
+    clear = push!(graph, SceneClearStage())
+    render = push!(graph, PlotRenderStage())
+    output = push!(graph, OutputStage())
+    connect!(graph, input, output)
+    connect!(graph, clear, output)
+    connect!(graph, render, output)
+    return graph
 end
