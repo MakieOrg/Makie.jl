@@ -315,7 +315,7 @@ GLMakie.activate!(global_render_graph = Makie.default_global_render_graph())
     scene = Scene(size = (300, 300))
     meshscatter!(scene, Rect2f(-0.5, -0.5, 1, 1), alpha = 0.5, markersize = Vec3f(0.4, 0.6, 0.5), transparency = true)
     meshscatter!(scene, [0, 0], [-0.5, 0.5], [0.5, -0.5], alpha = 0.5, markersize = 0.2, transparency = true)
-    set_theme!(render_pipeline = Makie.minimal_render_pipeline())
+    set_theme!(render_pipeline = Makie.minimal_render_graph())
     screen = display(scene, visible = false)
     img1 = copy(colorbuffer(screen))
     id = screen.render_context.scenes[1].renderobjects[1].id
