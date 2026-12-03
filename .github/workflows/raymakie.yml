@@ -3,6 +3,15 @@ name: RayMakie Lavapipe
 on:
   workflow_call:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - sd/lava-refactor
+    paths:
+      - 'RayMakie/**'
+      - 'Makie/**'
+      - 'ComputePipeline/**'
+      - 'GLMakie/**'
+      - '.github/workflows/raymakie.yml'
   push:
     branches:
       - sd/lava-refactor
@@ -28,7 +37,7 @@ jobs:
         with:
           version: '1.12'
       - uses: julia-actions/cache@v2
-      - name: Resolve published backend dependencies
+      - name: Resolve backend dependencies
         run: julia --project=RayMakie/.ci -e 'using Pkg; Pkg.instantiate()'
       - name: Inspect software OpenGL
         run: LIBGL_ALWAYS_SOFTWARE=true xvfb-run -a glxinfo -B

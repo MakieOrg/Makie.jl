@@ -47,16 +47,18 @@ using LinearAlgebra: norm
         # frame is told apart from polling at the input rate on any device. A sphere at
         # one sample is 150 frames a second on an RTX 4000, faster than input is polled.
         slow = on(_ -> sleep(0.05), events(sc).tick)
-        # A poll writes the cursor position whenever Makie holds another one, and NaN
-        # is another one than every position: each poll after this overwrites it.
+        # A poll restores the reported window area when it differs from the native
+        # window. Change only the origin so the drawable size stays the same.
+        area = events(sc).window_area
+        sentinel = Makie.Recti(-1, -1, area[].widths...)
         polls = 0
         t0, f0 = time(), scr.frames_presented[]
         while time() - t0 < 3
-            events(sc).mouseposition[] = (NaN, NaN)
-            while isnan(events(sc).mouseposition[][1]) && time() - t0 < 3
+            area[] = sentinel
+            while area[] == sentinel && time() - t0 < 3
                 sleep(0.001)
             end
-            isnan(events(sc).mouseposition[][1]) || (polls += 1)
+            area[] == sentinel || (polls += 1)
         end
         seconds, frames = time() - t0, scr.frames_presented[] - f0
         off(slow)
