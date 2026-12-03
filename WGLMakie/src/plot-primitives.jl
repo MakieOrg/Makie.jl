@@ -365,6 +365,7 @@ function glyph_sync!(session::Bonito.Session)
                     h32 = UInt32(h)
                     idx = get(atlas.mapping, h32, nothing)
                     bounds = get(sync.bbox, h32, nothing)
+                    bounds === nothing && (bounds = lock(() -> get(GLYPH_METRICS.bounds, h32, nothing), GLYPH_METRICS.lock))
                     if idx === nothing || bounds === nothing
                         @warn "Glyph pull request for an unregistered glyph" hash = h32 maxlog = 5
                         continue
@@ -386,9 +387,38 @@ end
 struct AllGlyphs end
 Base.in(hash, ::AllGlyphs) = true
 
+"""
+Font metrics (width, minimum) of every glyph hash a plot laid out, process wide
+like the texture atlas they belong to. A page pulls a glyph its session never
+shipped when text changes again before an update's glyphs are synced (the sync
+ships the newer text's glyphs); the pull is answered from here, and without it
+the letter stayed missing on that page.
+"""
+struct GlyphMetrics
+    lock::ReentrantLock
+    bounds::Dict{UInt32, Tuple{Vec2f, Vec2f}}
+end
+const GLYPH_METRICS = GlyphMetrics(ReentrantLock(), Dict{UInt32, Tuple{Vec2f, Vec2f}}())
+
+function record_metrics!(m::GlyphMetrics, atlas, glyphs::AbstractVector, fonts, hashes)
+    lock(m.lock) do
+        for (i, h) in enumerate(hashes)
+            haskey(m.bounds, h) && continue
+            g = glyphs[i]
+            g isa Union{Makie.BezierPath, UInt64, Char} || continue     # raw atlas hashes have no metrics
+            _, tex_marker, ffont = Makie.get_marker_hash(atlas, g, Makie.sv_getindex(fonts, i))
+            w, mini = Makie.glyph_boundingbox(tex_marker, ffont)
+            m.bounds[h] = (Vec2f(w), Vec2f(mini))
+        end
+    end
+    return
+end
+
 # Plot data only carries hashes, and those are the same on every page.
 function glyph_hashes(glyphs, fonts)
-    hashes, _ = Makie.get_glyph_data(Makie.get_texture_atlas(), AllGlyphs(), glyphs, fonts)
+    atlas = Makie.get_texture_atlas()
+    hashes, _ = Makie.get_glyph_data(atlas, AllGlyphs(), glyphs, fonts)
+    record_metrics!(GLYPH_METRICS, atlas, glyphs isa AbstractVector ? glyphs : [glyphs], fonts, hashes)
     return hashes
 end
 
@@ -674,95 +704,6 @@ function mesh_program(attr)
 
     frag = deindexed ? "#define MESH_STROKE\n" * lasset("mesh.frag") : lasset("mesh.frag")
     return create_shader(buffers, uniforms, lasset("mesh.vert"), frag)
-end
-
-function register_wgl_mesh_expansion!(attr)
-    return map!(
-        attr,
-        [:positions_transformed_f32c, :faces, :normals, :texturecoordinates, :vertex_color],
-        [
-            :wgl_mesh_positions, :wgl_mesh_faces, :wgl_mesh_vertex_index,
-            :wgl_mesh_normals, :wgl_mesh_uv, :wgl_mesh_vertex_color,
-        ]
-    ) do positions, faces, normals, texturecoordinates, vertex_color
-        expand(v::AbstractVector) = [v[f[i]] for f in faces for i in 1:3]
-        expand(v) = v
-        expanded_color = if vertex_color isa AbstractVector && length(vertex_color) == length(positions)
-            expand(vertex_color)
-        else
-            vertex_color
-        end
-        trivial_faces = collect(UInt32, 0:(3 * length(faces) - 1))
-        vertex_index = Float32[Base.to_index(f[i]) - 1 for f in faces for i in 1:3]
-        return (
-            expand(positions), trivial_faces, vertex_index,
-            expand(normals), expand(texturecoordinates), expanded_color,
-        )
-    end
-end
-
-function register_wgl_mesh_stroke!(attr)
-    Makie.register_stroke_data!(attr)
-    map!(attr, :stroke_data_packed, :wgl_stroke_data) do packed
-        width = min(length(packed), 2048)
-        height = cld(length(packed), width)
-        texel_data = fill(Vec4f(0), width, height)
-        for (i, texel) in enumerate(packed)
-            i0 = i - 1
-            texel_data[i0 % width + 1, i0 ÷ width + 1] = texel
-        end
-        return Sampler(texel_data, minfilter = :nearest)
-    end
-    map!(viewport -> Vec2f(minimum(viewport)), attr, :viewport, :wgl_viewport_origin)
-    return
-end
-
-# Inputs of the de-indexed (stroked) mesh and surface programs.
-function deindexed_mesh_inputs()
-    return [
-        # Special
-        :space,
-        # Needs explicit handling
-        :uniform_colormap, :uniform_color, :uniform_colorrange, :pattern,
-        :lowclip_color, :highclip_color, :nan_color, :model_f32c, :matcap,
-        :diffuse, :specular, :shininess, :backlight, :world_normalmatrix,
-        :wgl_uv_transform, :fetch_pixel, :use_shading, :color_mapping_type,
-        :depth_shift,
-        :wgl_mesh_positions, :wgl_mesh_faces, :wgl_mesh_vertex_index,
-        :wgl_mesh_normals, :wgl_mesh_uv, :wgl_mesh_vertex_color,
-        :strokewidth, :strokecolor, :wgl_stroke_data, :wgl_viewport_origin,
-        :uniform_clip_planes, :uniform_num_clip_planes, :visible,
-    ]
-end
-
-# JS buffers and uniforms keep the standard names, so updates of the de-indexed
-# buffers have to be renamed to reach them
-function deindexed_mesh_renames()
-    return Dict(
-        :wgl_mesh_positions => :positions_transformed_f32c,
-        :wgl_mesh_faces => :faces,
-        :wgl_mesh_vertex_index => :vertex_index,
-        :wgl_mesh_normals => :normals,
-        :wgl_mesh_uv => :texturecoordinates,
-        :wgl_mesh_vertex_color => :vertex_color,
-        :wgl_stroke_data => :stroke_data,
-        :wgl_viewport_origin => :viewport_origin,
-    )
-end
-
-# Inputs of the regular indexed mesh and surface programs.
-function indexed_mesh_inputs()
-    return [
-        # Special
-        :space,
-        # Needs explicit handling
-        :uniform_colormap, :uniform_color, :vertex_color, :uniform_colorrange, :pattern,
-        :lowclip_color, :highclip_color, :nan_color, :model_f32c, :matcap,
-        :diffuse, :specular, :shininess, :backlight, :world_normalmatrix,
-        :wgl_uv_transform, :fetch_pixel, :use_shading, :color_mapping_type,
-        :depth_shift, :positions_transformed_f32c, :faces, :normals, :texturecoordinates,
-        :uniform_clip_planes, :uniform_num_clip_planes, :visible,
-    ]
 end
 
 function register_wgl_mesh_expansion!(attr)

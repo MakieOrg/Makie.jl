@@ -3,10 +3,18 @@ name: RayMakie Lavapipe
 on:
   workflow_call:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - sd/lava-refactor
+    paths:
+      - 'RayMakie/**'
+      - 'Makie/**'
+      - 'ComputePipeline/**'
+      - 'GLMakie/**'
+      - '.github/workflows/raymakie.yml'
   push:
     branches:
       - sd/lava-refactor
-      - sd/webgpu
 
 concurrency:
   group: raymakie-lavapipe-${{ github.ref }}

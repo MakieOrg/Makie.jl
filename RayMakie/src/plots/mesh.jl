@@ -55,7 +55,7 @@ function draw_atomic(screen::Screen, scene::Scene, plot::Makie.Mesh)
     register_computation!(attr,
         [:mesh, :positions_transformed_f32c, :faces, :normals,
             :texturecoordinates, :uv_transform, :trace_color_tex, :model_f32c, :material, :material_fields,
-            :raster_path, :visible,
+            :raster_path, :visible, :ray_visibility,
         ],
         [:trace_renderobject]) do args, changed, last
         # `nothing` when this plot is not being traced — the slot still exists,
@@ -104,7 +104,7 @@ function mesh_trace_dispatch!(hikari_scene, state, plot, args, changed, last, la
     needs_rebuild = !is_trace_robj(last_robj) ||
                     changed.mesh || changed.positions_transformed_f32c ||
                     changed.faces || changed.normals ||
-                    changed.texturecoordinates || changed.uv_transform
+                    changed.texturecoordinates || changed.uv_transform || changed.ray_visibility
     # A material that carries its own geometry (metaballs) is geometry: a new one is a
     # rebuild into the same material slot, where swapping only the stored material
     # left the old surface standing.
@@ -205,6 +205,9 @@ function trace_material_for_color(plot, args)
     return extract_material(plot, color_tex)
 end
 
+"""Makie's `uv_transform` for a mesh or meshscatter: the texture read as Hikari reads it."""
+const DEFAULT_UV_TRANSFORM = Mat{2, 3, Float32}(0, 1, -1, 0, 1, 0)
+
 """
     traced_uvs(mesh, uv_transform) -> mesh
 
@@ -218,7 +221,7 @@ baked into the uvs. Without it the tracer ignored `uv_transform`, and a face
 animated by moving it over a sheet of expressions showed the whole sheet.
 """
 function traced_uvs(mesh::GeometryBasics.Mesh, t::Mat{2, 3})
-    t == Mat{2, 3, Float32}(0, 1, -1, 0, 1, 0) && return mesh
+    t == DEFAULT_UV_TRANSFORM && return mesh
     hasproperty(mesh, :uv) || return mesh
     return GeometryBasics.mesh(mesh; uv = map(texturecoordinates(mesh)) do uv
         p = t * Vec3f(uv[1], uv[2], 1)
@@ -369,7 +372,7 @@ const RASTER_MESH_DEPS = [
 # The light list is the scene's Makie lights with its glowing meshes after them
 # (`with_emitters`, plots/raster_material.jl).
 const RASTER_LIGHT_NODES = (
-    :raster_ambient => :ambient_color, :raster_light_color => :dirlight_color,
+    :raster_ambient => :raster_ambient_color, :raster_light_color => :dirlight_color,
     :raster_light_direction => :dirlight_final_direction,
     :raster_N_lights => :raster_all_N_lights, :raster_light_types => :raster_all_light_types,
     :raster_light_colors => :raster_all_light_colors, :raster_light_parameters => :raster_all_light_parameters,
@@ -406,6 +409,11 @@ function register_raster_lights!(scene)
         Makie.ComputePipeline.map!(ls -> map(unit_sh, ls), graph, :raster_env_shapes, :raster_env_unit_sh)
         Makie.ComputePipeline.map!(environment_sh, graph, [:raster_env_lights, :raster_env_unit_sh],
                                    [:raster_env_sh, :raster_has_env])
+        # The tracer leaves an ambient light out under a sky (`init_lights!`), so the
+        # raster does too: it stays a fill for rasterizers without a sky (WGLMakie).
+        Makie.ComputePipeline.map!(graph, [:ambient_color, :raster_has_env], :raster_ambient_color) do ambient, has_env
+            return has_env == 0 ? ambient : RGBf(0, 0, 0)
+        end
     end
     register_raster_emitters!(graph)
     return
@@ -756,7 +764,8 @@ positions widened by the marker's reach at the largest scale. Reductions, so a
 device array of positions is not read back.
 """
 function instanced_bounds(geometry, instances)
-    isempty(geometry.positions) && return Rect3f()
+    # a meshscatter with no instances (yet) draws nothing, like an empty marker
+    (isempty(geometry.positions) || isempty(instances.positions)) && return Rect3f()
     # `local_bounds`, which reduces on the device when the points are there.
     marker = local_bounds(geometry.positions)
     length(instances.positions) == 1 && only(instances.scales) == Vec3f(1) &&
@@ -843,7 +852,7 @@ function mesh_raster!(screen, plot, args, changed, last_robj)
             emission = look === nothing ? NO_EMISSION : look.emission,
             # What the shadow map is drawn from, and when the mesh is drawn
             # (see-through after opaque); not stage arguments.
-            casts_shadow = casts_shadow(look),
+            casts_shadow = casts_shadow(look) && material_casts_shadow(overlay_material(plot)),
             see_through = see_through,
         ))
         vertex_count = 3 * length(geometry.faces)
@@ -1034,7 +1043,7 @@ function push_to_scene(mesh_val::GeometryBasics.MetaMesh, hikari_scene, plot, co
     uncovered == 0 || throw(ArgumentError(
         "MetaMesh views leave $uncovered of $n_faces faces without a material"))
 
-    handle = push!(hikari_scene, inner, per_face_materials; transform=transform)
+    handle = push!(hikari_scene, inner, per_face_materials; transform, visibility = ray_visibility(plot))
     return (handle=handle, instance_idx=Raycore.n_instances(hikari_scene.accel))
 end
 
@@ -1048,6 +1057,8 @@ function push_to_scene(mesh_val, hikari_scene, plot, color_tex,
         positions = positions, faces = faces, normals = normals_arg, uv = uv, owned, is_set
     )
 end
+
+ray_visibility(plot) = something(haskey(plot, :ray_visibility) ? plot.ray_visibility[] : nothing, Hikari.Visibility())
 
 # Internal: build GB.Mesh from decomposed data and push with single material.
 # When `reuse_mat_idx` is given, the pre-existing material slot is refreshed
@@ -1080,10 +1091,11 @@ function push_to_scene_simple(mesh_val, hikari_scene, plot, color_tex, transform
     stored = stored_fields!(hikari_scene.materials, mat, owned, retained_material === nothing ? is_set : Returns(false))
     opaque = Hikari.opaque(mat)
     handle = if reuse_mat_idx === nothing
-        push!(hikari_scene, gb_mesh, stored; transform, opaque)
+        push!(hikari_scene, gb_mesh, stored; transform, opaque, visibility = ray_visibility(plot))
     else
         retained_material === nothing && Hikari.update_material!(hikari_scene, reuse_mat_idx, stored)
-        push!(hikari_scene, gb_mesh, reuse_mat_idx, stored; transform, area_lights, opaque)
+        push!(hikari_scene, gb_mesh, reuse_mat_idx, stored; transform, area_lights, opaque,
+              visibility = ray_visibility(plot))
     end
     state_instance_idx = Raycore.n_instances(hikari_scene.accel)
     return (handle = handle, mat_idx = handle.interface, material = mat, owned = owned, instance_idx = state_instance_idx)
