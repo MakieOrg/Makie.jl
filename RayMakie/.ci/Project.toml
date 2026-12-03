@@ -22,9 +22,9 @@ ComputePipeline = {path = "../../ComputePipeline"}
 Makie = {path = "../../Makie"}
 GLMakie = {path = "../../GLMakie"}
 RayMakie = {path = ".."}
-Hikari = {url = "https://github.com/JuliaGraphics/Hikari.jl", rev = "sd/webgpu"}
-Lava = {url = "https://github.com/SimonDanisch/Lava.jl", rev = "sd/webgpu"}
-Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "sd/webgpu"}
+Hikari = {url = "https://github.com/JuliaGraphics/Hikari.jl", rev = "master"}
+Lava = {url = "https://github.com/SimonDanisch/Lava.jl", rev = "main"}
+Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main"}
 Metal = {url = "https://github.com/JuliaGPU/Metal.jl", rev = "main"}
 Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
 
