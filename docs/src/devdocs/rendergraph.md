@@ -57,9 +57,20 @@ For example a `N0f8` may upgrade to `Float16` or an undetermined `magfilter` may
 The `RenderGraph` holds on to multiple stages and tracks the connections between them.
 The stages execute in the order they are added and the connections describe the flow of data between them.
 
-GLMakie has a "global" graph which handles stages that apply once to the full screen and "local" scene render graphs that apply per-scene stages.
-The `SceneProxyStage` in the global graph runs the scene graphs in scene order.
-`InputStage` and `OutputStage` connect the local color, depth and picking buffers to the global graph.
+GLMakie has two classes of render graphs.
+The first is the screen render graph.
+It handles any task that runs once per frame, regardless of how many scenes there are.
+There is always exactly one of these per `GLMakie.Screen`.
+The other is the scene render graph.
+It handles any task that happens runs per scene, such as scene clearing, plot rendering, oit and ssao.
+There is one of these per `Makie.Scene`.
+
+The two graphs are implicitly connected by the `SceneProxyStage`, `InputStage` and `OutputStage`.
+A screen render graph includes one `SceneProxyStage` which acts as a placeholder for the scene render graphs.
+Its inputs and outputs mark the buffers that each scene render graph may connect to.
+The scene render graphs start with an `InputStage` and end with an `OutputStage`.
+These represent the inputs and outputs of the parent `SceneProxyStage` respectively.
+By connecting to the input and output stage, a scene render graph subscribes to the buffers the `SceneProxyStage` makes available.
 
 A minimal scene graph can clear its viewport and render plots in one pass.
 
@@ -195,6 +206,6 @@ Makie.connect!(graph, tint_stage, display_stage, :color)
 Makie.connect!(graph, :objectid)
 Makie.connect!(graph, :depth)
 
-update_theme!(GLMakie = (global_render_graph = graph,))
+update_theme!(GLMakie = (screen_render_graph = graph,))
 image(rotr90(Makie.loadasset("cow.png")))
 ```

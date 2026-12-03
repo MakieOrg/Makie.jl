@@ -20,17 +20,13 @@ function render_frame(screen::Screen; resize_buffers = true)
         resize!(screen.render_context, new_size...)
     end
 
-    render_frame(screen, screen.render_context.scenes, screen.render_context.render_pipeline)
+    render_frame(screen, screen.render_context.scenes, screen.render_context.render_plan)
 
     GLAbstraction.require_context(to_native(screen))
 
     return
 end
 
-# TODO: extend this to any kind of buffer
-# TODO: figure out how to use this with SceneProxy. I.e. how to get capture an
-# outout when executing a scene render pipeline
-# See colorbuffer implementation
 """
     stage_output(screen, identifier[, buffername = :color; format = JuliaNative])
 
@@ -51,11 +47,11 @@ function stage_output(
     end
     gl_switch_context!(screen.glscreen)
     framebuffer = if identifier isa Integer
-        global_pipeline = screen.render_context.render_pipeline
-        global_pipeline.framebuffers[identifier]
+        screen_render_plan = screen.render_context.render_plan
+        screen_render_plan.framebuffers[identifier]
     else
         glscene = screen.render_context.scenes[identifier[1]]
-        glscene.render_pipeline.framebuffers[identifier[2]]
+        glscene.render_plan.framebuffers[identifier[2]]
     end
     ctex = get_buffer(framebuffer, buffername)
     pollevents(screen, Makie.BackendTick)
@@ -80,7 +76,7 @@ function _stage_output(
         screen::Screen, stage_index, ctex::Texture{<:Union{RGBA{N0f8}, VecTypes{4, N0f8}}, 2},
     )
 
-    global_pipeline = screen.render_context.render_pipeline
+    screen_render_plan = screen.render_context.render_plan
 
     if size(ctex) != size(screen.framecache)
         screen.framecache = Matrix{RGB{N0f8}}(undef, size(ctex))
@@ -92,14 +88,14 @@ function _stage_output(
         fast_color_data!(screen.framecache, ctex)
         return
     end
-    render_frame(screen, screen.render_context.scenes, global_pipeline, capture)
+    render_frame(screen, screen.render_context.scenes, screen_render_plan, capture)
 
     return screen.framecache
 end
 
 
 function _stage_output(screen::Screen, stage_index, ctex::Texture{T, 2}) where {T}
-    global_pipeline = screen.render_context.render_pipeline
+    screen_render_plan = screen.render_context.render_plan
     output = Matrix{T}(undef, size(ctex))
 
     function capture(index)
@@ -113,7 +109,7 @@ function _stage_output(screen::Screen, stage_index, ctex::Texture{T, 2}) where {
         return
     end
 
-    render_frame(screen, screen.render_context.scenes, global_pipeline, capture)
+    render_frame(screen, screen.render_context.scenes, screen_render_plan, capture)
 
     return output
 end

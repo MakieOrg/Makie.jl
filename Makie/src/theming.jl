@@ -86,7 +86,18 @@ const MAKIE_DEFAULT_THEME = Attributes(
     # ],
     render_graph = automatic,
     oit = true,
+    oit_attributes = Attributes(
+        transparency_weight_scale = 1000.0f0,
+    ),
     ssao = false,
+    ssao_attributes = Attributes(
+        bias = 0.025f0,
+        radius = 0.5f0,
+        blur = 2,
+        N_samples = 64,
+        lerp_min = 0.1f0,
+        lerp_max = 1.0f0
+    ),
 
     CairoMakie = Attributes(
         px_per_unit = 2.0,
@@ -118,7 +129,7 @@ const MAKIE_DEFAULT_THEME = Attributes(
         # Shader constants & Postprocessors
         fxaa = true,
 
-        global_render_graph = default_global_render_graph(),
+        screen_render_graph = automatic,
         # maximum number of lights with shading = MultiLightShading
         max_lights = 64,
         max_light_parameters = 5 * 64

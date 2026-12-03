@@ -128,7 +128,7 @@ end
 
 
 ################################################################################
-### Global Render Stages
+### Screen Render Stages
 ################################################################################
 
 
@@ -156,7 +156,7 @@ struct SceneProxyStage <: GLRenderStage end
 
 construct(::Val{:SceneProxy}, screen, inputs, parent) = SceneProxyStage()
 
-# runs on global stencil buffer with global viewport & scissor (from global render graph)
+# Runs on the screen stencil buffer with the full viewport.
 function prepare_stencil!()
     glDisable(GL_SCISSOR_TEST)
     glDisable(GL_STENCIL_TEST)
@@ -170,7 +170,7 @@ function prepare_stencil!()
     return
 end
 
-# Runs on global stencil buffer with scene local viewport & scissor (from scene local render graph)
+# Runs on the screen stencil buffer with the scene viewport and scissor.
 function update_stencil!(glscene)
     # draw 1 to stencil buffer for every cleared scene viewport
     glStencilFunc(GL_ALWAYS, 0, 0xff)
@@ -198,7 +198,7 @@ function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, cap
             continue
         end
 
-        render_scene(screen, glscene, glscene.render_pipeline, idx, capture)
+        render_scene(screen, glscene, glscene.render_plan, idx, capture)
     end
 
     glDisable(GL_SCISSOR_TEST)
@@ -237,7 +237,7 @@ function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, cap
             glScissor(rt...)
             glViewport(rt...)
 
-            render_frame(screen, glscene, glscene.render_pipeline)
+            render_frame(screen, glscene, glscene.render_plan)
         end
 
         # update the stencil buffer to skip rendering in the space covered by
@@ -256,14 +256,14 @@ function scene_pixel_viewport(scene, ppu)
     return (round.(Int, ppu .* minimum(area))..., round.(Int, ppu .* widths(area))...)
 end
 
-function render_scene(screen, glscene::GLScene, pipeline::GLRenderGraph, scene_idx, capture)
+function render_scene(screen, glscene::GLScene, render_plan::GLRenderPlan, scene_idx, capture)
     # This is the per-scene part of the render pipeline. It's rendering is
     # restricted to the scene, so set the appropriate viewport and scissor.
     # Dispatched to from SceneProxy RenderPass in postprocessing.jl
     area = scene_pixel_viewport(glscene.scene, screen.px_per_unit[])
     (area[3] <= 0 || area[4] <= 0) && return
 
-    for (stage_idx, (stage, framebuffer, parent)) in enumerate(pipeline)
+    for (stage_idx, (stage, framebuffer, parent)) in enumerate(render_plan)
         # scene related setup can happen once here.
         # TODO: Consider updating lighting, camera, ppu uniforms here?
         require_context(screen.glscreen)
@@ -396,7 +396,8 @@ function run_stage(screen, framebuffer, glscene, stage::ClearStage, parent)
     scene = glscene.scene
     if scene.clear[]
         # clear color buffer to backgroundcolor
-        glClearBufferfv(GL_COLOR, 0, Ref(Tuple(scene.backgroundcolor[])))
+        c = scene.backgroundcolor[]
+        glClearBufferfv(GL_COLOR, 0, Ref((red(c), green(c), blue(c), alpha(c))))
         # and remove any (now covered) objectids
         glClearBufferuiv(GL_COLOR, 1, Ref((UInt32(0), UInt32(0))))
     end

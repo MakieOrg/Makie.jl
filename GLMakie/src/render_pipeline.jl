@@ -7,7 +7,7 @@ tasks are collected in the RenderGraph.
 
 Each task may implement:
 - `run_stage(screen, framebuffer, glscene, stage, parent)`: Run the task. The third
-    argument is a GLScene for a scene stage or a Vector of them for a global stage.
+    argument is a GLScene for a scene stage or a Vector of them for a screen stage.
 - `destroy!(stage, preserve)`: Clean up the stage. Preserve is a vector of texture ids
     used by framebuffers that should be preserved when destroying a RenderObject.
 - `on_resize(stage, width, height)`: Called when the screen resizes. Framebuffers
@@ -54,34 +54,33 @@ end
 
 
 """
-    GLRenderGraph(pipeline::Makie.RenderGraph, stages::Vector{GLRenderStage})
+    GLRenderPlan(parent::Makie.LoweredRenderGraph)
 
-Creates a `GLRenderGraph`. The pipeline mostly acts as a collection of stages
-which run in sequence when calling `render_frame!(screen, scene, pipeline)`.
+Stores the executable stages and framebuffers of a lowered render graph.
 """
-struct GLRenderGraph
+struct GLRenderPlan
     parent::Makie.LoweredRenderGraph
     stages::Vector{GLRenderStage}
     framebuffers::Vector{GLFramebuffer}
 end
 
-GLRenderGraph() = GLRenderGraph(Makie.LoweredRenderGraph(), GLRenderStage[], GLFramebuffer[])
-GLRenderGraph(parent::Makie.LoweredRenderGraph) = GLRenderGraph(parent, GLRenderStage[], GLFramebuffer[])
+GLRenderPlan() = GLRenderPlan(Makie.LoweredRenderGraph(), GLRenderStage[], GLFramebuffer[])
+GLRenderPlan(parent::Makie.LoweredRenderGraph) = GLRenderPlan(parent, GLRenderStage[], GLFramebuffer[])
 
 # Allow iteration
-function Base.iterate(pipeline::GLRenderGraph, idx = 1)
-    idx > length(pipeline) && return nothing
-    output = (pipeline.stages[idx], pipeline.framebuffers[idx], pipeline.parent.stages[idx])
+function Base.iterate(render_plan::GLRenderPlan, idx = 1)
+    idx > length(render_plan) && return nothing
+    output = (render_plan.stages[idx], render_plan.framebuffers[idx], render_plan.parent.stages[idx])
     return (output, idx + 1)
 end
-Base.length(pipeline::GLRenderGraph) = length(pipeline.stages)
-Base.eltype(::Type{GLRenderGraph}) = Tuple{GLRenderStage, GLFramebuffer, Makie.LoweredStage}
+Base.length(render_plan::GLRenderPlan) = length(render_plan.stages)
+Base.eltype(::Type{GLRenderPlan}) = Tuple{GLRenderStage, GLFramebuffer, Makie.LoweredStage}
 
 # render each stage
-function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph, capture = Returns(nothing))
-    # This is the outer loop of rendering which takes care of global tasks.
+function render_frame(screen, glscenes::Vector, render_plan::GLRenderPlan, capture = Returns(nothing))
+    # Run the screen render plan once per frame.
     # No Scissor, fullscreen viewport
-    for (index, (stage, framebuffer, parent)) in enumerate(pipeline)
+    for (index, (stage, framebuffer, parent)) in enumerate(render_plan)
         require_context(screen.glscreen)
 
         set_draw_buffers(framebuffer)
@@ -97,32 +96,32 @@ run_stage(screen, fb, glscenes, stage, parent, capture) = run_stage(screen, fb, 
 
 # map framebuffer resize to each stage
 # bundled with framebuffer_manager resizes
-function Base.resize!(pipeline::GLRenderGraph, w, h)
-    for (stage, fb) in pipeline
+function Base.resize!(render_plan::GLRenderPlan, w, h)
+    for (stage, fb) in render_plan
         on_resize(stage, w, h)
         resize!(fb, w, h)
     end
     return
 end
 
-function destroy!(pipeline::GLRenderGraph, preserve)
+function destroy!(render_plan::GLRenderPlan, preserve)
     # does not manage framebuffers
-    destroy!.(pipeline.stages, Ref(preserve))
-    empty!(pipeline.stages)
-    empty!(pipeline.framebuffers)
+    destroy!.(render_plan.stages, Ref(preserve))
+    empty!(render_plan.stages)
+    empty!(render_plan.framebuffers)
     return
 end
 
-function replace_buffer!(pipeline::GLRenderGraph, old, new)
-    for stage in pipeline.stages
+function replace_buffer!(render_plan::GLRenderPlan, old, new)
+    for stage in render_plan.stages
         replace_buffer!(stage, old, new)
     end
     return
 end
 
-function Base.show(io::IO, ::MIME"text/plain", pipeline::GLRenderGraph)
-    print(io, "$(length(pipeline)) stage GLRenderGraph:")
-    for stage in pipeline.stages
+function Base.show(io::IO, ::MIME"text/plain", render_plan::GLRenderPlan)
+    print(io, "$(length(render_plan)) stage GLRenderPlan:")
+    for stage in render_plan.stages
         print(io, "\n  ", typeof(stage), "()")
     end
     return
@@ -201,10 +200,10 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
     )
 end
 
-function set_render_graph!(screen, graph::Makie.RenderGraph)
+function set_screen_render_graph!(screen, graph::Makie.RenderGraph)
     ctx = screen.render_context
-    pipeline = ctx.render_pipeline
-    lowered_graph = pipeline.parent
+    render_plan = ctx.render_plan
+    lowered_graph = render_plan.parent
     manager = screen.framebuffer_manager
     destroy!(ctx, [tex.id for tex in manager.buffers])
     empty!(lowered_graph.stages)
@@ -218,22 +217,22 @@ function set_render_graph!(screen, graph::Makie.RenderGraph)
         push!(manager.buffers, format_to_texture(manager.context, size(manager), format))
     end
 
-    populate_render_stages!(pipeline, screen)
+    populate_render_stages!(render_plan, screen)
 
     for glscene in ctx.scenes
-        set_scene_render_pipeline!(glscene.render_pipeline, screen, glscene.scene.render_graph)
+        set_scene_render_plan!(glscene.render_plan, screen, glscene.scene.render_graph)
     end
     reinitialize_renderobjects!(screen)
 
     return
 end
 
-function GLRenderGraph(screen, graph::Makie.RenderGraph)
+function GLRenderPlan(screen, graph::Makie.RenderGraph)
     # figure out mappings of scene proxy stage
-    global_graph = screen.render_context.render_pipeline.parent
-    idx = findfirst(stage -> stage.name === :SceneProxy, global_graph.stages)::Int
-    input_format_indices = global_graph.stages[idx].inputs
-    output_format_indices = global_graph.stages[idx].outputs # name => index array
+    screen_render_graph = screen.render_context.render_plan.parent
+    idx = findfirst(stage -> stage.name === :SceneProxy, screen_render_graph.stages)::Int
+    input_format_indices = screen_render_graph.stages[idx].inputs
+    output_format_indices = screen_render_graph.stages[idx].outputs # name => index array
 
     # Validation
     input_stage = graph.stages[1]
@@ -251,30 +250,30 @@ function GLRenderGraph(screen, graph::Makie.RenderGraph)
     end
 
     # extract format -> buffer mapping, availability
-    lowered_graph = Makie.LoweredRenderGraph(global_graph.formats)
-    pipeline = GLRenderGraph(lowered_graph)
-    set_scene_render_pipeline!(pipeline, screen, graph)
-    return pipeline
+    lowered_graph = Makie.LoweredRenderGraph(screen_render_graph.formats)
+    render_plan = GLRenderPlan(lowered_graph)
+    set_scene_render_plan!(render_plan, screen, graph)
+    return render_plan
 end
 
-function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
-    global_graph = screen.render_context.render_pipeline.parent
-    idx = findfirst(stage -> stage.name === :SceneProxy, global_graph.stages)::Int
-    input_format_indices = global_graph.stages[idx].inputs
-    output_format_indices = global_graph.stages[idx].outputs # name => index array
+function set_scene_render_plan!(render_plan::GLRenderPlan, screen, graph)
+    screen_render_graph = screen.render_context.render_plan.parent
+    idx = findfirst(stage -> stage.name === :SceneProxy, screen_render_graph.stages)::Int
+    input_format_indices = screen_render_graph.stages[idx].inputs
+    output_format_indices = screen_render_graph.stages[idx].outputs # name => index array
     input_stage = graph.stages[1]
     output_stage = graph.stages[end]
 
     # extract format -> buffer mapping, availability
 
-    # Only reuse scene scratch buffers. Global passes can hold buffers live
+    # Only reuse scene scratch buffers. Screen stages can hold buffers live
     # across the SceneProxy without passing them as scene inputs or outputs.
     # TODO: Buffers that are used only before or after the SceneProxy can be
     # reused. So reuse them. (This probably requires extra information in the
     # LoweredRenderGraph. Otherwise we won't know if a buffer is persistent
     # across the SceneProxy or if it can be written to.)
-    init = (UInt64(1) << length(global_graph.formats)) - 1
-    for stage in global_graph.stages
+    init = (UInt64(1) << length(screen_render_graph.formats)) - 1
+    for stage in screen_render_graph.stages
         for (_, buffer_idx) in Iterators.flatten((stage.inputs, stage.outputs))
             init &= ~(UInt64(1) << (buffer_idx - 1))
         end
@@ -290,7 +289,7 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
             slot = get(name2idx, name, 0)
             format_idx = get(graph.stageio2idx, (stage_idx, sign * slot), 0)
             iszero(format_idx) && continue
-            available = global_graph.formats[buffer_idx]
+            available = screen_render_graph.formats[buffer_idx]
             required = graph.formats[format_idx]
             if required != available
                 error("SceneProxy $(sign > 0 ? "output" : "input") buffer $name does not match the scene graph's format requirements.")
@@ -303,13 +302,13 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
 
     # Generate lowered representation. This may add or change buffers that are
     # flagged as available. As a result we may need to replace buffers in the
-    # framebuffer manager and in GLRenderGraph steps.
-    before = copy(global_graph.formats)
-    Makie.init_render_graph!(pipeline.parent, graph, mapping, availability)
+    # framebuffer manager and in GLRenderPlan steps.
+    before = copy(screen_render_graph.formats)
+    Makie.init_render_graph!(render_plan.parent, graph, mapping, availability)
 
     # Update modified buffers, create added buffers
     manager = screen.framebuffer_manager
-    for (i, format) in enumerate(global_graph.formats)
+    for (i, format) in enumerate(screen_render_graph.formats)
         if i > length(before)
             tex = format_to_texture(manager.context, size(manager), format)
             push!(manager.buffers, tex)
@@ -321,16 +320,16 @@ function set_scene_render_pipeline!(pipeline::GLRenderGraph, screen, graph)
         end
     end
 
-    populate_render_stages!(pipeline, screen)
-    return pipeline
+    populate_render_stages!(render_plan, screen)
+    return render_plan
 end
 
-function populate_render_stages!(pipeline::GLRenderGraph, screen)
+function populate_render_stages!(render_plan::GLRenderPlan, screen)
     manager = screen.framebuffer_manager
 
-    lowered_graph = pipeline.parent
-    framebuffers = empty!(pipeline.framebuffers) # manager by framebuffer_manager
-    stages = pipeline.stages
+    lowered_graph = render_plan.parent
+    framebuffers = empty!(render_plan.framebuffers) # manager by framebuffer_manager
+    stages = render_plan.stages
     destroy!.(stages, Ref([x.id for x in screen.framebuffer_manager.buffers]))
     empty!(stages)
 

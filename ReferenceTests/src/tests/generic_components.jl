@@ -427,7 +427,9 @@
 
     # pick(scene, Rect)
     # grab all indices and generate a plot for them (w/ fixed px_per_unit)
-    full_screen = last.(pick(scene, scene.viewport[]))
+    picks = pick(scene, scene.viewport[])
+    @test all(p -> !isnothing(first(p)) || iszero(last(p)), picks)
+    full_screen = last.(picks)
 
     scene2 = Scene(size = 2.0 .* widths(scene.viewport[]))
     campixel!(scene2)

@@ -123,11 +123,11 @@ Another problem you may run into is that part of your plot becomes black or whit
 2. Reduce the weight scale on the OIT render stage. The default is `1000f0`.
 
    ```julia
-   graph = Makie.default_render_graph(oit = true)
-   graph[Symbol("OIT Render")].attributes[:transparency_weight_scale] = 100f0
-   set_theme!(render_graph = graph)
+   set_theme!(oit_attributes = (; transparency_weight_scale = 100f0))
    ```
 
 Adjusting the latter may also help with sharpness.
+To set it in an already rendering scene/figure, the render stages of the respective scene render graphs need to be updated.
+E.g. `ax.scene.render_graph[Symbol("OIT Render")][:transparency_weight_scale] = 100f0`.
 
 GLMakie enables the OIT postprocessor by default. Use `set_theme!(oit = false)` before creating scenes to render without it.
