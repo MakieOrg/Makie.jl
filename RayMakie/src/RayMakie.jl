@@ -408,8 +408,8 @@ function retrace(set, keys, old::Makie.SunSkyLight, light::Makie.SunSkyLight)
     (old.direction == light.direction && old.turbidity == light.turbidity &&
      old.ground_albedo == light.ground_albedo && old.ground_enabled == light.ground_enabled) ||
         return trace_lights(to_trace_light(light))
-    sky = set[keys[1]]
-    return (Hikari.EnvironmentLight(sky.env_map, Hikari.RGBSpectrum(light.intensity / Hikari.D65_PHOTOMETRIC)),
+    sky = set[keys[1]]::Hikari.LightData
+    return (Hikari.rescaled(sky, Hikari.RGBSpectrum(light.intensity / Hikari.D65_PHOTOMETRIC)),
         Hikari.SunLight(
             Hikari.sunsky_sun_rgb(Vec3f(light.direction); light.intensity, light.turbidity),
             -normalize(Vec3f(light.direction))
@@ -448,7 +448,7 @@ end
 ambient_differs(value::Base.RefValue{RGBf}, tl::TracedLights) = value[] != tl.ambient
 
 "Whether the tracer lights the scene with a sky (a `SunSkyLight` or an `EnvironmentLight`)."
-has_sky(hikari_scene) = any(T -> T <: Hikari.EnvironmentLight, hikari_scene.lights.data_order)
+has_sky(hikari_scene) = any(l -> l.kind == Hikari.LightKind.ENVIRONMENT, Hikari.flat_lights(hikari_scene.lights))
 
 function init_lights!(hikari_scene, rscene)
     makie_lights = copy(Makie.get_lights(rscene))
@@ -475,9 +475,10 @@ Hand the tracer the lights the scene has now. A light that moved or dimmed
 keep the lights it was built with, so a light following the camera stayed where
 it started and a dimmed sun never dimmed.
 
-The Hikari light set cannot remove an entry, so a scene whose light COUNT or a
-light's KIND changed after its first frame is refused rather than drawn with
-lights it no longer has.
+The Hikari light set cannot remove an entry, so a scene whose light COUNT
+changed after its first frame, or a light that is now traced as another number of
+Hikari lights (a sun and sky is two), is refused rather than drawn with lights it
+no longer has.
 """
 sync_lights!(state::RayMakieState) = sync_lights!(state, Makie.get_lights(state.makie_scene))
 
