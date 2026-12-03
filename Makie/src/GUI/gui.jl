@@ -63,7 +63,7 @@ function create_gui_colorbar!(fig::Figure, ax, plot::AbstractPlot, options::Dict
     cmap = try
         extract_colormap(plot)
     catch err
-        err isa ErrorException || rethrow()
+        err isa MissingColormapError || rethrow()
         return nothing
     end
     colorbar_attributes_complete(cmap) || return nothing

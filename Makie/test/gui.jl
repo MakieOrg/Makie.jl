@@ -378,6 +378,31 @@ end
     @test isnothing(f2.gui_state.colorbar)
 end
 
+Makie.@recipe ColorbarFailureFixture (positions,) begin
+    fail_extraction = false
+end
+
+function Makie.plot!(p::ColorbarFailureFixture)
+    lines!(p, p.positions)
+    scatter!(p, p.positions)
+    return p
+end
+
+function Makie.extract_colormap(p::ColorbarFailureFixture)
+    p.fail_extraction[] && error("Unexpected colormap extraction failure")
+    return invoke(Makie.extract_colormap, Tuple{Makie.AbstractPlot}, p)
+end
+
+@testset "Auto colorbar only skips missing colormaps" begin
+    f, ax, p = colorbarfailurefixture(1:4)
+    options = Dict{Symbol, Any}()
+    @test_throws Makie.MissingColormapError Makie.extract_colormap(p)
+    @test isnothing(Makie.create_gui_colorbar!(f, ax, p, options))
+
+    p.fail_extraction = true
+    @test_throws "Unexpected colormap extraction failure" Makie.create_gui_colorbar!(f, ax, p, options)
+end
+
 @testset "ParamForm values" begin
     f = Figure()
     p = ParamForm(

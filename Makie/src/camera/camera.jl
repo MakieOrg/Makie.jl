@@ -102,14 +102,6 @@ function set_proj_view!(camera::Camera, projection, view)
     return camera.projection[] = projection
 end
 
-"""
-    is_mouseinside(scene)
-
-Returns true if the current mouseposition is inside the given scene.
-"""
-is_mouseinside(x) = is_mouseinside(get_scene(x))
-is_mouseinside(scene::Scene) = Vec(scene.events.mouseposition[]) in viewport(scene)[]
-
 function add_camera_computation!(graph::ComputeGraph, scene)
     # This includes all combinations of:
     # [world, eye, pixel, relative, clip] to [world, eye, pixel, relative, clip]

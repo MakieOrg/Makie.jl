@@ -69,13 +69,13 @@ chance), which is what a list selects on.
         "Background color of the header bar."
         headercolor = RGBf(0.22, 0.22, 0.25)
         "Background color of the header bar while selected."
-        headercolor_selected = RGBf(0.26, 0.30, 0.40)
+        headercolor_selected = RGBf(0.26, 0.3, 0.4)
         "Color of the card's border."
-        strokecolor = RGBf(0.30, 0.30, 0.34)
+        strokecolor = RGBf(0.3, 0.3, 0.34)
         "Width of the card's border."
         strokewidth = 1
         "Color of the outline drawn when `selected`."
-        selectioncolor = RGBf(0.40, 0.62, 1.00)
+        selectioncolor = RGBf(0.4, 0.62, 1.0)
         "Width of the selection outline."
         selectionwidth = 2
         "Corner radius of the card and its header."
@@ -169,8 +169,12 @@ function initialize_block!(card::Card)
     # Header and body both inherit the card's visibility. Folding hides the body.
     contentarea = lift(blockscene, card.layoutobservables.computedbbox, card.spacing) do bb, sp
         s = min(Float32(sp), bb.widths[2])
-        return round_to_IRect2D(Rect2f(Point2f(bb.origin[1], bb.origin[2] + s),
-                                       Vec2f(bb.widths[1], bb.widths[2] - s)))
+        return round_to_IRect2D(
+            Rect2f(
+                Point2f(bb.origin[1], bb.origin[2] + s),
+                Vec2f(bb.widths[1], bb.widths[2] - s)
+            )
+        )
     end
     card.scene = Scene(
         blockscene; camera = campixel!, viewport = contentarea,
@@ -180,8 +184,10 @@ function initialize_block!(card::Card)
         h = max(Float32(ca.widths[2]) - Float32(hh), 0.0f0)
         return round_to_IRect2D(Rect2f(Point2f(ca.origin), Vec2f(ca.widths[1], h)))
     end
-    card.bodyscene = Scene(card.scene; camera = campixel!, viewport = bodyarea,
-                        visible = lift(identity, blockscene, card.open), clear = false)
+    card.bodyscene = Scene(
+        card.scene; camera = campixel!, viewport = bodyarea,
+        visible = lift(identity, blockscene, card.open), clear = false
+    )
     card.body.parent = card.bodyscene
 
     # The header's own grid: [ arrow | title | accessory ]. The arrow and title
@@ -191,8 +197,10 @@ function initialize_block!(card::Card)
     headergl = GridLayout(layout[1, 1])
     Box(headergl[1, 1]; color = (:transparent, 0.0), strokewidth = 0, width = Auto(), height = 1, tellheight = false)
     # inset from the rounded corner, so an accessory button is not flush with it
-    card.header = GridLayout(headergl[1, 2]; halign = :right, valign = :center,
-                          alignmode = Outside(0.0f0, 6.0f0, 0.0f0, 0.0f0))
+    card.header = GridLayout(
+        headergl[1, 2]; halign = :right, valign = :center,
+        alignmode = Outside(0.0f0, 6.0f0, 0.0f0, 0.0f0)
+    )
     card.header.parent = card.scene
     colsize!(headergl, 1, Auto(true, 1.0f0))
     colgap!(headergl, 0)
@@ -232,31 +240,41 @@ function initialize_block!(card::Card)
         return pts
     end
 
-    poly!(blockscene, cardpoly; color = card.backgroundcolor, strokecolor = card.strokecolor,
-          strokewidth = card.strokewidth, visible = is_visible)
+    poly!(
+        blockscene, cardpoly; color = card.backgroundcolor, strokecolor = card.strokecolor,
+        strokewidth = card.strokewidth, visible = is_visible
+    )
     headerfill = lift(blockscene, card.selected, card.headercolor, card.headercolor_selected) do sel, plain, chosen
         return to_color(sel ? chosen : plain)
     end
-    poly!(blockscene, headerpoly; color = headerfill, strokewidth = 0,
-          visible = is_visible)
+    poly!(
+        blockscene, headerpoly; color = headerfill, strokewidth = 0,
+        visible = is_visible
+    )
     # The selection outline is drawn last so it sits over both fills.
-    poly!(blockscene, cardpoly; color = (:transparent, 0.0), strokecolor = card.selectioncolor,
-          strokewidth = lift((s, w) -> s ? Float32(w) : 0.0f0, blockscene, card.selected, card.selectionwidth),
-          visible = is_visible)
+    poly!(
+        blockscene, cardpoly; color = (:transparent, 0.0), strokecolor = card.selectioncolor,
+        strokewidth = lift((s, w) -> s ? Float32(w) : 0.0f0, blockscene, card.selected, card.selectionwidth),
+        visible = is_visible
+    )
 
     arrowpos = lift(blockscene, headerrect, card.titleoffset) do r, off
         return Point2f(r.origin[1] + off, r.origin[2] + r.widths[2] / 2)
     end
     arrowtext = lift(o -> o ? "▾" : "▸", blockscene, card.open)
     arrowvis = lift(&, blockscene, is_visible, card.foldable)
-    text!(blockscene, arrowpos; text = arrowtext, align = (:left, :center),
-          color = card.arrowcolor, fontsize = card.titlesize, visible = arrowvis)
+    text!(
+        blockscene, arrowpos; text = arrowtext, align = (:left, :center),
+        color = card.arrowcolor, fontsize = card.titlesize, visible = arrowvis
+    )
 
     titlepos = lift(blockscene, headerrect, card.titleoffset, card.foldable) do r, off, fold
         return Point2f(r.origin[1] + off + (fold ? 15 : 0), r.origin[2] + r.widths[2] / 2)
     end
-    text!(blockscene, titlepos; text = card.title, align = (:left, :center), color = card.titlecolor,
-          font = card.titlefont, fontsize = card.titlesize, visible = is_visible)
+    text!(
+        blockscene, titlepos; text = card.title, align = (:left, :center), color = card.titlecolor,
+        font = card.titlefont, fontsize = card.titlesize, visible = is_visible
+    )
 
     # ---------------------------------------------------------------- folding
     on(blockscene, card.bodypadding; update = true) do pad
@@ -297,7 +315,7 @@ function initialize_block!(card::Card)
     on(blockscene, blockscene.events.mousebutton; priority = 55) do ev
         (ev.button === Mouse.left && ev.action === Mouse.press) || return Consume(false)
         card.visible[] || return Consume(false)
-        mouse_over_scene(blockscene) || return Consume(false)
+        is_mouseinside(blockscene; interactive = true) || return Consume(false)
         pos = Point2f(blockscene.events.mouseposition[])
         pos in headerrect[] || return Consume(false)
         # The accessory cell belongs to whatever the user put there — a press
@@ -318,23 +336,14 @@ end
 
 # `card[i, j]` is the BODY — the header has its own accessory cell, reached
 # through `card_accessory`.
-function Base.getindex(c::Card, i::Union{Integer, Colon, AbstractRange},
-                       j::Union{Integer, Colon, AbstractRange}, side = GridLayoutBase.Inner())
+function Base.getindex(
+        c::Card, i::Union{Integer, Colon, AbstractRange},
+        j::Union{Integer, Colon, AbstractRange}, side = GridLayoutBase.Inner()
+    )
     return c.body[i, j, side]
 end
 Base.firstindex(c::Card, dim) = firstindex(c.body, dim)
 Base.lastindex(c::Card, dim) = lastindex(c.body, dim)
-
-# Scroll culling uses the outer scene so the card keeps its layout size.
-function hide!(c::Card)
-    c.blockscene.visible[] && (c.blockscene.visible[] = false)
-    return
-end
-
-function unhide!(c::Card)
-    c.blockscene.visible[] || (c.blockscene.visible[] = true)
-    return
-end
 
 function update_state_before_display!(c::Card)
     return update_state_before_display!(c.layout)

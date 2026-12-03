@@ -51,7 +51,17 @@ function is_ancestor_or_equal(ancestor::Scene, scene::Scene)
     return false
 end
 
-# Keep the normal Observables priorities across scenes that share Events.
+"""
+    receives_events(scene::Scene) -> Bool
+
+Return whether input handlers for `scene` may act. The scene and its ancestors
+must be visible. If a visible scene with `captures_mouse = true` covers the mouse,
+only that scene, its ancestors, and its descendants receive input.
+
+Scenes that share events keep their normal listener priorities. Use
+`is_mouseinside(scene; interactive = true)` to also test the pointer position
+against the scene's clipped viewport.
+"""
 function receives_events(scene::Scene)
     scene_visible(scene) || return false
     active = find_topmost_cover(root(scene), scene.events.mouseposition[])
@@ -60,8 +70,17 @@ function receives_events(scene::Scene)
         is_ancestor_or_equal(scene, active)
 end
 
-mouse_over_scene(x) = mouse_over_scene(get_scene(x))
-function mouse_over_scene(scene::Scene)
+"""
+    is_mouseinside(scene; interactive = false) -> Bool
+
+Return whether the mouse is inside the scene's viewport. With `interactive = true`,
+also apply ancestor clipping and check whether visibility and event routing
+allow the scene to receive input.
+"""
+is_mouseinside(x; interactive::Bool = false) = is_mouseinside(get_scene(x); interactive)
+function is_mouseinside(scene::Scene; interactive::Bool = false)
+    position = Vec(scene.events.mouseposition[])
+    interactive || return position in viewport(scene)[]
     clip = effective_clip(scene)
-    return all(>(0), widths(clip)) && Vec(scene.events.mouseposition[]) in clip && receives_events(scene)
+    return all(>(0), widths(clip)) && position in clip && receives_events(scene)
 end

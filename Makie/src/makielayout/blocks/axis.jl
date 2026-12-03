@@ -28,7 +28,7 @@ function register_events!(ax, scene)
     evs = events(scene)
 
     on(scene, evs.scroll) do s
-        if mouse_over_scene(scene)
+        if is_mouseinside(scene; interactive = true)
             result = setindex!(scrollevents, ScrollEvent(s[1], s[2]))
             return Consume(result)
         end
@@ -127,9 +127,9 @@ function initialize_block!(ax::Axis; palette = nothing)
     elements = Dict{Symbol, Any}()
     ax.elements = elements
 
-    scene = Scene(blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false)
+    scene = Scene(blockscene, viewport = Rect2i(0, 0, 0, 0))
     add_input!(ax, :viewport, scene.viewport)
-    # Hide to block updates, will be unhidden! in constructor who calls this!
+    # Inherits the block scene's visibility during construction.
     @assert !scene.visible[]
     ax.scene = scene
     # transfer conversions from axis to scene if there are any

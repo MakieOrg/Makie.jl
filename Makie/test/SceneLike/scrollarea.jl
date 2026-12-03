@@ -9,6 +9,25 @@
     @test sf.contentsize[] == first
 end
 
+@testset "ScrollArea culls offscreen blocks and preserves visibility when hidden" begin
+    f = Figure(size = (400, 400))
+    area = ScrollArea(f.scene; bbox = Observable(Rect2f(25, 100, 160, 110)))
+    buttons = [Button(area[i, 1]; label = "Row $i", width = 100, height = 30) for i in 1:8]
+    Makie.update_state_before_display!(f)
+    @test Makie.scene_visible(first(buttons).blockscene)
+    @test !last(buttons).blockscene.visible[]
+
+    area.visible = false
+    @test first(buttons).blockscene.visible[]
+    @test !Makie.receives_events(first(buttons).blockscene)
+    area.visible = true
+    @test Makie.receives_events(first(buttons).blockscene)
+
+    area.scroll[] = Vec2f(0, area.contentsize[][2])
+    @test !first(buttons).blockscene.visible[]
+    @test Makie.scene_visible(last(buttons).blockscene)
+end
+
 @testset "Modal auto-sizes to content and honours min/max_size" begin
     f = Figure()
     m = Modal(f; min_size = (200, 60), max_size = (200, 200), title = "t")

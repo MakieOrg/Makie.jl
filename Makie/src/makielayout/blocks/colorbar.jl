@@ -59,17 +59,27 @@ function extract_colormap(@nospecialize(plot::AbstractPlot))
     return add_default_colorbar_attributes(_extract_colormap(plot), plot)
 end
 
+struct MissingColormapError <: Exception
+    message::String
+end
+
+Base.showerror(io::IO, err::MissingColormapError) = print(io, err.message)
+
 function _extract_colormap(@nospecialize(plot::AbstractPlot))
     if isempty(plot.plots)
-        error(
-            "$plot seems to be a native plot (no children) but does not " *
-                "implement an `extract_colormap` method."
+        throw(
+            MissingColormapError(
+                "$plot seems to be a native plot (no children) but does not " *
+                    "implement an `extract_colormap` method."
+            )
         )
     elseif length(plot.plots) != 1
-        error(
-            "Plots with multiple child plots must implement a method " *
-                "`extract_colormap(plot::$(plotsym(typeof(plot)))) = extract_colormap(plot.plots[...])`" *
-                " to identify the sub plot from which colormap information should be extracted."
+        throw(
+            MissingColormapError(
+                "Plots with multiple child plots must implement a method " *
+                    "`extract_colormap(plot::$(plotsym(typeof(plot)))) = extract_colormap(plot.plots[...])`" *
+                    " to identify the sub plot from which colormap information should be extracted."
+            )
         )
     end
     return extract_colormap(only(plot.plots))

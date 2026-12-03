@@ -1,6 +1,6 @@
-###################
+################################################################################
 # TABLE PLOT RECIPE
-###################
+################################################################################
 # A recipe that renders tabular data efficiently with one scatter, one text, and one linesegments plot
 
 @recipe TablePlot (data::Dict{Symbol, Any},) begin
@@ -112,9 +112,7 @@ function plot!(plot::TablePlot)
         (w, h)
     end
 
-    #################################################
-    # GEOMETRY - single computation for all positions
-    #################################################
+    # Geometry - single computation for all positions
     # Using scatter with BezierPath rectangle marker is more efficient than poly for many rects
     map!(
         plot, [
@@ -199,9 +197,7 @@ function plot!(plot::TablePlot)
         (cell_pos, cell_sz, text_pos, text_str, lines)
     end
 
-    #######################################################################
-    # COLORS - separate from geometry for efficient hover/selection updates
-    #######################################################################
+    # Colors - separate from geometry for efficient hover/selection updates
     # Supports both row-level and cell-level selection/hover
     map!(
         plot, [
@@ -290,9 +286,7 @@ function plot!(plot::TablePlot)
         (colors, sizes)
     end
 
-    ############################################
-    # CHILD PLOTS - pass computed nodes directly
-    ############################################
+    # Child plots - pass computed nodes directly
 
     map!(plot, :cell_sizes, :marker_offsets) do sizes
         return [Vec2f(0.5 * v[1], -0.5 * v[2]) for v in sizes]
@@ -332,9 +326,9 @@ function plot!(plot::TablePlot)
     return plot
 end
 
-##################################
+################################################################################
 # HELPER FUNCTIONS FOR INTERACTION
-##################################
+################################################################################
 # These work with the plot's ComputeGraph
 
 function table_row_at_position(p::TablePlot, mp::Point2f)
@@ -489,9 +483,9 @@ function auto_fit_rows!(p::TablePlot)
 end
 
 
-############################
+################################################################################
 # TABLE BLOCK INITIALIZATION
-############################
+################################################################################
 
 function initialize_block!(t::Table)
     scene = t.blockscene
@@ -518,9 +512,7 @@ function initialize_block!(t::Table)
         end
     end
 
-    ################
-    # EVENT HANDLING
-    ################
+    # Event handling
     e = scene.events
     # Click times come from the tick clock, like the mouse state machine's
     # double clicks, so replayed and recorded events time them consistently.
@@ -531,7 +523,7 @@ function initialize_block!(t::Table)
     function handle_pointer(position, butt)
         mp = Point2f(position)
 
-        if !is_inside_table(plot, mp) || !mouse_over_scene(scene)
+        if !is_inside_table(plot, mp) || !is_mouseinside(scene; interactive = true)
             if was_inside[]
                 was_inside[] = false
                 update!(attr; hovered_row = 0, hovered_cell = (0, 0))
@@ -621,7 +613,7 @@ function initialize_block!(t::Table)
     end
 
     on(scene, e.scroll; priority = 62) do (_, y)
-        mouse_over_scene(scene) || return Consume(false)
+        is_mouseinside(scene; interactive = true) || return Consume(false)
         mp = Point2f(e.mouseposition[])
 
         if is_inside_table(plot, mp)

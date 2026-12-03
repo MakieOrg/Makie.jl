@@ -148,3 +148,50 @@ end
     c.visible = false
     @test !c.scene.visible[]                 # hiding takes everything
 end
+
+@testset "A button created in a folded card becomes interactive on opening" begin
+    f = Figure(size = (400, 300))
+    c = Card(f[1, 1]; open = false)
+    button = Button(c[1, 1]; label = "Body", width = 80, height = 30)
+    @test button.blockscene.visible[]
+    @test !Makie.receives_events(button.blockscene)
+
+    c.open = true
+    Makie.update_state_before_display!(f)
+    position = minimum(button.layoutobservables.computedbbox[]) .+ Vec2f(40, 15)
+    e = events(f)
+    e.mouseposition[] = Tuple(Float64.(position))
+    click!() = begin
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+        return button.clicks[]
+    end
+    @test click!() == 1
+    Makie.hide!(c)
+    @test c.visible[] && c.open[]
+    @test button.blockscene.visible[]
+    @test click!() == 1
+    Makie.unhide!(c)
+    @test click!() == 2
+end
+
+@testset "Escape only resets a visible card's textbox" begin
+    f = Figure()
+    c = Card(f[1, 1])
+    tb = Textbox(c[1, 1]; stored_string = "saved", reset_on_defocus = true)
+    Makie.focus!(tb)
+    tb.editor.arg1 = "draft"
+    e = events(f)
+    escape!() = begin
+        e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.press)
+        e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.release)
+        return tb.editor.arg1[]
+    end
+
+    c.open = false
+    @test escape!() == "draft"
+    @test tb.focused[]
+    c.open = true
+    @test escape!() == "saved"
+    @test !tb.focused[]
+end

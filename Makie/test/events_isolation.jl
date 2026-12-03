@@ -16,7 +16,7 @@ using Test
     # Isolation is by visibility: only the active tab is visible, and a hidden
     # scene is inert to the event router (`receives_events` short-circuits on
     # `visible[] == false`). Handlers that guard on `receives_events` /
-    # `mouse_over_scene` therefore fire only for the active tab.
+    # `is_mouseinside(; interactive = true)` therefore fire only for the active tab.
     t.active[] = 1
     @test s1.visible[] == true
     @test s2.visible[] == false
@@ -46,7 +46,7 @@ end
     @test Makie.scene_visible(child) == false     # but hidden through its parent
     @test receives_events(child) == false
     @test Makie.is_mouseinside(child)
-    @test !Makie.mouse_over_scene(child)
+    @test !Makie.is_mouseinside(child; interactive = true)
 
     container.visible[] = true
     @test receives_events(child) == true
@@ -163,9 +163,9 @@ end
     e = events(root)
     e.mouseposition[] = (275.0, 275.0)
     @test Makie.is_mouseinside(child)
-    @test !Makie.mouse_over_scene(child)
+    @test !Makie.is_mouseinside(child; interactive = true)
     e.mouseposition[] = (225.0, 225.0)
-    @test Makie.mouse_over_scene(child)
+    @test Makie.is_mouseinside(child; interactive = true)
 end
 
 @testset "Modal blocks pointer input without changing containment" begin
@@ -177,6 +177,7 @@ end
     @test receives_events(sibling)
     open!(modal)
     @test Makie.is_mouseinside(sibling)
+    @test !Makie.is_mouseinside(sibling; interactive = true)
     @test !receives_events(sibling)
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
     @test !modal.open[]

@@ -45,14 +45,14 @@ function initialize_block!(t::Tabs, labels::AbstractVector = ["Tab 1", "Tab 2"];
     on(_ -> refresh_visibility!(t), blockscene, t.active)
 
     on(blockscene, blockscene.events.mouseposition) do pos
-        inside = mouse_over_scene(blockscene)
+        inside = is_mouseinside(blockscene; interactive = true)
         t.hovered[] = inside ? tab_at(t, pos) : 0
         t.close_hovered[] = inside ? close_at(t, pos) : 0
         return Consume(false)
     end
 
     on(blockscene, blockscene.events.mousebutton; priority = 60) do ev
-        if ev.button == Mouse.left && ev.action == Mouse.press && mouse_over_scene(blockscene)
+        if ev.button == Mouse.left && ev.action == Mouse.press && is_mouseinside(blockscene; interactive = true)
             pos = blockscene.events.mouseposition[]
             # Close button takes precedence over the tab body click: clicking
             # the × removes the tab without first making it active.

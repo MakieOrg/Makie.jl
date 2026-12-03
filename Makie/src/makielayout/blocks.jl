@@ -613,7 +613,7 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
     # (identical to the default at the window origin, but correct when the block
     # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
-    b.blockscene = Scene(topscene, clear = false)
+    b.blockscene = Scene(topscene, clear = false, visible = false)
     campixel!(b.blockscene; absolute = true)
 
     if has_forwarded_layout(T)
@@ -622,9 +622,6 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
 
     # in this function, the block specific setup logic is executed and the remaining
     # uninitialized fields are filled
-    # hide block while initializing, so that it doesn't show up in half a state while rendering
-    # And to skip a few more updates
-    hide!(b)
     initialize_block!(b, args...; non_attribute_kwargs...)
 
     if !isdefined(b, :layout)
@@ -969,17 +966,10 @@ clear!(::Nothing) = nothing
 clear!(::Any) = nothing
 
 function unhide!(block::Block)
-    # Only unhide if the parent scene is visible — otherwise we'd
-    # override the parent → child visibility cascade and leave the
-    # blockscene rendering inside a hidden parent (e.g. a popup that
-    # hasn't been opened yet).
-    pv = parent(block.blockscene)
-    pv === nothing || pv.visible[] || return
+    # Ancestor visibility is checked by rendering and input routing. Keep
+    # the block's own visibility independent, even when it starts hidden.
     if !block.blockscene.visible[]
         block.blockscene.visible[] = true
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && !block.scene.visible[]
-        block.scene.visible[] = true
     end
     return
 end
@@ -987,9 +977,6 @@ end
 function hide!(block::Block)
     if block.blockscene.visible[]
         block.blockscene.visible[] = false
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && block.scene.visible[]
-        block.scene.visible[] = false
     end
     return
 end

@@ -83,8 +83,10 @@ end
 function widget_for(gridpos, ::Type, c::FilePath, default, width)
     sub = GridLayout(gridpos)
     default_str = string(default)
-    tb = Textbox(sub[1, 1]; stored_string = isempty(default_str) ? nothing : default_str,
-                 placeholder = default_str, width = width - 30)
+    tb = Textbox(
+        sub[1, 1]; stored_string = isempty(default_str) ? nothing : default_str,
+        placeholder = default_str, width = width - 30
+    )
     # Textbox editing is disabled; the browse button is the only write path.
     on(tb.focused) do focused
         focused && defocus!(tb)
@@ -118,10 +120,17 @@ function scalar_widget(gridpos, ::Type{T}, constraint, default, width) where {T}
     return tb
 end
 
-widget_value(m::Menu) = m.selection
-widget_value(s::Slider) = s.value
-widget_value(t::Toggle) = t.active
-widget_value(tb::Textbox) = tb.stored_string
+"""
+    widget_value_node(widget::Union{Menu, Slider, Toggle, Textbox})
+
+Return the reactive compute node for the widget's current value. Read it with
+`node[]`, or pass it to `on` to subscribe to changes. For a textbox the node
+contains the committed string. `ParamForm` separately parses and validates it.
+"""
+widget_value_node(m::Menu) = m.selection
+widget_value_node(s::Slider) = s.value
+widget_value_node(t::Toggle) = t.active
+widget_value_node(tb::Textbox) = tb.stored_string
 
 """
     raw_value(widget, raw, T::Type)
@@ -238,7 +247,7 @@ end
 Build one form row (label + widget) at `row` in `pf.layout` and wire the
 widget into `pf.attributes`: the widget's value becomes input
 `Symbol(field, "__raw")`, and a node named `field` converts + validates it via
-[`try_field_value`](@ref), returning `nothing` on invalid input so the graph
+[`try_field_value`](@ref), skipping the update on invalid input so the graph
 keeps its last valid value.
 
 If `accessory` is not `nothing` it is called as `accessory(field, gridpos)`
@@ -246,12 +255,14 @@ with `gridpos` the third-column cell of this row; a returned block (anything
 but `nothing`) is stored in `pf.accessories[field]`.
 """
 function build_field!(pf::ParamForm, field, ::Type{T}, constraint, default, row, accessory) where {T}
-    Label(pf.layout[row, 1], string(field); halign = :right,
-          font = pf.labelfont[], color = pf.labelcolor)
+    Label(
+        pf.layout[row, 1], string(field); halign = :right,
+        font = pf.labelfont[], color = pf.labelcolor
+    )
     w = widget_for(pf.layout[row, 2], T, constraint, default, pf.widgetwidth[])
     pf.widgets[field] = w
     raw = Symbol(field, "__raw")
-    add_input!(pf, raw, widget_value(w))
+    add_input!(pf, raw, widget_value_node(w))
     register_computation!(pf, [raw], [field]) do inputs, _, _
         v = try_field_value(w, inputs[1], T, constraint)
         return v === nothing ? ComputePipeline.skip_update : (v,)

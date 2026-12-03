@@ -48,7 +48,7 @@ function initialize_block!(sa::ScrollArea)
     is_visible = lift(identity, blockscene, sa.visible)
 
     # Share the parent's `Events`: the scene-stacking event router
-    # (`receives_events`, honored by `mouse_over_scene`/`addmouseevents!`) keeps
+    # (`receives_events`, honored by `is_mouseinside(; interactive = true)`/`addmouseevents!`) keeps
     # hidden subtrees inert, so no separate `Events`/event forwarding is needed.
     scene = Scene(blockscene; camera = campixel!, viewport = content_area, visible = is_visible, clear = false)
     sa.scene = scene
@@ -158,11 +158,11 @@ function initialize_block!(sa::ScrollArea)
     # Wheel scrolling runs below the default priority so an inner block (e.g.
     # an Axis zoom-on-scroll handler at priority 0) gets the event first; the
     # area only scrolls when nothing else consumed. Since the events are shared
-    # with the parent, it also checks `mouse_over_scene(scene)` so stacked areas
+    # with the parent, it also checks `is_mouseinside(scene; interactive = true)` so stacked areas
     # don't all scroll on every wheel event.
     on(blockscene, scene.events.scroll; priority = -1) do (dx, dy)
         sa.scrollable[] || return Consume(false)
-        mouse_over_scene(scene) || return Consume(false)
+        is_mouseinside(scene; interactive = true) || return Consume(false)
         cs = sa.contentsize[]
         ca = scene.viewport[]
         vw, vh = Float32.(widths(ca))
@@ -181,27 +181,9 @@ function initialize_block!(sa::ScrollArea)
         v || (drag_state[] = (:none, 0.0f0, Vec2f(0, 0)))
         return
     end
-    # Keep child blocks' visibility in sync with the scroll area — RECURSIVELY
-    # (nested ScrollAreas/blocks carry their own layouts). Show: unhide any child
-    # whose `scene.visible` was kept `false` because `unhide!` saw the parent
-    # scene as invisible during block construction. Hide: `hide!` every child,
-    # because a block's mouse machinery gates on its OWN blockscene.visible —
-    # without this, widgets of a hidden scroll area keep consuming clicks meant
-    # for whatever is shown in the same place (e.g. two panels sharing a dock
-    # slot: the hidden panel's buttons steal the visible panel's clicks).
-    on(blockscene, is_visible) do v
-        stack = flatten_layout_content(sa.layout)
-        while !isempty(stack)
-            block = pop!(stack)
-            append!(stack, flatten_layout_content(block))
-            v ? unhide!(block) : hide!(block)
-        end
-        v && clip_content!(sa)
-        return
-    end
-
-    # Cull whole blocks even on backends that only scissor to each scene's viewport.
-    onany(blockscene, layout_bbox, scene.viewport) do _, _
+    # WGLMakie scissors to each scene's own viewport. Cull blocks entirely
+    # outside the ScrollArea until it clips against ancestor viewports too.
+    onany(blockscene, is_visible, layout_bbox, scene.viewport) do _, _, _
         clip_content!(sa)
         return
     end
@@ -227,7 +209,7 @@ function initialize_block!(sa::ScrollArea)
 
     on(blockscene, blockscene.events.mouseposition; priority = 60) do pos
         is_visible[] || return Consume(false)
-        kind = mouse_over_scene(scene) ? bar_at(pos) : :none
+        kind = is_mouseinside(scene; interactive = true) ? bar_at(pos) : :none
         st = drag_state[][1]
         v_highlight = st === :vdrag || kind in (:vthumb, :vtrack)
         h_highlight = st === :hdrag || kind in (:hthumb, :htrack)
@@ -265,7 +247,7 @@ function initialize_block!(sa::ScrollArea)
 
     on(blockscene, blockscene.events.mousebutton; priority = 60) do ev
         is_visible[] || return Consume(false)
-        if ev.button == Mouse.left && ev.action == Mouse.press && mouse_over_scene(scene)
+        if ev.button == Mouse.left && ev.action == Mouse.press && is_mouseinside(scene; interactive = true)
             pos = blockscene.events.mouseposition[]
             kind = bar_at(pos)
             if kind === :vthumb
@@ -296,21 +278,6 @@ function initialize_block!(sa::ScrollArea)
 end
 
 content_scene(sa::ScrollArea) = sa.scene
-
-# The generic `hide!` (e.g. a parent ScrollArea's child walk hiding a NESTED
-# scroll area) force-sets `sa.scene.visible[] = false`, overriding the reactive
-# binding from `sa.visible` — and nothing re-fires that binding on re-show, so
-# the content scene would stay invisible forever and every child `unhide!`
-# early-returns on the invisible parent. Re-SYNC the scene with its bound state
-# here instead of blindly forcing `true`: a nested scroll area whose own
-# `visible` is false stays hidden, one that should show gets its scene back
-# BEFORE the walk reaches its children (the walk is parent-first).
-function unhide!(sa::ScrollArea)
-    sa.blockscene.visible[] || (sa.blockscene.visible[] = true)
-    want = sa.visible[]
-    sa.scene.visible[] == want || (sa.scene.visible[] = want)
-    return
-end
 
 # Recurse into the area's layout so blocks placed inside get their pre-display
 # updates (auto axis limits etc.).

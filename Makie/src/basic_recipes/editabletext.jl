@@ -722,7 +722,7 @@ function attach_editabletext_events!(
             event.button == Mouse.left || return Consume(false)
 
             if event.action == Mouse.press
-                inside = mouse_over_scene(parent)
+                inside = is_mouseinside(parent; interactive = true)
                 mpos = screen_relative(parent, events(parent).mouseposition[])
                 if plot.manage_focus[]
                     # Auto-focus on clicks within the text bbox; auto-defocus

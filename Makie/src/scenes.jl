@@ -466,7 +466,7 @@ parent_or_self(scene::Scene) = isroot(scene) ? scene : parent(scene)
 Effective visibility of `scene`: `true` only if `scene` and all of its ancestors
 are visible. Unlike `scene.visible[]`, this cascades down the scene tree, so a
 scene nested under an invisible ancestor counts as hidden even when its own
-`visible[]` is `true` (as happens when a `Block` force-shows its own scene).
+`visible[]` is `true`.
 """
 function scene_visible(scene::Scene)
     while true

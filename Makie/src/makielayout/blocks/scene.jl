@@ -13,7 +13,7 @@ function initialize_block!(ls::LScene; scenekw = NamedTuple())
     if haskey(scenekw, :limits) && !(scenekw.limits isa Observable)
         scenekw = merge(scenekw, (limits = Observable(scenekw.limits),))
     end
-    ls.scene = Scene(blockscene, lift(round_to_IRect2D, blockscene, ls.layoutobservables.computedbbox); visible = false, scenekw...)
+    ls.scene = Scene(blockscene, lift(round_to_IRect2D, blockscene, ls.layoutobservables.computedbbox); scenekw...)
 
     on(blockscene, ls.show_axis, update = true) do show_axis
         ax = ls.scene[OldAxis]

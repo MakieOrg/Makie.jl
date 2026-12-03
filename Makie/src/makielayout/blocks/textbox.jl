@@ -162,7 +162,7 @@ function initialize_block!(tbox::Textbox)
     on(topscene, events(scene).mousebutton, priority = 70) do event
         event.button == Mouse.left || return Consume(false)
         if event.action == Mouse.press
-            inside = mouse_over_scene(scene)
+            inside = is_mouseinside(scene; interactive = true)
             if inside
                 tbox.focused[] || focus!(tbox)
             else
@@ -179,11 +179,9 @@ function initialize_block!(tbox::Textbox)
     on(topscene, events(scene).keyboardbutton, priority = 70) do event
         # Higher priority than EditableText (60) so we get to handle escape
         # *and* let it pass through to the recipe's defocus path.
-        if tbox.focused[] && event.action == Keyboard.press && event.key == Keyboard.escape
-            if tbox.reset_on_defocus[]
-                _reset_to_stored!(tbox)
-            end
-            # EditableText also defocuses on escape; we let it through.
+        if event.action == Keyboard.press && event.key == Keyboard.escape &&
+                tbox.focused[] && tbox.reset_on_defocus[] && receives_events(scene)
+            _reset_to_stored!(tbox)
         end
         return Consume(false)
     end
