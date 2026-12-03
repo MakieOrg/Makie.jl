@@ -693,13 +693,18 @@ function sampled_camera(vp::Hikari.VolPath)
     return perrun === nothing ? nothing : perrun.stored_camera
 end
 
+@inline function sampled_camera_matches(vp::Hikari.VolPath, camera::C) where {C <: Hikari.Camera}
+    perrun = vp.perrun
+    return perrun isa Hikari.PerRun{C} && perrun.stored_camera === camera
+end
+
 # Snapshot the tracer camera before any GPU call can yield to input. Use
 # the same value for the reset, the depth guides and the color sample.
 function tracesample!(screen::Screen, state::RayMakieState, scene::Hikari.AbstractScene,
                       film::Hikari.Film, camera::Observable, finalize::Bool)
     view = camera[]
-    vp = state.integrator
-    if state.needs_film_clear || (film.iteration_index[] != 0 && sampled_camera(vp) !== view)
+    vp = state.integrator::Hikari.VolPath
+    if state.needs_film_clear || (film.iteration_index[] != 0 && !sampled_camera_matches(vp, view))
         state.needs_film_clear = false
         state.guide_grid = 0
         Hikari.clear!(film)
