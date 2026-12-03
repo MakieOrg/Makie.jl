@@ -72,6 +72,24 @@ end
     @test optiontexts.text[] == ["Apple", "Apricot", "Banana"]
 end
 
+@testset "Searchable Menu: Enter picks the top match" begin
+    fig = Figure()
+    m = Menu(fig[1, 1], options = ["Apple", "Apricot", "Banana"], searchable = true)
+    Makie.update_state_before_display!(fig)
+    m.is_open[] = true
+    e = events(fig)
+    for c in "ban"
+        e.unicode_input[] = c
+    end
+    e.keyboardbutton[] = Makie.KeyEvent(Keyboard.enter, Keyboard.press)
+    @test m.selection[] == "Banana"
+    @test !m.is_open[]
+    # Enter without a query keeps the selection.
+    m.is_open[] = true
+    e.keyboardbutton[] = Makie.KeyEvent(Keyboard.enter, Keyboard.press)
+    @test m.selection[] == "Banana"
+end
+
 @testset "Menu option text colors" begin
     fig = Figure()
     m = Menu(fig[1, 1], options = ["a", "b", "c"], default = "b", textcolor_hover = :red)
@@ -1213,6 +1231,21 @@ end
     end
 end
 
+@testset "axislegend with explicit contents" begin
+    f = Figure()
+    ax = Axis(f[1, 1])
+    lines!(ax, 1:10)
+    leg = axislegend(
+        ax, [LineElement(color = :red), LineElement(color = :blue)], ["a", "b"];
+        position = :lt
+    )
+    @test leg.parent === f
+    @test leg.margin[] == (6, 6, 6, 6)
+    @test length(only(leg.entrygroups[])[2]) == 2
+    titled = axislegend(ax, [LineElement(color = :red)], ["a"], "title"; margin = (1, 2, 3, 4))
+    @test titled.margin[] == (1, 2, 3, 4)
+end
+
 # issue 2415
 @testset "themeable axislegend" begin
     f = Figure()
@@ -1236,6 +1269,41 @@ end
         leg = @test_nowarn axislegend(ax; margin = (4, 3, 2, 1))
         @test leg.margin[] == (4, 3, 2, 1)
     end
+end
+
+@testset "word-wrapped Label honours justification" begin
+    # A word-wrapped Label fills the width it is given, so its text is centred
+    # in that width. `justification` used to only align the wrapped lines
+    # against each other, leaving the block itself floating in the middle —
+    # a left-justified paragraph then looked mis-indented beside unwrapped
+    # labels sharing its column.
+    text = "left justified wrapped text that is long enough to wrap here"
+    glyph_inset(l) = begin
+        bb = l.layoutobservables.computedbbox[]
+        Makie.boundingbox(only(l.blockscene.plots)).origin[1] - bb.origin[1]
+    end
+
+    f = Figure(size = (400, 300))
+    left = Label(
+        f[1, 1], text; word_wrap = true, justification = :left,
+        tellwidth = false
+    )
+    auto = Label(f[2, 1], text; word_wrap = true, tellwidth = false)
+    right = Label(
+        f[3, 1], text; word_wrap = true, justification = :right,
+        tellwidth = false
+    )
+    Makie.update_state_before_display!(f)
+
+    @test glyph_inset(left) ≈ 0 atol = 1.0e-4
+    @test glyph_inset(auto) > 1          # automatic still centres
+    @test glyph_inset(right) > glyph_inset(auto)
+
+    # Without wrapping the box hugs the text, so justification must not move it.
+    g = Figure(size = (400, 300))
+    plain = Label(g[1, 1], "short"; justification = :left, tellwidth = false)
+    Makie.update_state_before_display!(g)
+    @test glyph_inset(plain) ≈ 0 atol = 1.0e-4
 end
 
 @testset "Legend onplot updates" begin

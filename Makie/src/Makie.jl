@@ -216,6 +216,7 @@ include("shorthands.jl")
 # camera types + functions
 include("camera/projection_math.jl")
 include("camera/camera.jl")
+include("event_routing.jl")
 include("camera/camera2d.jl")
 include("camera/camera3d.jl")
 include("camera/old_camera3d.jl")
@@ -476,6 +477,7 @@ export to_world
 # picking + interactive use cases + events
 export mouseover, onpick, pick, Events, Keyboard, Mouse, is_mouseinside
 export ispressed, Exclusively
+export content_scene, add_tab!, remove_tab!, set_tab!
 export connect_screen
 export window_area, window_open, mouse_buttons, mouse_position, mouseposition_px,
     scroll, keyboard_buttons, unicode_input, dropped_files, hasfocus, entered_window
@@ -546,7 +548,7 @@ function logo()
     return PNGFiles.load(assetpath("logo.png"))
 end
 
-# populated by __init__()
+# reset by __init__(), resolved on first use by get_cache_path()
 const makie_cache_dir = Ref{String}("")
 
 function get_cache_path()
@@ -574,6 +576,9 @@ function __init__()
     end
     # fonts aren't cacheable by precompilation, so we need to empty it on load!
     empty!(FONT_CACHE)
+    # The precompile workload resolves the cache dir on the machine that
+    # precompiled; an app bundle runs elsewhere. Resolve it again on first use.
+    makie_cache_dir[] = ""
     # Load any user-configured ffmpeg path from Preferences
     _ffmpeg_path[] = Preferences.load_preference(@__MODULE__, "ffmpeg_path", nothing)
     cfg_path = joinpath(homedir(), ".config", "makie", "theme.jl")
@@ -600,6 +605,7 @@ include("basic_recipes/pathtext.jl")
 include("basic_recipes/raincloud.jl")
 
 include("deprecated.jl")
+include("GUI/gui.jl")
 
 export Heatmap, Image, Lines, LineSegments, Mesh, MeshScatter, Poly, Scatter, Surface, Text, Volume, Wireframe, Voxels
 export heatmap, image, lines, linesegments, mesh, meshscatter, poly, scatter, surface, text, volume, wireframe, voxels

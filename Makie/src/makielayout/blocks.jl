@@ -456,7 +456,7 @@ function init_layout!(b, args...; kwargs...)
     # connect the block's layoutobservables.computedbbox to the align action that
     # usually the GridLayout executes itself
     onany(GridLayoutBase.align_to_bbox!, b.layout, lobservables.computedbbox)
-    return
+    return b.layout
 end
 
 """
@@ -609,7 +609,12 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # create base block with otherwise undefined fields
     b = T(fig_or_scene, lobservables, graph)
 
-    b.blockscene = Scene(topscene, clear = false, camera = campixel!)
+    # Block content is positioned in the window-absolute coordinates of the
+    # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
+    # (identical to the default at the window origin, but correct when the block
+    # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
+    b.blockscene = Scene(topscene, clear = false, visible = false)
+    campixel!(b.blockscene; absolute = true)
 
     if has_forwarded_layout(T)
         init_layout!(b)
@@ -617,9 +622,6 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
 
     # in this function, the block specific setup logic is executed and the remaining
     # uninitialized fields are filled
-    # hide block while initializing, so that it doesn't show up in half a state while rendering
-    # And to skip a few more updates
-    hide!(b)
     initialize_block!(b, args...; non_attribute_kwargs...)
 
     if !isdefined(b, :layout)
@@ -937,12 +939,37 @@ function Base.delete!(block::Block)
     return
 end
 
+"""
+    clear!(x)
+
+Remove GUI content. A Makie `Block` is deleted from its figure; a `GridLayout`
+is cleared recursively (blocks and nested layouts removed). `nothing` is
+ignored. Replaces ad-hoc `hasmethod` reflection with plain dispatch.
+"""
+clear!(block::Block) = delete!(block)
+
+function clear!(gl::GridLayout)
+    for gc in reverse(copy(gl.content))
+        obj = gc.content
+        if obj isa GridLayout
+            clear!(obj)
+            GridLayoutBase.remove_from_gridlayout!(gc)
+        else
+            clear!(obj)
+        end
+    end
+    GridLayoutBase.trim!(gl)
+    return nothing
+end
+
+clear!(::Nothing) = nothing
+clear!(::Any) = nothing
+
 function unhide!(block::Block)
+    # Ancestor visibility is checked by rendering and input routing. Keep
+    # the block's own visibility independent, even when it starts hidden.
     if !block.blockscene.visible[]
         block.blockscene.visible[] = true
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && !block.scene.visible[]
-        block.scene.visible[] = true
     end
     return
 end
@@ -950,9 +977,6 @@ end
 function hide!(block::Block)
     if block.blockscene.visible[]
         block.blockscene.visible[] = false
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && block.scene.visible[]
-        block.scene.visible[] = false
     end
     return
 end

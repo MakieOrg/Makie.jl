@@ -470,3 +470,34 @@ end
 
     f
 end
+
+@testset "plotlist updates generic attributes like label" begin
+    # `label` is a generic attribute: a graph input only when passed, and not
+    # among a plot type's documented attributes. Changing it errored, and so
+    # did reusing a plot for a spec that adds or drops it.
+    f = Figure()
+    ax = Axis(f[1, 1])
+    labels = Observable(["a", "b"])
+    sp = series!(ax, [Point2f[(0, 0), (1, 1)], Point2f[(0, 1), (1, 0)]]; labels)
+    Makie.update_state_before_display!(f)
+    labels[] = ["c", "d"]
+    Makie.update_state_before_display!(f)
+    @test [p.label[] for p in Makie.get_plots(sp)] == ["c", "d"]
+
+    specs = Observable(
+        [
+            PlotSpec(:Lines, Point2f[(0, 0), (1, 1)]; label = "x"),
+            PlotSpec(:Lines, Point2f[(0, 0), (1, 2)]; color = :red),
+        ]
+    )
+    pl = plotlist!(ax, specs)
+    Makie.update_state_before_display!(f)
+    specs[] = [
+        PlotSpec(:Lines, Point2f[(0, 0), (1, 1)]),
+        PlotSpec(:Lines, Point2f[(0, 0), (1, 2)]; label = "y"),
+    ]
+    Makie.update_state_before_display!(f)
+    labelled = [p.label[] for p in pl.plots if haskey(p.attributes, :label)]
+    @test labelled == ["y"]
+    @test length(pl.plots) == 2
+end
