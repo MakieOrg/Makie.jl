@@ -77,7 +77,7 @@ function stage_output(
 end
 
 function _stage_output(
-        screen::Screen, stage_index, ctex::Texture{<:Union{RGBA{N0f8}, VecTypes{4, UInt8}}, 2},
+        screen::Screen, stage_index, ctex::Texture{<:Union{RGBA{N0f8}, VecTypes{4, N0f8}}, 2},
     )
 
     global_pipeline = screen.render_context.render_pipeline
