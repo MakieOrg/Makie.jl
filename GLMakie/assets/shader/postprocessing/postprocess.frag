@@ -24,16 +24,10 @@ bool unpack_bool(uint id) {
 void main(void)
 {
     vec4 color = texture(color_buffer, frag_uv).rgba;
-    if(color.a <= 0){
-        discard;
-    }
-
-    uint id = texture(objectid_buffer, frag_uv).x;
-    // do tonemappings
-    //opaque = linear_tone_mapping(color.rgb, 1.8);  // linear color output
     fragment_color.rgb = color.rgb;
 
 #ifdef FILTER_IN_SHADER
+    uint id = texture(objectid_buffer, frag_uv).x;
     // we store fxaa = true/false in highbit of the object id
     if (unpack_bool(id)) {
         fragment_color.a = dot(color.rgb, vec3(0.299, 0.587, 0.114)); // compute luma

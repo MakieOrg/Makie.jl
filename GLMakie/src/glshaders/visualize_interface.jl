@@ -122,8 +122,8 @@ function GLAbstraction.gl_convert(ctx::GLAbstraction.GLContext, shader::GLVisual
     return GLAbstraction.gl_convert(ctx, shader.screen.shader_cache, shader, uniforms, buffers)
 end
 
-function initialize_renderobject!(screen::Screen, robj::RenderObject, plot::Plot)
-    for stage in screen.render_pipeline
+function initialize_renderobject!(screen::Screen, glscene::GLScene, robj::RenderObject, plot::Plot)
+    for stage in glscene.render_plan.stages
         initialize_renderobject!(screen, stage, robj, plot)
     end
     return
@@ -136,30 +136,18 @@ renders_in_stage(robj, ::GLRenderStage) = false
 function renders_in_stage(plot::Plot, stage::RenderPlots)
     ssao = to_value(get(plot.attributes, :ssao, false))::Bool
     transparency = to_value(get(plot.attributes, :transparency, false))::Bool
-    fxaa = to_value(get(plot.attributes, :fxaa, false))::Bool
 
-    return compare(ssao, stage.ssao) &&
-        compare(transparency, stage.transparency) &&
-        compare(fxaa, stage.fxaa)
+    return compare(ssao, stage.ssao) && compare(transparency, stage.transparency)
 end
 
 function initialize_renderobject!(screen, stage::RenderPlots, robj, plot)
     renders_in_stage(plot, stage) || return
-    name = stage.target
     view = Dict{String, String}()
-    if name === :forward_render_objectid
-        view["TARGET_STAGE"] = "#define DEFAULT_TARGET"
-    elseif name === :forward_render_objectid_geom
-        view["TARGET_STAGE"] = "#define SSAO_TARGET"
-    elseif name === :forward_render_objectid_oit
-        view["TARGET_STAGE"] = "#define OIT_TARGET"
-    else
-        error("Could not define render outputs.")
-    end
+    view["TARGET_STAGE"] = stage.robj_target_stage
     lazy_shader = default_shader(screen, robj, plot, view)::GLVisualizeShader
     pre = get_prerender(plot)
     post = get_postrender(plot)
-    add_instructions!(robj, name, lazy_shader, pre = pre, post = post)
+    add_instructions!(robj, stage.variant, lazy_shader, pre = pre, post = post)
     return
 end
 
@@ -173,7 +161,7 @@ function reinitialize_renderobjects!(screen::Screen)
         for robj in glscene.renderobjects
             GLAbstraction.clear_instructions!(robj)
             plot = screen.cache2plot[robj.id]
-            initialize_renderobject!(screen, robj, plot)
+            initialize_renderobject!(screen, glscene, robj, plot)
         end
     end
     return

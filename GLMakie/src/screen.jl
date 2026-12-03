@@ -26,11 +26,6 @@ function renderloop end
 * `scalefactor = automatic`: Sets the window scaling factor, such as `2.0` on HiDPI/Retina displays. It is set automatically based on the display, but may be any positive real number.
 
 ## Rendering constants & Postprocessor
-* `oit = false`: Whether to enable order independent transparency for the window.
-* `fxaa = true`: Whether to enable fxaa (anti-aliasing) for the window.
-* `ssao = true`: Whether to enable screen space ambient occlusion, which simulates natural shadowing at inner edges and crevices.
-* `transparency_weight_scale = 1000f0`: Adjusts a factor in the rendering shaders for order independent transparency.
-    This should be the same for all of them (within one rendering pipeline) otherwise depth "order" will be broken.
 * `max_lights = 64`: The maximum number of lights with `shading = MultiLightShading`
 * `max_light_parameters = 5 * N_lights`: The maximum number of light parameters that can be uploaded. These include everything other than the light color (i.e. position, direction, attenuation, angles) in terms of scalar floats.
 """
@@ -55,8 +50,7 @@ mutable struct ScreenConfig
     scalefactor::Union{Nothing, Float32}
 
     # Render Constants & Postprocessor
-    render_pipeline::Makie.RenderGraph
-    transparency_weight_scale::Float32
+    screen_render_graph::Makie.RenderGraph
     max_lights::Int
     max_light_parameters::Int
 
@@ -80,8 +74,7 @@ mutable struct ScreenConfig
             scalefactor::Union{Makie.Automatic, Number},
 
             # Preprocessor
-            render_pipeline::Makie.RenderGraph,
-            transparency_weight_scale::Number,
+            screen_render_graph::Makie.RenderGraph,
             max_lights::Int,
             max_light_parameters::Int
         )
@@ -103,8 +96,7 @@ mutable struct ScreenConfig
             monitor,
             visible,
             scalefactor isa Makie.Automatic ? nothing : Float32(scalefactor),
-            render_pipeline,
-            transparency_weight_scale,
+            screen_render_graph,
             max_lights,
             max_light_parameters
         )
@@ -162,7 +154,6 @@ mutable struct Screen{GLWindow} <: MakieScreen
 
     px_per_unit::Observable{Float32}
     render_context::RenderContext
-    render_pipeline::GLRenderGraph
     cache2plot::Dict{UInt32, Plot}
 
     framecache::Matrix{RGB{N0f8}}
@@ -194,7 +185,7 @@ mutable struct Screen{GLWindow} <: MakieScreen
             config, Threads.Atomic{Bool}(stop_renderloop), rendertask, BudgetedTimer(1.0 / 30.0),
             Observable(0.0f0),
             RenderContext(),
-            GLRenderGraph(), cache2plot,
+            cache2plot,
             Matrix{RGB{N0f8}}(undef, s), Observable(Makie.UnknownTickState),
             Observable(true), Observable(0.0f0), nothing, reuse, true, false
         )
@@ -205,7 +196,9 @@ end
 
 # The exact size in pixel of the render targert (the actual matrix of pixels)
 framebuffer_size(screen::Screen) = size(screen.framebuffer_manager)
-display_framebuffer(screen::Screen) = display_framebuffer(screen.framebuffer_manager)
+function display_framebuffer(screen::Screen)
+    return screen.render_context.render_plan.stages[end].source_framebuffer
+end
 
 # The size of the window in Makie's own units
 makie_window_size(screen::Screen) = round.(Int, scene_size(screen) .* screen.scalefactor[])
@@ -386,8 +379,10 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     screen.scalefactor[] = !isnothing(config.scalefactor) ? config.scalefactor : scale_factor(glw)
     screen.px_per_unit[] = !isnothing(config.px_per_unit) ? config.px_per_unit : screen.scalefactor[]
 
-    gl_render_pipeline!(screen, config.render_pipeline)
-
+    changed = isnothing(screen.config) || (screen.config.screen_render_graph != config.screen_render_graph)
+    if changed || isempty(screen.render_context.render_plan.stages)
+        set_screen_render_graph!(screen, config.screen_render_graph)
+    end
     # TODO: replace shader programs with lighting to update N_lights & N_light_parameters
 
     # Set the config
@@ -572,7 +567,7 @@ function Base.delete!(screen::Screen, scene::Scene)
         delete!(screen, scene, plot)
     end
     filter!(x -> x !== screen, scene.current_screens)
-    delete_scene!(screen.render_context, scene)
+    delete_scene!(screen, screen.render_context, scene)
     return
 end
 
@@ -643,6 +638,7 @@ function Base.empty!(screen::Screen)
 
     # disconnected scene -> requires_update callbacks
     # removes all scenes and renderobjects (redundant) from render context
+    destroy!(screen.render_context, [tex.id for tex in screen.framebuffer_manager.buffers])
     unsafe_empty!(screen.render_context)
 
     # Detaches root scene from screen
@@ -690,7 +686,7 @@ function destroy!(screen::Screen)
     end
 
     # before texture atlas, otherwise it regenerates
-    destroy!(screen.render_pipeline)
+    destroy!(screen.render_context)
     destroy!(screen.framebuffer_manager)
     with_context(window) do
         cleanup_texture_atlas!(window)
@@ -777,7 +773,7 @@ function Base.resize!(screen::Screen, w::Int, h::Int)
     ppu = screen.px_per_unit[]
     fbw, fbh = round.(Int, ppu .* (w, h))
     resize!(screen.framebuffer_manager, fbw, fbh)
-    resize!(screen.render_pipeline, fbw, fbh)
+    resize!(screen.render_context, fbw, fbh)
 
     if screen.owns_glscreen
         # Resize the window which appears on the user desktop (if necessary).

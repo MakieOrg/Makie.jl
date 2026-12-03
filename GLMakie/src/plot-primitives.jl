@@ -84,14 +84,14 @@ struct RenderObjectUpdater <: Function
 end
 
 function (updater::RenderObjectUpdater)(args::NamedTuple, changed::NamedTuple, @nospecialize(last))
-    stroke_changed = haskey(updater.gl_names, :stroke_data_packed) &&
-        haskey(changed, :strokewidth) && changed.strokewidth &&
-        iszero(args.strokewidth) != iszero(updater.robj.uniforms[:strokewidth])
+    # stroke_changed = haskey(updater.gl_names, :stroke_data_packed) &&
+    # haskey(changed, :strokewidth) && changed.strokewidth &&
+    # iszero(args.strokewidth) != iszero(updater.robj.uniforms[:strokewidth])
     update_robjs!(updater.robj, args, changed, updater.gl_names)
-    if stroke_changed
-        GLAbstraction.clear_instructions!(updater.robj)
-        initialize_renderobject!(updater.screen, updater.robj, updater.screen.cache2plot[updater.robj.id])
-    end
+    # if stroke_changed
+    #     GLAbstraction.clear_instructions!(updater.robj)
+    #     initialize_renderobject!(updater.screen, updater.robj, updater.screen.cache2plot[updater.robj.id])
+    # end
     updater.screen.requires_update = true
     return (updater.robj,)
 end
@@ -221,8 +221,7 @@ function construct_robj(constructor!, screen, scene, attr, args, uniforms, input
         :fxaa => attr[:fxaa][],
         :overdraw => attr[:overdraw][],
         :num_clip_planes => 0, # default for in-shader resolution of clip planes
-        # TODO: integrate this into the OIT Render Stage
-        :oit_scale => screen.config.transparency_weight_scale,
+        :oit_scale => 1000.0f0, # set/updated during plot rendering
         :zindex => args.gl_zindex,
     )
 
@@ -271,9 +270,7 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
 
     robj = let
         args = NamedTuple(map(key -> key => getproperty(attr, key)[], merged_inputs))
-        robj = construct_robj(constructor!, screen, scene, attr, args, uniforms, input2glname)
-        initialize_renderobject!(screen, robj, plot)
-        robj
+        construct_robj(constructor!, screen, scene, attr, args, uniforms, input2glname)
     end
 
     # Filter out unused inputs and static attributes to prevent overwrite
@@ -315,7 +312,7 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
     attr.gl_renderobject[]
 
     screen.cache2plot[robj.id] = plot
-    insert_robj!(screen.render_context, scene, robj)
+    insert_robj!(screen, screen.render_context, scene, robj, plot)
 
     # For debugging/checking uniforms
     # missing_uniforms(robj, [inputs; uniforms;], input2glname)

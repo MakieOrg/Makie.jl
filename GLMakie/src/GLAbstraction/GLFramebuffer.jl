@@ -10,7 +10,7 @@ mutable struct GLFramebuffer
     buffers::Vector{Texture}
     counter::UInt32 # for color attachments
 
-    function GLFramebuffer(context, size::NTuple{2, Int})
+    Makie.@noconstprop function GLFramebuffer(context, size::NTuple{2, Int})
         gl_switch_context!(context)
 
         # Create framebuffer
@@ -59,6 +59,11 @@ function set_draw_buffers(fb::GLFramebuffer, N::Integer = fb.counter)
     return
 end
 
+"""
+    draw_buffers(fb::GLFrameBuffer, names::Symbol...)
+
+Activates the buffers attached to the given GLFramebuffer based on names.
+"""
 function set_draw_buffers(fb::GLFramebuffer, key::Symbol)
     gl_switch_context!(fb.context)
     bind(fb)
@@ -155,6 +160,7 @@ function attach(fb::GLFramebuffer, key::Symbol, buffer, idx::Integer, attachment
             fb.counter -= 1
         end
         @info "Failed to attach $key -> $(GLENUM(attachment).name) to framebuffer with id = $(fb.id)"
+        @info "$buffer"
         rethrow(e)
     end
     # (1) requires us to keep depth/stenctil/depth_stencil at end so that the first
@@ -173,6 +179,20 @@ function gl_attach(t::Texture{T, 2}, attachment::GLenum) where {T}
 end
 function gl_attach(buffer::RenderBuffer, attachment::GLenum)
     return glFramebufferRenderbuffer(GL_FRAMEBUFFER, attachment, GL_RENDERBUFFER, buffer)
+end
+
+function replace_attachment!(fb::GLFramebuffer, key::Symbol, new::Texture{T, 2}) where {T}
+    return replace_attachment!(fb, fb.name2idx[key], new)
+end
+
+function replace_attachment!(fb::GLFramebuffer, idx::Integer, new::Texture{T, 2}) where {T}
+    attachment = fb.attachments[idx]
+    bind(fb)
+    gl_attach(new, attachment)
+    status = framebuffer_status()
+    check_framebuffer(status)
+    fb.buffers[idx] = new
+    return
 end
 
 # (1) disallows random deletion because that could disrupt the order of draw buffers -> no delete!()

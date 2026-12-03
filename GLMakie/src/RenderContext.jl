@@ -3,10 +3,16 @@ struct GLScene
     scene::Scene
     obsfuncs::Vector{ObserverFunction} # for cleanup
     renderobjects::Vector{RenderObject} # lowered plots
+    render_plan::GLRenderPlan
 end
 
-GLScene(scene, obsfuncs) = GLScene(scene, obsfuncs, Vector{RenderObject}())
-GLScene(scene) = GLScene(scene, Vector{ObserverFunction}(), Vector{RenderObject}())
+function GLScene(scene, obsfuncs, render_plan)
+    return GLScene(scene, obsfuncs, Vector{RenderObject}(), render_plan)
+end
+
+function Base.show(io::IO, s::GLScene)
+    return print(io, "GLScene(", length(s.renderobjects), " render objects)")
+end
 
 """
     unsafe_empty!(glscene::GLScene)
@@ -33,6 +39,9 @@ struct RenderContext
     # flattened scene tree represented as GLScenes containing renderobjects
     # sorted back (root scene) to front
     scenes::Vector{GLScene}
+
+    # Frame setup and final presentation on the screen.
+    render_plan::GLRenderPlan
 end
 
 function Base.show(io::IO, ctx::RenderContext)
@@ -49,7 +58,13 @@ function Base.show(io::IO, ::MIME"text/plain", ctx::RenderContext)
 end
 
 # Create an empty render context.
-RenderContext() = RenderContext(Dict{UInt64, Int}(), Vector{GLScene}())
+RenderContext() = RenderContext(Dict{UInt64, Int}(), Vector{GLScene}(), GLRenderPlan())
+
+function destroy!(ctx::RenderContext, preserve = UInt32[])
+    destroy!(ctx.render_plan, preserve)
+    foreach(glscene -> destroy!(glscene.render_plan, preserve), ctx.scenes)
+    return
+end
 
 # We don't take care of cleaning up render objects here!
 function unsafe_empty!(ctx::RenderContext)
@@ -67,6 +82,11 @@ Base.isempty(ctx::RenderContext) = isempty(ctx.scenes)
 Empties the render context and refills it according to the given scene tree.
 """
 function recreate!(ctx::RenderContext, screen, root::Scene)
+    # TODO: Can we do this more cleanly?
+    preserve = [tex.id for tex in screen.framebuffer_manager.buffers]
+    for glscene in ctx.scenes
+        destroy!(glscene.render_plan, preserve)
+    end
     unsafe_empty!(ctx)
 
     Makie.collect_scenes!(ctx, root) do ctx, scene
@@ -78,10 +98,10 @@ function recreate!(ctx::RenderContext, screen, root::Scene)
             (args...) -> screen.requires_update = true,
             scene,
             scene.visible, scene.backgroundcolor, scene.clear,
-            scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
         )
 
-        gl_scene = GLScene(scene, obsfuncs)
+        render_plan = GLRenderPlan(screen, scene.render_graph)
+        gl_scene = GLScene(scene, obsfuncs, render_plan)
         push!(ctx.scenes, gl_scene)
     end
 
@@ -113,18 +133,19 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         (args...) -> screen.requires_update = true,
         scene,
         scene.visible, scene.backgroundcolor, scene.clear,
-        scene.ssao.bias, scene.ssao.blur, scene.ssao.radius,
     )
 
+    render_plan = GLRenderPlan(screen, scene.render_graph)
+
     # Create new GLScene and insert after previous
-    new_gl_scene = GLScene(scene, obsfuncs)
+    new_gl_scene = GLScene(scene, obsfuncs, render_plan)
     insert!(ctx.scenes, prev_idx + 1, new_gl_scene)
     ctx.scene_to_gl_scene[objectid(scene)] = prev_idx + 1
 
     return
 end
 
-function delete_scene!(ctx::RenderContext, scene::Scene)
+function delete_scene!(screen, ctx::RenderContext, scene::Scene)
     if !haskey(ctx.scene_to_gl_scene, objectid(scene))
         # @warn "delete_scene! called on untracked scene"
         return
@@ -132,8 +153,9 @@ function delete_scene!(ctx::RenderContext, scene::Scene)
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
 
-    # Disconnect scene
+    # Disconnect scene and free its render plan
     foreach(off, ctx.scenes[scene_idx].obsfuncs)
+    destroy!(ctx.scenes[scene_idx].render_plan, [x.id for x in screen.framebuffer_manager.buffers])
 
     # Remove the GLScene from the scenes array
     deleteat!(ctx.scenes, scene_idx)
@@ -145,13 +167,16 @@ function delete_scene!(ctx::RenderContext, scene::Scene)
     return
 end
 
-function insert_robj!(ctx::RenderContext, scene::Scene, robj::RenderObject)
+function insert_robj!(screen, ctx::RenderContext, scene::Scene, robj::RenderObject, plot)
     if !haskey(ctx.scene_to_gl_scene, objectid(scene))
         @error "Failed to insert robj because parent scene is missing"
     end
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
-    push!(ctx.scenes[scene_idx].renderobjects, robj)
+    glscene = ctx.scenes[scene_idx]
+    push!(glscene.renderobjects, robj)
+    initialize_renderobject!(screen, glscene, robj, plot)
+
     return
 end
 
@@ -162,5 +187,19 @@ function delete_robj!(ctx::RenderContext, scene::Scene, robj::RenderObject)
 
     scene_idx = ctx.scene_to_gl_scene[objectid(scene)]
     filter!(x -> x !== robj, ctx.scenes[scene_idx].renderobjects)
+    return
+end
+
+function Base.resize!(ctx::RenderContext, w, h)
+    resize!(ctx.render_plan, w, h)
+    foreach(gls -> resize!(gls.render_plan, w, h), ctx.scenes)
+    return
+end
+
+function replace_buffer!(ctx::RenderContext, old, new)
+    replace_buffer!(ctx.render_plan, old, new)
+    for glscene in ctx.scenes
+        replace_buffer!(glscene.render_plan, old, new)
+    end
     return
 end

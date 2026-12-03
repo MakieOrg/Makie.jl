@@ -33,6 +33,10 @@
         [1 2 4; 1 4 3]
     )
 
+    # Check that a cleared scene only removes objectids from the region it covers.
+    scatter!(scene, 195, 275, marker = Circle, markersize = 20, color = RGBf(1, 0, 1))
+    Scene(scene, viewport = Rect2i(170, 250, 50, 50), backgroundcolor = :gray, clear = true)
+
     scene # for easy reviewing of the plot
 
     # render one frame to generate picking texture
@@ -394,6 +398,10 @@
         @test list[14] == (sc2, 2)
     end
 
+    @testset "removed by covering scene" begin
+        @test pick(scene, 195, 275) == (nothing, 0)
+    end
+
     #=
     For Verification
     Note that the text only marks the index in the picking list. The position
@@ -419,7 +427,9 @@
 
     # pick(scene, Rect)
     # grab all indices and generate a plot for them (w/ fixed px_per_unit)
-    full_screen = last.(pick(scene, scene.viewport[]))
+    picks = pick(scene, scene.viewport[])
+    @test all(p -> !isnothing(first(p)) || iszero(last(p)), picks)
+    full_screen = last.(picks)
 
     scene2 = Scene(size = 2.0 .* widths(scene.viewport[]))
     campixel!(scene2)

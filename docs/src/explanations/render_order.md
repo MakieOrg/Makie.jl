@@ -1,4 +1,4 @@
-# Render Order
+# [Render Order](@id render-order-page)
 
 ## [Plots](@id render-order-plots)
 
