@@ -33,6 +33,10 @@
         [1 2 4; 1 4 3]
     )
 
+    # Check that a cleared scene only removes objectids from the region it covers.
+    scatter!(scene, 195, 275, marker = Circle, markersize = 20, color = RGBf(1, 0, 1))
+    Scene(scene, viewport = Rect2i(170, 250, 50, 50), backgroundcolor = :gray, clear = true)
+
     scene # for easy reviewing of the plot
 
     # render one frame to generate picking texture
@@ -392,6 +396,10 @@
         @test list[12] == (l1, 3)
         @test list[13] == (l1, 2)
         @test list[14] == (sc2, 2)
+    end
+
+    @testset "removed by covering scene" begin
+        @test pick(scene, 195, 275) == (nothing, 0)
     end
 
     #=

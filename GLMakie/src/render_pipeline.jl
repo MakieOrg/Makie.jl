@@ -88,11 +88,12 @@ function render_frame(screen, glscenes::Vector, pipeline::GLRenderGraph, capture
         w, h = size(framebuffer)
         glViewport(0, 0, w, h)
 
-        run_stage(screen, framebuffer, glscenes, stage, parent)
+        run_stage(screen, framebuffer, glscenes, stage, parent, capture)
         capture(index)
     end
     return
 end
+run_stage(screen, fb, glscenes, stage, parent, capture) = run_stage(screen, fb, glscenes, stage, parent)
 
 # map framebuffer resize to each stage
 # bundled with framebuffer_manager resizes
@@ -120,7 +121,11 @@ function replace_buffer!(pipeline::GLRenderGraph, old, new)
 end
 
 function Base.show(io::IO, ::MIME"text/plain", pipeline::GLRenderGraph)
-    return print(io, "GLRenderGraph(", length(pipeline.stages), " stages)")
+    print(io, "$(length(pipeline)) stage GLRenderGraph:")
+    for stage in pipeline.stages
+        print(io, "\n  ", typeof(stage), "()")
+    end
+    return
 end
 
 ################################################################################

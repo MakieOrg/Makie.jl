@@ -186,19 +186,19 @@ function update_stencil!(glscene)
 end
 
 
-function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent)
+function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, capture)
     require_context(screen.glscreen)
 
     glEnable(GL_SCISSOR_TEST)
 
     # render each scene with its own render graph back to front
-    for glscene in glscenes
+    for (idx, glscene) in enumerate(glscenes)
         scene = glscene.scene
         if !scene.visible[] || (!scene.clear[] && isempty(scene.plots))
             continue
         end
 
-        render_scene(screen, glscene, glscene.render_pipeline)
+        render_scene(screen, glscene, glscene.render_pipeline, idx, capture)
     end
 
     glDisable(GL_SCISSOR_TEST)
@@ -256,14 +256,14 @@ function scene_pixel_viewport(scene, ppu)
     return (round.(Int, ppu .* minimum(area))..., round.(Int, ppu .* widths(area))...)
 end
 
-function render_scene(screen, glscene::GLScene, pipeline::GLRenderGraph)
+function render_scene(screen, glscene::GLScene, pipeline::GLRenderGraph, scene_idx, capture)
     # This is the per-scene part of the render pipeline. It's rendering is
     # restricted to the scene, so set the appropriate viewport and scissor.
     # Dispatched to from SceneProxy RenderPass in postprocessing.jl
     area = scene_pixel_viewport(glscene.scene, screen.px_per_unit[])
     (area[3] <= 0 || area[4] <= 0) && return
 
-    for (stage, framebuffer, parent) in pipeline
+    for (stage_idx, (stage, framebuffer, parent)) in enumerate(pipeline)
         # scene related setup can happen once here.
         # TODO: Consider updating lighting, camera, ppu uniforms here?
         require_context(screen.glscreen)
@@ -271,6 +271,7 @@ function render_scene(screen, glscene::GLScene, pipeline::GLRenderGraph)
         glScissor(area...)
         glViewport(area...)
         run_stage(screen, framebuffer, glscene, stage, parent)
+        capture((scene_idx, stage_idx))
     end
     return
 end
@@ -394,9 +395,10 @@ function run_stage(screen, framebuffer, glscene, stage::ClearStage, parent)
     # Only clear color buffers if the scene is set to clear
     scene = glscene.scene
     if scene.clear[]
-        c = scene.backgroundcolor[]
-        glClearColor(red(c), green(c), blue(c), alpha(c))
-        glClear(GL_COLOR_BUFFER_BIT)
+        # clear color buffer to backgroundcolor
+        glClearBufferfv(GL_COLOR, 0, Ref(Tuple(scene.backgroundcolor[])))
+        # and remove any (now covered) objectids
+        glClearBufferuiv(GL_COLOR, 1, Ref((UInt32(0), UInt32(0))))
     end
 
     return
