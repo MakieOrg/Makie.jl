@@ -4,7 +4,7 @@
 """
     ScreenClearStage()
 
-Stage that represents the screen clearing done at the start of the global render graph.
+Stage that represents the screen clearing done at the start of the screen render graph.
 """
 function ScreenClearStage()
     return RenderStage(
@@ -20,7 +20,7 @@ end
 """
     SceneProxyStage([; inputs, outputs])
 
-Acts as a proxy for scene render graphs within the global render graph.
+Acts as a proxy for scene render graphs within the screen render graph.
 
 Defines the inputs and outputs each scene render graph may have. By default both
 contain an RGBA8 :color, a Vec2{UInt32} :objectid and a depth24 depth buffer.
@@ -51,7 +51,7 @@ A Stage that represents the inputs of a RenderGraph.
 If no `inputs` are passed they remain empty.
 
 This stage is removed during the lowering process. It's purpose is to act as an
-interface with the SceneProxyStage in the global render graph. I.e. the inputs
+interface with the SceneProxyStage in the screen render graph. I.e. the inputs
 set here will define which inputs from the SceneProxyStage are forwarded to the
 parent RenderGraph
 """
@@ -74,7 +74,7 @@ If no `outputs` are passed, the `OutputStage` adds a default color and
 objectid buffer.
 
 This stage is removed during the lowering process. It's purpose is to act as an
-interface with the SceneProxyStage in the global render graph. I.e. the outputs
+interface with the SceneProxyStage in the screen render graph. I.e. the outputs
 set here will define which outputs from the SceneProxyStage are connected to the
 parent RenderGraph.
 """
@@ -188,9 +188,9 @@ function SSAOStage(; bias = 0.025f0, radius = 0.5f0, blur = 2, kwargs...)
         :normal => BufferFormat(3, Float16),
     ]
 
-    N_samples = get(kwargs, :N_samples, 64)
-    lerp_min = get(kwargs, :lerp_min, 0.1f0)
-    lerp_max = get(kwargs, :lerp_max, 1.0f0)
+    N_samples = to_value(get(kwargs, :N_samples, 64))
+    lerp_min = to_value(get(kwargs, :lerp_min, 0.1f0))
+    lerp_max = to_value(get(kwargs, :lerp_max, 1.0f0))
     kernel = get(kwargs, :kernel) do
         generate_ssao_kernel(N_samples, lerp_min, lerp_max)
     end
@@ -201,7 +201,7 @@ function SSAOStage(; bias = 0.025f0, radius = 0.5f0, blur = 2, kwargs...)
 
     stage1 = RenderStage(
         :SSAO1, inputs, [:occlusion => BufferFormat(1, N0f8)];
-        kernel, noise, bias, radius,
+        kernel = to_value(kernel), noise, bias, radius,
     )
 
     inputs = [
@@ -295,7 +295,7 @@ end
 ################################################################################
 
 
-function default_global_render_graph(; fxaa = true)
+function default_screen_render_graph(; fxaa = true)
     graph = RenderGraph()
 
     clear = push!(graph, ScreenClearStage())
@@ -323,12 +323,12 @@ end
 
 
 """
-    default_render_graph([; ssao = false, oit = true])
+    default_render_graph(; ssao = false, oit = true, ssao_attributes = (;), oit_attributes = (;))
 
-Sets up the default scene render graph. Keyword arguments can be used to turn
-on different postprocessing effects.
+Sets up the default scene render graph. `ssao_attributes` and `oit_attributes`
+are forwarded to `SSAOStage` and `TransparentPlotRenderStage`, respectively.
 """
-function default_render_graph(; ssao = false, oit = true)
+function default_render_graph(; ssao = false, oit = true, ssao_attributes = (;), oit_attributes = (;))
     graph = RenderGraph()
 
     # Note - order of stages is important!
@@ -339,13 +339,13 @@ function default_render_graph(; ssao = false, oit = true)
 
     if ssao
         render1 = push!(graph, SSAOPlotRenderStage(ssao = true, transparency = false))
-        _ssao = push!(graph, SSAOStage())
+        _ssao = push!(graph, SSAOStage(; ssao_attributes...))
         render2 = push!(graph, PlotRenderStage(ssao = false, transparency = false))
     else
         render2 = push!(graph, PlotRenderStage(transparency = false))
     end
     if oit
-        render3 = push!(graph, TransparentPlotRenderStage())
+        render3 = push!(graph, TransparentPlotRenderStage(; oit_attributes...))
         _oit = push!(graph, OITStage())
     else
         render3 = push!(graph, PlotRenderStage(transparency = true))

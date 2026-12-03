@@ -57,9 +57,9 @@ For example a `N0f8` may upgrade to `Float16` or an undetermined `magfilter` may
 The `RenderGraph` holds on to multiple stages and tracks the connections between them.
 The stages execute in the order they are added and the connections describe the flow of data between them.
 
-GLMakie has a "global" graph which handles stages that apply once to the full screen and "local" scene render graphs that apply per-scene stages.
-The `SceneProxyStage` in the global graph runs the scene graphs in scene order.
-`InputStage` and `OutputStage` connect the local color, depth and picking buffers to the global graph.
+GLMakie has a screen render graph which handles stages that apply once to the full screen and "local" scene render graphs that apply per-scene stages.
+The `SceneProxyStage` in the screen render graph runs the scene graphs in scene order.
+`InputStage` and `OutputStage` connect the local color, depth and picking buffers to the screen render graph.
 
 A minimal scene graph can clear its viewport and render plots in one pass.
 
@@ -195,6 +195,6 @@ Makie.connect!(graph, tint_stage, display_stage, :color)
 Makie.connect!(graph, :objectid)
 Makie.connect!(graph, :depth)
 
-update_theme!(GLMakie = (global_render_graph = graph,))
+update_theme!(GLMakie = (screen_render_graph = graph,))
 image(rotr90(Makie.loadasset("cow.png")))
 ```

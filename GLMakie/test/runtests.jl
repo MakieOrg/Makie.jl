@@ -177,7 +177,7 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
         screen = display(f, visible = false)
 
         # verify that SSAO is active
-        @test :SSAO1 in map(x -> x.name, screen.render_context.scenes[1].render_pipeline.parent.stages)
+        @test :SSAO1 in map(x -> x.name, screen.render_context.scenes[1].render_plan.parent.stages)
 
         framebuffer = screen.framebuffer_manager
         framebuffer_depth = GLMakie.get_depth_buffer(GLMakie.display_framebuffer(screen))
@@ -186,7 +186,7 @@ GLMakie.activate!(framerate = 1.0, scalefactor = 1.0)
         atlas_textures = first.(values(GLMakie.atlas_texture_cache))
         shaders = vcat([[shader for shader in values(shaders)] for shaders in values(screen.shader_cache.shader_cache)]...)
         programs = [program for program in values(screen.shader_cache.program_cache)]
-        stages = copy(screen.render_context.scenes[1].render_pipeline.stages)
+        stages = copy(screen.render_context.scenes[1].render_plan.stages)
         robjs = [robj for glscene in screen.render_context.scenes for robj in glscene.renderobjects]
 
         GLMakie.destroy!(screen)

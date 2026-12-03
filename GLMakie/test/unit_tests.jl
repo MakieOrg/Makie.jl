@@ -453,7 +453,7 @@ end
         # HiDPI environment.
 
         checkcmd = `which xrdb` & `which xsettingsd`
-        checkcmd = pipeline(ignorestatus(checkcmd), stdout = devnull, stderr = devnull)
+        checkcmd = render_plan(ignorestatus(checkcmd), stdout = devnull, stderr = devnull)
         hasxrdb = success(run(checkcmd))
 
         # Only continue if running within an Xvfb environment where the setting is
@@ -464,10 +464,10 @@ end
         if hasxrdb && inxvfb
             # GLFW looks for Xft.dpi resource setting. Spawn a temporary xsettingsd daemon
             # to be the X resource manager
-            xsettingsd = run(pipeline(`xsettingsd -c /dev/null`), wait = false)
+            xsettingsd = run(render_plan(`xsettingsd -c /dev/null`), wait = false)
             try
                 # Then set the DPI to 192, i.e. 2 times the default of 96dpi
-                run(pipeline(`echo "Xft.dpi: 192"`, `xrdb -merge`))
+                run(render_plan(`echo "Xft.dpi: 192"`, `xrdb -merge`))
 
                 # Print out the automatically-determined scale factor from the GLScreen
                 jlscript = raw"""
@@ -652,14 +652,14 @@ end
     @test img[20, 30] == RGBf(0, 0, 1)
 
     screen = Makie.getscreen(root, GLMakie)
-    pipeline = screen.render_context.render_pipeline
-    clear_stage = findfirst(stage -> stage isa GLMakie.ScreenClearStage, pipeline.stages)
+    render_plan = screen.render_context.screen_render_plan
+    clear_stage = findfirst(stage -> stage isa GLMakie.ScreenClearStage, render_plan.stages)
     @test size(GLMakie.stage_output(screen, clear_stage)) == (40, 40)
-    proxy_stage = findfirst(stage -> stage isa GLMakie.SceneProxyStage, pipeline.stages)
+    proxy_stage = findfirst(stage -> stage isa GLMakie.SceneProxyStage, render_plan.stages)
     @test GLMakie.stage_output(screen, proxy_stage)[20, 30] == RGBf(0, 0, 1)
 
     manager = screen.framebuffer_manager
-    color_idx = only(last(pair) for pair in pipeline.parent.stages[clear_stage].outputs if first(pair) == :color)
+    color_idx = only(last(pair) for pair in render_plan.parent.stages[clear_stage].outputs if first(pair) == :color)
     first_fb = GLMakie.generate_framebuffer(manager, [:first_color => color_idx])
     second_fb = GLMakie.generate_framebuffer(manager, [:second_color => color_idx])
     @test first_fb !== second_fb
@@ -706,7 +706,7 @@ end
             @test robj[:oit_scale] === 500.0f0
         end
         if ssao
-            stages = glscene.render_pipeline.stages
+            stages = glscene.render_plan.stages
             ssao1 = only(stage for stage in stages if stage isa GLMakie.RenderPass{:SSAO1})
             ssao2 = only(stage for stage in stages if stage isa GLMakie.RenderPass{:SSAO2})
             @test ssao1.robj[:bias] === 0.05f0
@@ -714,4 +714,16 @@ end
             @test ssao2.robj[:blur_range] === Int32(3)
         end
     end
+end
+
+@testset "Screen clears background picking IDs between frames" begin
+    scene = Scene(; size = (64, 64), clear = false, camera = campixel!)
+    points = scatter!(scene, [Point2f(20, 32), Point2f(44, 32)]; markersize = 14)
+    colorbuffer(scene; px_per_unit = 1)
+    @test pick(scene, 44, 32) == (points, 2)
+
+    points.visible[] = false
+    colorbuffer(scene; px_per_unit = 1)
+    screen = Makie.getscreen(scene, GLMakie)
+    @test all(id -> iszero(id.id) && iszero(id.index), GLMakie.pick_native(screen, scene.viewport[]))
 end

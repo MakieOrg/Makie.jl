@@ -2,20 +2,18 @@
 
 GLMakie implements [_screen-space ambient occlusion_](https://learnopengl.com/Advanced-Lighting/SSAO) to darken corners and creases. The postprocessor is off by default. Call `set_theme!(ssao = true)` before creating scenes, then pass `ssao = true` to the plots that should participate.
 
-To customize the effect, create a graph with `Makie.RenderGraph(; ssao = true)` and set `render_graph` in the theme or on a scene. The stages read their attributes on each rendered frame.
+To customize the effect, set `ssao_attributes` in the theme. The default scene render graph uses these values when it is created.
 
-- `graph[:SSAO1].attributes[:radius]` sets the sampling range in world units. The default is `0.5f0`.
-- `graph[:SSAO1].attributes[:bias]` sets the minimum depth difference for occlusion. Lower values strengthen the effect. The default is `0.025f0`.
-- `graph[:SSAO2].attributes[:blur]` sets the blur radius in pixels. The default is `2`.
+- `radius` sets the sampling range in world units. The default is `0.5f0`.
+- `bias` sets the minimum depth difference for occlusion. Lower values strengthen the effect. The default is `0.025f0`.
+- `blur` sets the blur radius in pixels. The default is `2`.
+
+To adjust an existing graph, set `radius` and `bias` on `graph[:SSAO1]` and `blur` on `graph[:SSAO2]`. The stages read these attributes on each rendered frame.
 
 ## Example
 
 ```@figure backend=GLMakie
-graph = Makie.default_render_graph(ssao = true, oit = true)
-graph[:SSAO1].attributes[:radius] = 5.0f0
-graph[:SSAO2].attributes[:blur] = 3
-
-with_theme(render_graph = graph) do
+with_theme(ssao = true, ssao_attributes = (; radius = 5.0f0, blur = 3)) do
     fig = Figure()
     ax = LScene(fig[1, 1])
     box = Rect3(Point3f(-0.5), Vec3f(1))

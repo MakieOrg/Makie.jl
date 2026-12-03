@@ -23,6 +23,25 @@ using Makie: generate_buffers, default_render_graph
         graph = default_render_graph(ssao = false, oit = true)
         @test Scene(; render_graph = graph).render_graph === graph
     end
+
+    with_theme(
+        ssao = true, ssao_attributes = (; radius = 4.0f0, blur = 3, N_samples = 8),
+        oit_attributes = (; transparency_weight_scale = 250.0f0)
+    ) do
+        scene = Scene()
+        graph = scene.render_graph
+        @test graph[:SSAO1][:bias] == 0.025f0
+        @test graph[:SSAO1][:radius] == 4.0f0
+        @test length(graph[:SSAO1][:kernel]) == 8
+        @test graph[:SSAO2][:blur] == 3
+        @test Scene(scene).render_graph[Symbol("OIT Render")][:transparency_weight_scale] == 250.0f0
+
+        custom = default_render_graph(; ssao = true)
+        @test Scene(; render_graph = custom).render_graph === custom
+        @test custom[:SSAO1][:radius] == 0.5f0
+        @test custom[:SSAO2][:blur] == 2
+        @test custom[Symbol("OIT Render")][:transparency_weight_scale] == 1000.0f0
+    end
 end
 
 
@@ -769,7 +788,7 @@ end
 end
 
 @testset "Default RenderGraph" begin
-    parent = Makie.default_global_render_graph()
+    parent = Makie.default_screen_render_graph()
 
     @testset "Shared part" begin
         # These directly check what the call should construct. (This indirectly

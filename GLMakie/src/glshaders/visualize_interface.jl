@@ -123,7 +123,7 @@ function GLAbstraction.gl_convert(ctx::GLAbstraction.GLContext, shader::GLVisual
 end
 
 function initialize_renderobject!(screen::Screen, glscene::GLScene, robj::RenderObject, plot::Plot)
-    for stage in glscene.render_pipeline.stages
+    for stage in glscene.render_plan.stages
         initialize_renderobject!(screen, stage, robj, plot)
     end
     return

@@ -306,10 +306,10 @@ end
     connect!(graph, :depth)
 
     cow = load(Makie.assetpath("cow.png"))
-    GLMakie.activate!(global_render_graph = graph)
+    GLMakie.activate!(screen_render_graph = graph)
     f, a, p = image(rotr90(cow))
 end
-GLMakie.activate!(global_render_graph = Makie.default_global_render_graph())
+GLMakie.activate!(screen_render_graph = Makie.default_screen_render_graph())
 
 @reference_test "Dynamic Render Graph replacement" begin
     scene = Scene(size = (300, 300))

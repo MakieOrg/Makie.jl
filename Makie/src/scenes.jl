@@ -355,7 +355,11 @@ function Scene(;
         if x isa RenderGraph
             x
         else
-            default_render_graph(; ssao = to_value(m_theme[:ssao]), oit = to_value(m_theme[:oit]))
+            default_render_graph(;
+                ssao = to_value(m_theme[:ssao]), oit = to_value(m_theme[:oit]),
+                ssao_attributes = to_value(m_theme[:ssao_attributes]),
+                oit_attributes = to_value(m_theme[:oit_attributes]),
+            )
         end
     end
 
