@@ -84,11 +84,14 @@ function Base.:(==)(s1::RenderStage, s2::RenderStage)
         (s1.attributes == s2.attributes)
 end
 
+Base.getindex(s::RenderStage, key::Symbol) = getindex(s.attributes, key)
+Base.setindex!(s::RenderStage, val, key::Symbol) = setindex!(s.attributes, val, key)
+
 struct RenderGraph
     stages::Vector{RenderStage}
 
     # maps a stage input or output to an index into `formats`
-    # input: (stage index, input/output index)
+    # (stage index, input/output index) => format_idx
     # where negative indices are inputs, positive outputs
     stageio2idx::Dict{Tuple{Int, Int}, Int}
 
@@ -107,97 +110,106 @@ function RenderGraph()
     return RenderGraph(RenderStage[], Dict{Tuple{Int, Int}, Int}(), BufferFormat[])
 end
 function RenderGraph(stages::RenderStage...)
-    pipeline = RenderGraph()
-    foreach(stage -> push!(pipeline, stage), stages)
-    return pipeline
+    graph = RenderGraph()
+    foreach(stage -> push!(graph, stage), stages)
+    return graph
 end
 
+
+function Base.getindex(graph::RenderGraph, name::Symbol)
+    matches = Iterators.filter(stage -> stage.name === name, graph.stages)
+    result = iterate(matches)
+    result === nothing && throw(KeyError(name))
+    stage, state = result
+    iterate(matches, state) === nothing || throw(ArgumentError("Multiple render stages are named `$name`."))
+    return stage
+end
 
 # RenderStages are allowed to be duplicates. E.g. you could have something like this:
 # render -> effect 1 -.
 #                     |-> combine
 # render -> effect 2 -'
 # where render is the same (name/task, inputs, outputs)
-function Base.push!(pipeline::RenderGraph, stage::RenderStage)
-    push!(pipeline.stages, stage)
+function Base.push!(graph::RenderGraph, stage::RenderStage)
+    push!(graph.stages, stage)
     return stage # for convenience
 end
-function Base.push!(pipeline::RenderGraph, stages::RenderStage...)
+function Base.push!(graph::RenderGraph, stages::RenderStage...)
     for stage in stages
-        push!(pipeline, stage)
+        push!(graph, stage)
     end
     return stages
 end
-function Base.push!(pipeline::RenderGraph, other::RenderGraph)
-    N = length(pipeline.stages); M = length(pipeline.formats)
-    append!(pipeline.stages, other.stages)
+function Base.push!(graph::RenderGraph, other::RenderGraph)
+    N = length(graph.stages); M = length(graph.formats)
+    append!(graph.stages, other.stages)
     for ((stage_idx, io_idx), format_idx) in other.stageio2idx
-        pipeline.stageio2idx[(stage_idx + N, io_idx)] = M + format_idx
+        graph.stageio2idx[(stage_idx + N, io_idx)] = M + format_idx
     end
-    append!(pipeline.formats, other.formats)
+    append!(graph.formats, other.formats)
     return other # for convenience
 end
 
-function get_connection_index(pipeline::RenderGraph; from = nothing, to = nothing)
+function get_connection_index(graph::RenderGraph; from = nothing, to = nothing)
     if from !== nothing
         stage_index, name = from
-        stage = pipeline.stages[stage_index]
+        stage = graph.stages[stage_index]
         output_index = stage.outputs[name]
-        return pipeline.stageio2idx[(stage_index, output_index)]
+        return graph.stageio2idx[(stage_index, output_index)]
     elseif to !== nothing
         stage_index, name = to
-        stage = pipeline.stages[stage_index]
+        stage = graph.stages[stage_index]
         input_index = stage.inputs[name]
-        return pipeline.stageio2idx[(stage_index, -input_index)]
+        return graph.stageio2idx[(stage_index, -input_index)]
     else
         error("Either `from` or `to` must be given as (stage index, input/output name).")
     end
 end
 
-function get_connection_buffer(pipeline::RenderGraph; from = nothing, to = nothing)
-    return pipeline.format[get_connection_index(pipeline; from, to)]
+function get_connection_buffer(graph::RenderGraph; from = nothing, to = nothing)
+    return graph.format[get_connection_index(graph; from, to)]
 end
 
 
 """
-    connect!(pipeline::RenderGraph, source::Union{RenderGraph, RenderStage}, target::Union{RenderGraph, RenderStage})
+    connect!(graph::RenderGraph, source::Union{RenderGraph, RenderStage}, target::Union{RenderGraph, RenderStage})
 
 Connects every output in `source` to every input in `target` that shares the
 same name. For example, if `:a, :b, :c, :d` exist in source and `:b, :d, :e`
 exist in target, `:b, :d` will get connected.
 """
-function Observables.connect!(pipeline::RenderGraph, src::Union{RenderGraph, RenderStage}, trg::Union{RenderGraph, RenderStage})
-    stages(pipeline::RenderGraph) = pipeline.stages
+function Observables.connect!(graph::RenderGraph, src::Union{RenderGraph, RenderStage}, trg::Union{RenderGraph, RenderStage})
+    stages(graph::RenderGraph) = graph.stages
     stages(stage::RenderStage) = [stage]
 
     outputs = Set(mapreduce(stage -> keys(stage.outputs), union, stages(src)))
     inputs = Set(mapreduce(stage -> keys(stage.inputs), union, stages(trg)))
     for key in intersect(outputs, inputs)
-        connect!(pipeline, src, trg, key)
+        connect!(graph, src, trg, key)
     end
     return
 end
 
 """
-    connect!(pipeline::RenderGraph, [source = pipeline, target = pipeline], name::Symbol)
+    connect!(graph::RenderGraph, [source = graph, target = graph], name::Symbol)
 
 Connects every output in `source` that uses the given `name` to every input in
-`target` with the same `name`. `source` and `target` can be a pipeline, stage
-or integer referring to stage in `pipeline`. If both are omitted inputs and
-outputs from `pipeline` get connected.
+`target` with the same `name`. `source` and `target` can be a graph, stage
+or integer referring to stage in `graph`. If both are omitted inputs and
+outputs from `graph` get connected.
 """
-function Observables.connect!(pipeline::RenderGraph, src::Union{RenderGraph, RenderStage, Integer}, trg::Union{RenderGraph, RenderStage, Integer}, key::Symbol)
-    return connect!(pipeline, src, key, trg, key)
+function Observables.connect!(graph::RenderGraph, src::Union{RenderGraph, RenderStage, Integer}, trg::Union{RenderGraph, RenderStage, Integer}, key::Symbol)
+    return connect!(graph, src, key, trg, key)
 end
-Observables.connect!(pipeline::RenderGraph, key::Symbol) = connect!(pipeline, pipeline, key, pipeline, key)
+Observables.connect!(graph::RenderGraph, key::Symbol) = connect!(graph, graph, key, graph, key)
 
 
 """
-    connect!(pipeline, source, output, target, input)
+    connect!(graph, source, output, target, input)
 
 Connects an `output::Union{Symbol, Integer}` from `source::Union{RenderStage, Integer}`
 to an `input` of `target`. If either already has a connection the new connection
-will be merged with the old. The source and target stage as well as the pipeline
+will be merged with the old. The source and target stage as well as the graph
 will be updated appropriately.
 
 `source` and `target` can also be `RenderGraph`s if both output and input are
@@ -206,12 +218,12 @@ is connected to every stage in target with an appropriately named input. Use wit
 caution.
 """
 function Observables.connect!(
-        pipeline::RenderGraph,
+        graph::RenderGraph,
         src::Union{RenderGraph, RenderStage}, output::Symbol,
         trg::Union{RenderGraph, RenderStage}, input::Symbol
     )
 
-    iterable(pipeline::RenderGraph) = pipeline.stages
+    iterable(graph::RenderGraph) = graph.stages
     iterable(stage::RenderStage) = Ref(stage)
 
     for source in iterable(src)
@@ -220,7 +232,7 @@ function Observables.connect!(
             for target in iterable(trg)
                 if haskey(target.inputs, input)
                     input_idx = target.inputs[input]
-                    connect!(pipeline, source, output_idx, target, input_idx)
+                    connect!(graph, source, output_idx, target, input_idx)
                 end
             end
         end
@@ -229,89 +241,89 @@ function Observables.connect!(
     return
 end
 
-function Observables.connect!(pipeline::RenderGraph, src::Integer, output::Symbol, trg::Integer, input::Symbol)
-    return connect!(pipeline, src, output, trg, input)
+function Observables.connect!(graph::RenderGraph, src::Integer, output::Symbol, trg::Integer, input::Symbol)
+    return connect!(graph, src, output, trg, input)
 end
-function Observables.connect!(pipeline::RenderGraph, source::RenderStage, output::Integer, target::RenderStage, input::Integer)
-    src = findfirst(x -> x === source, pipeline.stages)
-    trg = findfirst(x -> x === target, pipeline.stages)
-    return connect!(pipeline, src, output, trg, input)
+function Observables.connect!(graph::RenderGraph, source::RenderStage, output::Integer, target::RenderStage, input::Integer)
+    src = findfirst(x -> x === source, graph.stages)
+    trg = findfirst(x -> x === target, graph.stages)
+    return connect!(graph, src, output, trg, input)
 end
 
-function Observables.connect!(pipeline::RenderGraph, source::RenderStage, output::Symbol, target::RenderStage, input::Symbol)
+function Observables.connect!(graph::RenderGraph, source::RenderStage, output::Symbol, target::RenderStage, input::Symbol)
     haskey(source.outputs, output) || error("output $output does not exist in source stage")
     haskey(target.inputs, input) || error("input $input does not exist in target stage")
     output_idx = source.outputs[output]
     input_idx = target.inputs[input]
-    return connect!(pipeline, source, output_idx, target, input_idx)
+    return connect!(graph, source, output_idx, target, input_idx)
 end
 
-function Observables.connect!(pipeline::RenderGraph, src::Integer, output::Integer, trg::Integer, input::Integer)
+function Observables.connect!(graph::RenderGraph, src::Integer, output::Integer, trg::Integer, input::Integer)
     @boundscheck begin
-        checkbounds(pipeline.stages, src)
-        checkbounds(pipeline.stages, trg)
+        checkbounds(graph.stages, src)
+        checkbounds(graph.stages, trg)
     end
 
     @boundscheck begin
-        checkbounds(pipeline.stages[src].output_formats, output)
-        checkbounds(pipeline.stages[trg].input_formats, input)
+        checkbounds(graph.stages[src].output_formats, output)
+        checkbounds(graph.stages[trg].input_formats, input)
     end
 
     # Don't make a new connection if the connection already exists
     # (the format has already been checked when this connection was created)
-    if get(pipeline.stageio2idx, (src, output), 0) ===
-            get(pipeline.stageio2idx, (trg, -input), -1)
+    if get(graph.stageio2idx, (src, output), 0) ===
+            get(graph.stageio2idx, (trg, -input), -1)
         return
     end
 
     # (joint) format for the requested connection
     format = BufferFormat(
-        pipeline.stages[src].output_formats[output],
-        pipeline.stages[trg].input_formats[input]
+        graph.stages[src].output_formats[output],
+        graph.stages[trg].input_formats[input]
     )
 
     # Resolve format and update existing connection of src & trg
     # I.e. check if there is already a connection associated with the source
     # output or target input and merge the new connection with it if it exists.
     # Otherwise create a new connection
-    if haskey(pipeline.stageio2idx, (src, output))
+    if haskey(graph.stageio2idx, (src, output))
         # at least src exists, update format
-        format_idx = pipeline.stageio2idx[(src, output)]
-        format = BufferFormat(pipeline.formats[format_idx], format)
-        pipeline.formats[format_idx] = format
+        format_idx = graph.stageio2idx[(src, output)]
+        format = BufferFormat(graph.formats[format_idx], format)
+        graph.formats[format_idx] = format
 
-        if haskey(pipeline.stageio2idx, (trg, -input))
+        if haskey(graph.stageio2idx, (trg, -input))
             # both exist - update
-            other_idx = pipeline.stageio2idx[(trg, -input)]
-            format = BufferFormat(pipeline.formats[other_idx], format)
+            other_idx = graph.stageio2idx[(trg, -input)]
+            format = BufferFormat(graph.formats[other_idx], format)
             # replace format of lower index
             format_idx, other_idx = minmax(format_idx, other_idx)
-            pipeline.formats[format_idx] = format
+            graph.formats[format_idx] = format
             # connect higher index to format and adjust later indices
-            for (k, v) in pipeline.stageio2idx
-                pipeline.stageio2idx[k] = ifelse(v == other_idx, format_idx, ifelse(v > other_idx, v - 1, v))
+            for (k, v) in graph.stageio2idx
+                graph.stageio2idx[k] = ifelse(v == other_idx, format_idx, ifelse(v > other_idx, v - 1, v))
             end
             # remove orphaned format
-            deleteat!(pipeline.formats, other_idx)
+            deleteat!(graph.formats, other_idx)
         else
             # src exists, trg doesn't -> connect trg
-            pipeline.stageio2idx[(trg, -input)] = format_idx
+            graph.stageio2idx[(trg, -input)] = format_idx
         end
 
-    elseif haskey(pipeline.stageio2idx, (trg, -input))
+    elseif haskey(graph.stageio2idx, (trg, -input))
 
         # src doesn't exist, trg does, modify target and connect src
-        format_idx = pipeline.stageio2idx[(trg, -input)]
-        format = BufferFormat(pipeline.formats[format_idx], format)
-        pipeline.formats[format_idx] = format
-        pipeline.stageio2idx[(src, output)] = format_idx
+        format_idx = graph.stageio2idx[(trg, -input)]
+        format = BufferFormat(graph.formats[format_idx], format)
+        graph.formats[format_idx] = format
+        graph.stageio2idx[(src, output)] = format_idx
 
     else
 
         # neither exists, add new and connect both
-        push!(pipeline.formats, format)
-        pipeline.stageio2idx[(src, output)] = length(pipeline.formats)
-        pipeline.stageio2idx[(trg, -input)] = length(pipeline.formats)
+        push!(graph.formats, format)
+        graph.stageio2idx[(src, output)] = length(graph.formats)
+        graph.stageio2idx[(trg, -input)] = length(graph.formats)
 
     end
 

@@ -69,13 +69,6 @@ const MAKIE_DEFAULT_THEME = Attributes(
     axis_type = automatic,
     camera = automatic,
     limits = Observable{Any}(automatic),
-    SSAO = Attributes(
-        # enable = false,
-        bias = 0.025f0,       # z threshold for occlusion
-        radius = 0.5f0,       # range of sample positions (in world space)
-        blur = Int32(2),      # A (2blur+1) by (2blur+1) range is used for blurring
-        # N_samples = 64,       # number of samples (requires shader reload)
-    ),
     inspectable = true,
     clip_planes = Observable(Plane3f[]),
 
@@ -91,6 +84,20 @@ const MAKIE_DEFAULT_THEME = Attributes(
     #     AmbientLight(RGBf(0.55, 0.55, 0.55)),
     #     DirectionalLight(RGBf(0.8, 0.8, 0.8), Vec3f(2/3, 2/3, 1/3))
     # ],
+    render_graph = automatic,
+    oit = true,
+    oit_attributes = Attributes(
+        transparency_weight_scale = 1000.0f0,
+    ),
+    ssao = false,
+    ssao_attributes = Attributes(
+        bias = 0.025f0,
+        radius = 0.5f0,
+        blur = 2,
+        N_samples = 64,
+        lerp_min = 0.1f0,
+        lerp_max = 1.0f0
+    ),
 
     CairoMakie = Attributes(
         px_per_unit = 2.0,
@@ -119,15 +126,10 @@ const MAKIE_DEFAULT_THEME = Attributes(
         monitor = nothing,
         visible = true,
 
-        # Shader constants & Postproccessor
-        oit = true,
+        # Shader constants & Postprocessors
         fxaa = true,
-        ssao = false,
-        render_pipeline = automatic,
-        # This adjusts a factor in the rendering shaders for order independent
-        # transparency. This should be the same for all of them (within one rendering
-        # pipeline) otherwise depth "order" will be broken.
-        transparency_weight_scale = 1000.0f0,
+
+        screen_render_graph = automatic,
         # maximum number of lights with shading = MultiLightShading
         max_lights = 64,
         max_light_parameters = 5 * 64

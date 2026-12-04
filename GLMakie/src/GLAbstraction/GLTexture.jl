@@ -98,7 +98,7 @@ Makie.@noconstprop function Texture(
         mipmap = false,
         parameters... # rest should be texture parameters
     ) where {T, NDim}
-    # ShaderAbstractions.switch_context!(context)
+    # gl_switch_context!(context)
     texparams = TextureParameters(T, NDim; mipmap, samples, parameters...)
     id = glGenTextures()
     glBindTexture(texturetype, id)
