@@ -9,6 +9,26 @@
     @test sf.contentsize[] == first
 end
 
+@testset "Escape closes a Modal unless it opts out" begin
+    f = Figure()
+    m = Modal(f; title = "t")
+    kept = Modal(f; dismiss_on_escape = false)
+    e = events(f)
+    escape() = (
+        e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.press);
+        e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.release)
+    )
+    Makie.update_state_before_display!(f)
+    escape()                       # nothing open: nothing happens
+    @test !isopen(m)
+    open!(m)
+    escape()
+    @test !isopen(m)
+    open!(kept)
+    escape()
+    @test isopen(kept)
+end
+
 @testset "Modal auto-sizes to content and honours min/max_size" begin
     f = Figure()
     m = Modal(f; min_size = (200, 60), max_size = (200, 200), title = "t")

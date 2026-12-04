@@ -131,6 +131,18 @@ function initialize_block!(m::Modal)
         end
         return Consume(false)
     end
+    # Escape closes the topmost open modal: the one whose backdrop covers the
+    # others. Below text editing (priority 60), which takes the Escape that
+    # leaves a focused text field, so a second Escape closes the modal.
+    on(blockscene, e.keyboardbutton; priority = 50) do ev
+        (ev.key == Keyboard.escape && ev.action == Keyboard.press && m.open[] && m.dismiss_on_escape[]) ||
+            return Consume(false)
+        vp = overlay.viewport[]
+        top = find_topmost_cover(root(overlay), origin(vp) .+ widths(vp) ./ 2)
+        (isnothing(top) || !is_ancestor_or_equal(overlay, top)) && return Consume(false)
+        close!(m)
+        return Consume(true)
+    end
 
     return
 end

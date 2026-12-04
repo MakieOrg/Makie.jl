@@ -17,6 +17,10 @@
     sort_column = 0
     sort_direction = :ascending
     scroll_offset = 0
+    "Whether the scrollbar thumb is hovered or dragged (set by the `Table` block)."
+    scrollbar_active = false
+    "Height that `max_visible_rows = automatic` fits rows into (the `Table` block's layout cell)."
+    fit_height = 0.0
 
     # Geometry
     bbox = Rect2d(0, 0, 200, 200)
@@ -66,9 +70,16 @@ function plot!(plot::TablePlot)
         end
     end
 
-    # Visible rows based on max setting
-    map!(plot, [:n_rows, :max_visible_rows], :visible_rows) do nr, mvr
-        mvr === nothing ? nr : min(nr, mvr)
+    # Visible rows: all, at most `max_visible_rows`, or (`automatic`) as many as
+    # fit below the header in `fit_height`.
+    map!(
+        plot, [:n_rows, :max_visible_rows, :fit_height, (:header, :height), (:cell, :height), :row_heights],
+        :visible_rows
+    ) do nr, mvr, fit_height, hh, default_rh, rh
+        mvr === nothing && return nr
+        mvr === automatic || return min(nr, mvr)
+        row_height = rh isa Number ? rh : default_rh
+        return min(nr, max(1, floor(Int, (fit_height - hh) / row_height)))
     end
 
     # Column widths - computed from bbox and settings
@@ -110,6 +121,23 @@ function plot!(plot::TablePlot)
         w = isempty(cw) ? 200.0f0 : sum(cw)
         h = Float32(hh + (isempty(rhv) ? 0.0f0 : sum(rhv)))
         (w, h)
+    end
+
+    # The scrollbar runs down the right edge of the rows, in units of rows. It
+    # shows only when the rows do not all fit.
+    map!(
+        plot, [
+            :bbox, :table_width, :table_height, (:header, :height), :n_rows, :visible_rows,
+            :scroll_offset, (:scrollbar, :visible), (:scrollbar, :size),
+        ], [:scrollbar_geometry, :scrollbar_shown]
+    ) do bbox, tw, th, hh, nr, vr, offset, visible, sbsize
+        track = Rect2f((left(bbox) + tw - sbsize - 2, top(bbox) - th), (sbsize, th - hh))
+        geometry = ScrollbarGeometry(true, track, nr, vr, offset)
+        return (geometry, visible && is_scrollable(geometry))
+    end
+    map!(thumb_capsule, plot, :scrollbar_geometry, :scrollbar_thumb)
+    map!(plot, [:scrollbar_active, (:scrollbar, :color), (:scrollbar, :color_active)], :scrollbar_color) do active, c, c_active
+        return to_color(active ? c_active : c)
     end
 
     #################################################
@@ -329,6 +357,12 @@ function plot!(plot::TablePlot)
     )
     translate!(lp, 0, 0, 0.5)
 
+    sp = poly!(
+        plot, plot.scrollbar_thumb; color = plot.scrollbar_color, visible = plot.scrollbar_shown,
+        inspectable = false
+    )
+    translate!(sp, 0, 0, 2)
+
     return plot
 end
 
@@ -501,9 +535,18 @@ function initialize_block!(t::Table)
     # `update!(t.attributes; ...)` propagates) and ignores block-only ones
     # (selection, sortable, layout attrs, …). `t.data` is the positional arg.
     plot = tableplot!(scene, t.attributes, t.data; inspectable = false)
+    t.plot = plot
 
     attr = plot.attributes
     last_autosize = Ref((0.0f0, 0.0f0))
+
+    # `max_visible_rows = automatic` fits the rows into the cell the layout
+    # offers, not into the table's own box, which follows the row count.
+    on(scene, t.layoutobservables.suggestedbbox; update = true) do bb
+        h = Float64(height(bb))
+        h == attr[:fit_height][] || update!(attr; fit_height = h)
+        return
+    end
 
     # Sync bbox from layout → plot's ComputeGraph (update existing input)
     on(scene, t.layoutobservables.computedbbox) do cbb
@@ -527,19 +570,54 @@ function initialize_block!(t::Table)
     last_click_time = Ref(-Inf)
     last_click_cell = Ref((0, 0))
     was_inside = Ref(false)
+    # While the scrollbar thumb is dragged: the pointer's coordinate along the
+    # bar and the scroll offset when the drag started.
+    drag = Ref{Union{Nothing, Tuple{Float32, Float32}}}(nothing)
+
+    scroll_rows!(position) = set_scroll_offset!(t, round(Int, position))
+    function set_scrollbar_active!(active)
+        attr[:scrollbar_active][] == active || update!(attr; scrollbar_active = active)
+        return
+    end
 
     function handle_pointer(position, butt)
         mp = Point2f(position)
+        geometry = attr[:scrollbar_geometry][]
+
+        # A drag follows the pointer anywhere, until the button is released.
+        if !isnothing(drag[])
+            if butt === nothing
+                scroll_rows!(dragged_position(geometry, drag[]..., mp))
+            elseif butt.button == Mouse.left && butt.action == Mouse.release
+                drag[] = nothing
+                set_scrollbar_active!(scrollbar_part(geometry, mp) !== :none)
+            end
+            return Consume(true)
+        end
 
         if !is_inside_table(plot, mp) || !mouse_over_scene(scene)
             if was_inside[]
                 was_inside[] = false
                 update!(attr; hovered_row = 0, hovered_cell = (0, 0))
+                set_scrollbar_active!(false)
             end
             return Consume(false)
         end
 
         was_inside[] = true
+        # The scrollbar lies over the rows' right edge and takes the pointer there.
+        part = attr[:scrollbar_shown][] ? scrollbar_part(geometry, mp) : :none
+        set_scrollbar_active!(part !== :none)
+        if part !== :none
+            update!(attr; hovered_row = 0, hovered_cell = (0, 0))
+            if butt !== nothing && butt.button == Mouse.left && butt.action == Mouse.press
+                part === :thumb ? (drag[] = (along(geometry, mp), geometry.position)) :
+                    scroll_rows!(paged_position(geometry, mp))
+                return Consume(true)
+            end
+            return Consume(false)
+        end
+
         row = table_row_at_position(plot, mp)
         col = table_col_at_position(plot, mp)
 
@@ -620,26 +698,56 @@ function initialize_block!(t::Table)
         handle_pointer(e.mouseposition[], event)
     end
 
+    # Touchpads scroll in small steps: they add up here, and the table moves by
+    # whole rows. At either end the scroll is left to whatever lies beneath.
+    wheel = Ref(0.0)
     on(scene, e.scroll; priority = 62) do (_, y)
-        mouse_over_scene(scene) || return Consume(false)
-        mp = Point2f(e.mouseposition[])
-
-        if is_inside_table(plot, mp)
-            nr = attr[:n_rows][]
-            vr = attr[:visible_rows][]
-            max_offset = max(0, nr - vr)
-
-            step = round(Int, t.scroll_speed[] * sign(y))
-            current = attr[:scroll_offset][]
-            new_offset = clamp(current - step, 0, max_offset)
-
-            if new_offset != current
-                update!(t.attributes; scroll_offset = new_offset)
-                return Consume(true)
-            end
+        (mouse_over_scene(scene) && is_inside_table(plot, Point2f(e.mouseposition[]))) ||
+            return Consume(false)
+        sign(wheel[]) == -sign(y) && (wheel[] = 0.0)
+        wheel[] += t.scroll_speed[] * y
+        rows = trunc(Int, wheel[])
+        wheel[] -= rows
+        rows == 0 && return Consume(max_scroll_offset(plot) > 0)
+        if !set_scroll_offset!(t, attr[:scroll_offset][] - rows)
+            wheel[] = 0.0
+            return Consume(false)
         end
-        return Consume(false)
+        return Consume(true)
+    end
+
+    # Fewer rows, or more room for them: keep the last rows at the bottom.
+    onany(attr.n_rows, attr.visible_rows) do _, _
+        attr[:scroll_offset][] > max_scroll_offset(plot) && set_scroll_offset!(t, max_scroll_offset(plot))
+        return
     end
 
     return nothing
+end
+
+"Largest scroll offset of a table plot: the one that shows the last rows at the bottom."
+max_scroll_offset(p::TablePlot) = max(0, p.n_rows[] - p.visible_rows[])
+
+"Scroll `t` to show rows from `offset + 1`, within its range. Returns whether it moved."
+function set_scroll_offset!(t::Table, offset::Integer)
+    offset = clamp(offset, 0, max_scroll_offset(t.plot))
+    offset == t.plot.scroll_offset[] && return false
+    update!(t.attributes; scroll_offset = offset)
+    return true
+end
+
+"""
+    scroll_to!(t::Table, row)
+
+Scroll `t` as little as needed to show data row `row` (an index into the data,
+like `i_selected`), wherever sorting placed it.
+"""
+function scroll_to!(t::Table, row::Integer)
+    p = t.plot
+    position = findfirst(==(row), p.sort_perm[])
+    isnothing(position) && return t
+    offset, rows = p.scroll_offset[], p.visible_rows[]
+    position <= offset ? set_scroll_offset!(t, position - 1) :
+        position > offset + rows ? set_scroll_offset!(t, position - rows) : nothing
+    return t
 end

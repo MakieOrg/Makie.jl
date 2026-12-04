@@ -11,6 +11,7 @@ include("helpers.jl")
 include("defaultattributes.jl")
 include("lineaxis.jl")
 include("interactions.jl")
+include("scrollbar.jl")
 
 include("blocks/axis.jl")
 include("blocks/axis3d.jl")
@@ -47,7 +48,7 @@ include("docs/polaraxis.jl")
 
 export @Block, Block
 export axislegend, axiscolorbar
-export open!, close!, replace_content!, refresh_contentsize!, clip_content!
+export open!, close!, replace_content!, refresh_contentsize!, clip_content!, scroll_to!
 export card_accessory, filter_cards!
 export Between, OneOf, FilePath, convert_form_input
 export LegendEntry, MarkerElement, PolyElement, LineElement, LegendElement
