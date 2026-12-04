@@ -1629,6 +1629,17 @@ table_style_attributes() = @DocumentedAttributes begin
         "Padding inside cells as (left, right, bottom, top)."
         padding = (8, 8, 4, 4)
     end
+    "Scrollbar, shown at the right edge of the rows when they do not all fit."
+    scrollbar = @attributes begin
+        "Whether to show the scrollbar when rows overflow."
+        visible = true
+        "Thickness of the scrollbar in pixels."
+        size = 6.0
+        "Color of the scrollbar thumb (the draggable handle)."
+        color = RGBAf(0, 0, 0, 0.3)
+        "Color of the scrollbar thumb when hovered or dragged."
+        color_active = RGBAf(0, 0, 0, 0.5)
+    end
     "Grid line styling."
     grid = @attributes begin
         "Whether to show grid lines."
@@ -1666,6 +1677,8 @@ end
 ## Attributes
 """
 @Block Table begin
+    # The `TablePlot` that draws the cells and holds their geometry.
+    plot::Plot
     @attributes begin
         # Only `width` differs from the block layout mixin defaults; the rest
         # (height, tellwidth, tellheight, halign, valign, alignmode) are added
@@ -1698,11 +1711,11 @@ end
         "Whether clicking column headers enables sorting."
         sortable = true
 
-        "Maximum number of visible rows. If `nothing`, shows all rows."
+        "Maximum number of visible rows. If `nothing`, shows all rows; `automatic` shows as many as fit the height of the table's layout cell (set `tellheight = false`, so the cell does not size itself to the rows)."
         max_visible_rows = nothing
         "Current scroll offset (row index to start displaying from)."
         scroll_offset = 0
-        "Scroll speed multiplier for mouse wheel scrolling."
+        "Rows scrolled per mouse wheel step. Touchpads scroll by fractions of a step, which add up."
         scroll_speed = 3.0
 
         table_style_attributes()...
@@ -2806,6 +2819,8 @@ While the modal is open, its overlay blocks pointer input to sibling scenes.
         closecolor_hover = @inherit((:colors, :text))
         "Whether clicking the backdrop (outside the body) closes the modal."
         dismiss_on_backdrop_click = true
+        "Whether pressing Escape closes the modal, when it is the topmost one open."
+        dismiss_on_escape = true
         "Padding in pixels between the body border and the content layout."
         contentpadding = 16
         "Height in pixels of the title header strip."

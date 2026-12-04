@@ -475,6 +475,67 @@ end
     @test t.selection[] == (n = 2,)
 end
 
+@testset "Table scrollbar, wheel steps and scroll_to!" begin
+    f = Figure(size = (400, 400))
+    t = Table(f[1, 1]; data = (n = collect(1:100),), max_visible_rows = 10)
+    Makie.update_state_before_display!(f)
+    p = t.plot
+    @test p.scrollbar_shown[]
+    e = events(f)
+    g = p.scrollbar_geometry[]
+    r = Makie.thumb_rect(g)
+
+    # Dragging the thumb past the track's end shows the last rows.
+    e.mouseposition[] = Tuple(r.origin .+ r.widths ./ 2)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    @test p.scrollbar_active[]
+    e.mouseposition[] = (r.origin[1] + 1, minimum(g.track)[2] - 50)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    @test t.scroll_offset[] == 90
+
+    # A click on the track above the thumb pages up, and selects no row.
+    e.mouseposition[] = (r.origin[1] + 1, maximum(g.track)[2] - 2)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    @test t.scroll_offset[] == 80
+    @test t.i_selected[] == 0
+
+    # Touchpad steps add up: ten tenths make one wheel step of three rows.
+    e.mouseposition[] = (minimum(p.bbox[])[1] + 10, maximum(p.bbox[])[2] - 60)
+    for _ in 1:10
+        e.scroll[] = (0.0, 0.1)
+    end
+    @test t.scroll_offset[] == 77
+
+    scroll_to!(t, 5)
+    @test t.scroll_offset[] == 4
+    scroll_to!(t, 30)
+    @test t.scroll_offset[] == 20
+    scroll_to!(t, 25)              # already visible
+    @test t.scroll_offset[] == 20
+
+    # Fewer rows: the offset follows, and once they all fit the bar goes.
+    t.data = (n = collect(1:12),)
+    @test t.scroll_offset[] == 2
+    t.data = (n = collect(1:5),)
+    @test t.scroll_offset[] == 0
+    @test !p.scrollbar_shown[]
+end
+
+@testset "Table rows fill their cell with max_visible_rows = automatic" begin
+    f = Figure(size = (400, 400))
+    t = Table(
+        f[1, 1]; data = (n = collect(1:100),), max_visible_rows = Makie.automatic,
+        tellheight = false, cell = (; height = 22), header = (; height = 28)
+    )
+    Makie.update_state_before_display!(f)
+    fitting() = floor(Int, (height(t.layoutobservables.suggestedbbox[]) - 28) / 22)
+    @test t.plot.visible_rows[] == fitting() > 10
+    resize!(f, 400, 200)
+    Makie.update_state_before_display!(f)
+    @test t.plot.visible_rows[] == fitting() < 10
+end
+
 @testset "Table double clicks follow the tick clock" begin
     f = Figure()
     clicks, doubles = Int[], Int[]
