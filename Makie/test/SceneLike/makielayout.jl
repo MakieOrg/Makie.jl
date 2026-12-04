@@ -873,6 +873,18 @@ end
     @test_nowarn Legend(f[1, 1], [[]], ["No legend elements"])
 end
 
+@testset "Legend orientation validation" begin
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    lines!(ax, 1:3, label = "test")
+
+    @test_throws ArgumentError axislegend(ax, orientation = :invalid)
+    @test_nowarn axislegend(ax, orientation = :horizontal)
+    leg = @test_nowarn axislegend(ax, orientation = :vertical)
+    @test_nowarn leg.orientation[] = :horizontal
+    @test_throws ArgumentError leg.orientation[] = :invalid
+end
+
 @testset "Legend data gathering" begin
     function make_fig(plot_func, args...)
         f = Figure()
