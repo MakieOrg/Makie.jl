@@ -1033,6 +1033,34 @@ end
     end
 end
 
+@testset "Autolimit margins stay inside the scale domain" begin
+    # #5408, #5470: the margins pushed the limits below 0 for sqrt
+    f = Figure()
+    ax = Axis(f[1, 1]; yscale = sqrt)
+    scatter!(ax, [(1.0, 100.0), (2.0, 0.2)])
+    Makie.update_state_before_display!(f)
+    ylims = Makie.limits(ax.finallimits[], 2)
+    @test ylims[1] == 0
+    @test ylims[2] > 100
+
+    f = Figure()
+    ax = Axis(f[1, 1]; xscale = sqrt, yscale = sqrt)
+    lines!(ax, 0:10, (0:10) .^ 2)
+    Makie.update_state_before_display!(f)
+    xlims, ylims = Makie.limits(ax.finallimits[], 1), Makie.limits(ax.finallimits[], 2)
+    @test xlims[1] == 0 && xlims[2] > 10
+    @test ylims[1] == 0 && ylims[2] > 100
+
+    # limits away from the domain boundary keep their margins
+    f = Figure()
+    ax = Axis(f[1, 1]; yscale = sqrt)
+    scatter!(ax, [(1.0, 100.0), (2.0, 50.0)])
+    Makie.update_state_before_display!(f)
+    ylims = Makie.limits(ax.finallimits[], 2)
+    @test 0 < ylims[1] < 50
+    @test ylims[2] > 100
+end
+
 @testset "Block attribute conversion observable cleanup" begin
     limits = Observable((-1.0, 1.0, -1.0, 1.0))
     for _ in 1:5
