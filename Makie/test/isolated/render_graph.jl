@@ -21,7 +21,9 @@ using Makie: generate_buffers, default_render_graph
         @test_throws KeyError scene.render_graph[:OIT]
 
         graph = default_render_graph(ssao = false, oit = true)
-        @test Scene(; render_graph = graph).render_graph === graph
+        scene = Scene(; render_graph = graph)
+        @test scene.render_graph === graph
+        nothing
     end
 
     with_theme(
@@ -42,6 +44,7 @@ using Makie: generate_buffers, default_render_graph
         @test custom[:SSAO1][:radius] == 0.5f0
         @test custom[:SSAO2][:blur] == 2
         @test custom[Symbol("OIT Render")][:transparency_weight_scale] == 1000.0f0
+        nothing
     end
 end
 
@@ -260,7 +263,7 @@ end
     end
 end
 
-function check_lowered_representation(graph, buffers, mapping)
+function check_lowered_representation(graph, buffers, mapping, availability)
     # lowered representation applies the mapping so that backends don't
     # have to deal with it
     lp = Makie.LoweredRenderGraph(graph)
@@ -308,6 +311,14 @@ function check_lowered_representation(graph, buffers, mapping)
         end
     end
     return
+end
+
+function blocked(remap, blocked_buffer_idxs...)
+    mask = typemax(UInt64)
+    for i in blocked_buffer_idxs
+        mask = mask & ~(UInt64(1) << (remap[i] - 1))
+    end
+    return mask
 end
 
 @testset "RenderGraph & Connections" begin
@@ -390,7 +401,7 @@ end
         b -+----------> b
            '-> b c ---> c
         =#
-    buffers, remap = generate_buffers(graph)
+    buffers, remap, availability = generate_buffers(graph)
     @test length(buffers) == 3 # 3 buffer textures are needed for transfers
     @test length(remap) == 4 # 4 connections map to them
     @test buffers[remap[1]] == graph.formats[1]
@@ -402,6 +413,12 @@ end
     # (2 c --> 3 c)     not allowed, incompatible types (int16)
     @test buffers[remap[4]] == graph.formats[1]
 
+    # between 1 -> 2: 1, 3 in use, 2 blocked by next transition
+    @test availability[1] == blocked(remap, 1, 2, 3)
+    @test availability[2] == blocked(remap, 1, 2, 3)
+    @test availability[3] == blocked(remap, 1, 2, 3, 4)
+    @test availability[4] == blocked(remap, 3, 4)
+
     # text connecting two nodes that each have connections
     connect!(graph, stage1, :b, stage5, :z)
 
@@ -412,32 +429,54 @@ end
         @test graph.stageio2idx[k] == v
     end
 
-    buffers, remap = generate_buffers(graph)
+    buffers, remap, availability = generate_buffers(graph)
     @test length(buffers) == 3
     @test length(remap) == 3
     @test buffers[remap[1]] == graph.formats[1]
     @test buffers[remap[2]] == graph.formats[2]
     @test buffers[remap[3]] == graph.formats[3]
 
-    check_lowered_representation(graph, buffers, remap)
+    @test availability[1] == blocked(remap, 1, 2, 3)
+    @test availability[2] == blocked(remap, 1, 2, 3)
+    @test availability[3] == blocked(remap, 1, 2, 3)
+    @test availability[4] == blocked(remap, 1, 3)
+
+    check_lowered_representation(graph, buffers, remap, availability)
 end
 
 function build_pipeline(connections...)
+    names = [Symbol(:stage, i) for i in 1:length(connections)+1]
+    return build_pipeline(names, connections...)
+end
+
+function build_pipeline(names::Union{Makie.Automatic, Vector{Symbol}} = Makie.automatic, connections...; connect_globally = false)
+    @assert length(names) == length(connections) + 1 "Must have one more name than connections. ($(length(names)) != $(length(connections) + 1))"
     graph = RenderGraph()
 
-    stages = [Makie.RenderStage(:stage1, outputs = first(connections))]
+    stages = [Makie.RenderStage(names[1], outputs = first(connections))]
     for i in 2:length(connections)
         stage = Makie.RenderStage(
-            Symbol(:stage, i),
+            names[i],
             inputs = connections[i - 1], outputs = connections[i]
         )
         push!(stages, stage)
     end
-    push!(stages, Makie.RenderStage(Symbol(:stage, length(connections) + 1), inputs = last(connections)))
-
+    push!(stages, Makie.RenderStage(names[end], inputs = last(connections)))
     push!(graph, stages...)
-    for i in eachindex(connections)
-        connect!(graph, stages[i], stages[i + 1])
+
+    if connect_globally
+        Ns = length(graph.stages)
+        for i in 1:(Ns - 1)
+            stage1 = graph.stages[i]
+            for j in (i + 1):Ns
+                stage2 = graph.stages[j]
+                connect!(graph, stage1, stage2)
+            end
+        end
+    else
+        for i in eachindex(connections)
+            connect!(graph, stages[i], stages[i + 1])
+        end
     end
 
     return graph
@@ -463,25 +502,29 @@ end
     @testset "sanity checks" begin
         # Nothing to generate in an empty graph
         graph = RenderGraph()
-        buffers, mapping = generate_buffers(graph)
+        buffers, mapping, availability = generate_buffers(graph)
         @test isempty(buffers)
         @test isempty(mapping)
+        @test isempty(availability)
 
         # no connections means no buffer usage
         push!(graph, Makie.PlotRenderStage())
         push!(graph, Makie.DisplayStage())
-        buffers, mapping = generate_buffers(graph)
+        buffers, mapping, availability = generate_buffers(graph)
         @test isempty(buffers)
         @test isempty(mapping)
+        @test only(availability) == typemax(UInt64)
 
         # direct connection between two stages without any type changes or reuse
         graph = RenderGraph()
         render = push!(graph, Makie.PlotRenderStage())
         display = push!(graph, Makie.DisplayStage())
         connect!(graph, render, display)
-        buffers, mapping = generate_buffers(graph)
+        buffers, mapping, availability = generate_buffers(graph)
         @test length(buffers) == 3
         @test length(mapping) == 3
+        @test length(availability) == 1
+
         @test buffers[mapping[graph.stageio2idx[(1, 1)]]] == Makie.get_output_format(render, :depth)
         @test buffers[mapping[graph.stageio2idx[(1, 2)]]] == Makie.get_output_format(render, :color)
         @test buffers[mapping[graph.stageio2idx[(1, 3)]]] == Makie.get_output_format(render, :objectid)
@@ -489,7 +532,9 @@ end
         @test buffers[mapping[graph.stageio2idx[(2, -2)]]] == Makie.get_input_format(display, :color)
         @test buffers[mapping[graph.stageio2idx[(2, -3)]]] == Makie.get_input_format(display, :objectid)
 
-        check_lowered_representation(graph, buffers, mapping)
+        @test availability[1] == blocked(mapping, 1, 2, 3)
+
+        check_lowered_representation(graph, buffers, mapping, availability)
     end
 
     @testset "Verify complete-output-usage check" begin
@@ -518,8 +563,9 @@ end
             @test length(graph.formats) == 5 # no reuse here
 
             # trans is not allowed to reuse anything from conn1, but :out is and should
-            buffers, mapping = generate_buffers(graph)
+            buffers, mapping, availability = generate_buffers(graph)
             @test length(buffers) == 4
+            @test length(availability) == 3
 
             # verify types (specifically the last one which should not pick Float32)
             for i in eachindex(conn1)
@@ -539,7 +585,11 @@ end
             @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs # :out does
             @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[2] # reuses Float16 buffer
 
-            check_lowered_representation(graph, buffers, mapping)
+            @test availability[1] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[2] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[3] == blocked(mapping, 4, 5)
+
+            check_lowered_representation(graph, buffers, mapping, availability)
 
             # retest with different buffer order in first stage
             reverse!(conn1)
@@ -557,8 +607,9 @@ end
             graph = build_pipeline(conn1, conn2, conn3)
             @test length(graph.formats) == 4
 
-            buffers, mapping = generate_buffers(graph)
+            buffers, mapping, availability = generate_buffers(graph)
             @test length(buffers) == 3
+            @test length(availability) == 3
 
             for i in eachindex(conn1)
                 @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
@@ -577,7 +628,11 @@ end
             @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[picked_idx]
             # ^ reuses Float32 buffer from conn1 (last in iteration 1, first in iteration 2)
 
-            check_lowered_representation(graph, buffers, mapping)
+            @test availability[1] == blocked(mapping, 1, 2, 3)
+            @test availability[2] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[3] == blocked(mapping, 3, 4)
+
+            check_lowered_representation(graph, buffers, mapping, availability)
 
             reverse!(conn1)
         end
@@ -595,8 +650,9 @@ end
             graph = build_pipeline(conn1, conn2, conn3)
             @test length(graph.formats) == 4
 
-            buffers, mapping = generate_buffers(graph)
+            buffers, mapping, availability = generate_buffers(graph)
             @test length(buffers) == 3
+            @test length(availability) == 3
 
             @test buffers[mapping[graph.stageio2idx[(1, 3 - picked_idx)]]] == BufferFormat(3, N0f8)
             @test buffers[mapping[graph.stageio2idx[(1, picked_idx)]]] == BufferFormat(3, Float32)
@@ -612,7 +668,11 @@ end
             @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs
             @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[picked_idx]
 
-            check_lowered_representation(graph, buffers, mapping)
+            @test availability[1] == blocked(mapping, 1, 2, 3)
+            @test availability[2] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[3] == blocked(mapping, 3, 4)
+
+            check_lowered_representation(graph, buffers, mapping, availability)
 
             reverse!(conn1)
         end
@@ -628,8 +688,9 @@ end
             graph = build_pipeline(conn1, conn2, conn3)
             @test length(graph.formats) == 5
 
-            buffers, mapping = generate_buffers(graph)
+            buffers, mapping, availability = generate_buffers(graph)
             @test length(buffers) == 4
+            @test length(availability) == 3
 
             @test buffers[mapping[graph.stageio2idx[(1, 1)]]] == conn1[1][2]
             @test buffers[mapping[graph.stageio2idx[(1, 2)]]] == BufferFormat(4, Float16)
@@ -647,7 +708,11 @@ end
             @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs
             @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[2]
 
-            check_lowered_representation(graph, buffers, mapping)
+            @test availability[1] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[2] == blocked(mapping, 1, 2, 3, 4, 5)
+            @test availability[3] == blocked(mapping, 4, 5)
+
+            check_lowered_representation(graph, buffers, mapping, availability)
 
             reverse!(conn1)
         end
@@ -666,8 +731,9 @@ end
                 @test length(graph.formats) == 6
 
                 # 2 reused
-                buffers, mapping = generate_buffers(graph)
+                buffers, mapping, availability = generate_buffers(graph)
                 @test length(buffers) == 4
+                @test length(availability) == 3
 
                 for i in 1:3
                     @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
@@ -694,7 +760,11 @@ end
                 @test (out1_idx == unique_buffer_idxs[2] && out2_idx == unique_buffer_idxs[picked_idx]) ||
                     (out2_idx == unique_buffer_idxs[2] && out1_idx == unique_buffer_idxs[picked_idx])
 
-                check_lowered_representation(graph, buffers, mapping)
+                @test availability[1] == blocked(mapping, 1, 2, 3, 4)
+                @test availability[2] == blocked(mapping, 1, 2, 3, 4, 5, 6)
+                @test availability[3] == blocked(mapping, 4, 5, 6)
+
+                check_lowered_representation(graph, buffers, mapping, availability)
 
                 reverse!(conn3)
             end
@@ -719,8 +789,9 @@ end
             # stage5 doesn't add anything new because it connects with stage1
             @test length(graph.formats) == 4
 
-            buffers, mapping = generate_buffers(graph)
+            buffers, mapping, availability = generate_buffers(graph)
             @test length(buffers) == 4
+            @test length(availability) == 4
 
             @test buffers[mapping[graph.stageio2idx[(1, 1)]]] == conn1[1][2]
             @test buffers[mapping[graph.stageio2idx[(1, 2)]]] == conn1[2][2]
@@ -731,60 +802,107 @@ end
             # unique index in buffers
             @test allunique(mapping)
 
-            check_lowered_representation(graph, buffers, mapping)
+            @test availability[1] == blocked(mapping, 1, 2, 3)
+            @test availability[2] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[3] == blocked(mapping, 1, 2, 3, 4)
+            @test availability[4] == blocked(mapping, 1, 2, 4)
+
+            check_lowered_representation(graph, buffers, mapping, availability)
 
             reverse!(conn1)
         end
     end
 
-    @testset "Reuse shared buffers" begin
-        conn1 = [:f8 => BufferFormat(3, N0f8), :f16 => BufferFormat(3, Float16), :f32 => BufferFormat(3, Float32)]
-        conn2 = [:trans => BufferFormat(3, N0f8)]
-        conn3 = [:out => BufferFormat(3, Float16)]
+    @testset "Parent - Child Buffer Reuse and Blocking" begin
 
-        for _ in 1:2
-            pipeline1 = build_pipeline(conn1)
-            buffers, mapping = generate_buffers(pipeline1)
-            @test length(buffers) == 3
-            for i in eachindex(conn1)
-                @test buffers[mapping[pipeline1.stageio2idx[(1, i)]]] == conn1[i][2]
+        # Parent Graph
+        pcons = [
+            [:f8 => BufferFormat(3, N0f8), :u16 => BufferFormat(2, UInt16)],
+            [:input => BufferFormat(4, N0f8)],
+            [:output => BufferFormat(4, N0f8)],
+            [:f8 => BufferFormat(3, N0f8), :i16 => BufferFormat(2, Int16)],
+        ]
+        parent = build_pipeline(
+            [:stage1, :stage2, :SceneProxy, :stage3, :stage4], pcons...;
+            connect_globally = true
+        )
+        buffers, mapping, availability = generate_buffers(parent)
+        _buffers = deepcopy(buffers)
+        @test length(buffers) == 5
+        @test length(availability) == 4
+        for (i, con) in enumerate(pcons)
+            for (j, (_, format)) in enumerate(con)
+                @test buffers[mapping[parent.stageio2idx[(i, j)]]] == format
+                @test buffers[mapping[parent.stageio2idx[(i+1, -j)]]] == format
             end
-
-            graph = build_pipeline(conn1, conn2, conn3)
-            @test length(graph.formats) == 5 # no reuse here
-
-            # trans is not allowed to reuse anything from conn1, but :out is and should
-            mapping = [mapping..., -1, -1]
-            availability = UInt64[0, 0, 7] # bit 1, 2, 4 corresponding to buffers 1, 2, 3 available in last transition
-            lg = Makie.LoweredRenderGraph(graph, buffers, mapping, availability)
-            @test length(buffers) == 4
-
-            # verify types (specifically the last one which should not pick Float32)
-            for i in eachindex(conn1)
-                @test buffers[mapping[graph.stageio2idx[(1, i)]]] == conn1[i][2]
-            end
-            @test buffers[mapping[graph.stageio2idx[(2, 1)]]] == conn2[1][2]
-            @test buffers[mapping[graph.stageio2idx[(3, 1)]]] == conn3[1][2]
-
-            # verify correct reuse
-            unique_buffer_idxs = [
-                mapping[graph.stageio2idx[(1, 1)]]
-                mapping[graph.stageio2idx[(1, 2)]]
-                mapping[graph.stageio2idx[(1, 3)]]
-                mapping[graph.stageio2idx[(2, 1)]]
-            ]
-            @test allunique(unique_buffer_idxs) # these do not reuse
-            @test mapping[graph.stageio2idx[(3, 1)]] in unique_buffer_idxs # :out does
-            @test mapping[graph.stageio2idx[(3, 1)]] == unique_buffer_idxs[2] # reuses Float16 buffer
-
-            check_lowered_representation(graph, buffers, mapping)
-
-            @test Set(mapping[1:3]) == Set(1:3)
-            @test buffers[mapping[1:3]] == pipeline1.formats
-
-            # retest with different buffer order in first stage
-            reverse!(conn1)
         end
+
+        @test availability[1] == blocked(mapping, 1, 2, 3)
+        @test availability[2] == blocked(mapping, 1, 2, 3, 4)
+        @test availability[3] == blocked(mapping, 1, 3, 4, 5)
+        @test availability[4] == blocked(mapping, 1, 4, 5)
+
+        check_lowered_representation(parent, buffers, mapping, availability)
+
+        plg = Makie.LoweredRenderGraph(parent)
+
+        # Child graph
+        # test name missmatch errors
+        con = [
+            :f8 => BufferFormat(4, N0f8),
+            :u16 => BufferFormat(2, UInt16),
+            :i16 => BufferFormat(2, Int16),
+        ]
+        ccons = [[:f8 => BufferFormat(4, N0f8)], con, [:f8 => BufferFormat(4, N0f8)]]
+        child = build_pipeline(
+            [:InputStage, :stage1, :stage2, :OutputStage], ccons...
+        )
+        @test_throws ErrorException Makie.mapping_in_scene_proxy(plg, child)
+
+        ccons = [[:input => BufferFormat(4, N0f8)], con, [:f8 => BufferFormat(4, N0f8)]]
+        child = build_pipeline(
+            [:InputStage, :stage1, :stage2, :OutputStage], ccons...
+        )
+
+        @test_throws ErrorException Makie.mapping_in_scene_proxy(plg, child)
+
+        # Now with correct names
+        ccons = [[:input => BufferFormat(4, N0f8)], con, [:output => BufferFormat(4, N0f8)]]
+        child = build_pipeline(
+            [:InputStage, :stage1, :stage2, :OutputStage], ccons...
+        )
+
+        # Vaildate blocking:
+        # :input (3) and :output (4) attach to SceneProxy -> fully blocked
+        # f8 (1) connects nodes before to after the SceneProxy -> fully blocked
+        # u16 (2) is only used before - available except for first transition
+        # i16 (5) is only used after - available except for last transition
+        availability = Makie.availability_in_scene_proxy(plg, child)
+
+        @test availability[1] == blocked(mapping, 1, 2, 3, 4)
+        @test availability[2] == blocked(mapping, 1, 3, 4)
+        @test availability[3] == blocked(mapping, 1, 3, 4, 5)
+
+        # first and last formats
+        mapping = Makie.mapping_in_scene_proxy(plg, child)
+        @test mapping[1] == plg.stages[3].inputs[1][2]
+        @test mapping[end] == plg.stages[3].outputs[1][2]
+
+        # test lowered child graph
+        clg = Makie.LoweredRenderGraph(child, buffers, mapping, availability)
+
+        @test length(clg.formats) == 6
+        @test clg.formats[1:5] == _buffers
+
+        for (j, (_, format)) in enumerate(pcons[2])
+            @test buffers[mapping[child.stageio2idx[(2, j)]]] == format
+            @test buffers[mapping[child.stageio2idx[(3, -j)]]] == format
+        end
+
+        # block buffers 1-6 manually because the child graph does not use all
+        # buffers set up by the parent (i.e. mapping doesn't target all)
+        @test availability[1] == typemax(UInt64) - 0b111111
+
     end
 end
 
@@ -962,33 +1080,22 @@ end
     end
 
     @testset "Lowering" begin
-        # global part
-        buffers, remap = generate_buffers(parent)
-        check_lowered_representation(parent, buffers, remap)
+        # parent
+        buffers, remap, availability = generate_buffers(parent)
+        check_lowered_representation(parent, buffers, remap, availability)
         @test length(buffers) == 4
         expected = Set([BufferFormat(2, UInt32), BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(4, N0f8, minfilter = :linear)])
         @test expected == Set(buffers)
         @test remap == [4, 3, 3, 1, 2]
 
-        _buffers, _remap = generate_buffers(parent)
+        plg = Makie.LoweredRenderGraph(parent)
+        _buffers = deepcopy(buffers)
+        _remap = deepcopy(remap)
 
-        # scene local + global
-        # Input/OutputStage is set up to use the same indices as the SceneProxy stage
-        # fill rest with -1 up to size of child.formats (i.e. not set yet)
-        remap = fill(-1, length(child.formats))
-        remap[child.stageio2idx[(1, 1)]] = _remap[parent.stageio2idx[(2, 1)]]
-        remap[child.stageio2idx[(1, 2)]] = _remap[parent.stageio2idx[(2, 2)]]
-        remap[child.stageio2idx[(1, 3)]] = _remap[parent.stageio2idx[(2, 3)]]
-        # The index of availability identifies a connection layer, i.e. index i
-        # is between nodes i and i+1. The value identifies available buffers.
-        # The first bit is buffers[1], etc, with 0 being unavailable.
-        # All buffers set by SceneProxy/Input/OutputStage are unavailable. All
-        # others are avaialble. Nonexistant buffers are unavailable.
-        # remap[i] == -1 means buffer available (exists, but not used)
-        init = mapreduce(i -> UInt64(remap[i] == -1) << (i - 1), (a, b) -> a | b, eachindex(buffers), init = UInt64(0))
-        availability = fill(init, length(child.stages) - 1)
-
-        lg = Makie.LoweredRenderGraph(child, buffers, remap, availability)
+        # child
+        availability = Makie.availability_in_scene_proxy(plg, child)
+        remap = Makie.mapping_in_scene_proxy(plg, child)
+        clg = Makie.LoweredRenderGraph(child, buffers, remap, availability)
 
         # Did not destroy things set up by parent
         for i in eachindex(_buffers)
@@ -998,10 +1105,14 @@ end
             @test remap[child.stageio2idx[(1, i)]] == _remap[parent.stageio2idx[(2, i)]]
         end
 
-        @test length(buffers) == 5
+        @test length(clg.formats) == 5
         expected = Set([BufferFormat(2, UInt32), BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(4, Float16, minfilter = :linear), BufferFormat(1, N0f8)])
         @test expected == Set(buffers)
         @test remap == [3, 2, 1, 5, 4]
-        # TODO: check connections more explicitly
+
+        @test clg.availability[1] == blocked(remap, 1, 2, 3)
+        @test clg.availability[2] == blocked(remap, 1, 2, 3)
+        @test clg.availability[3] == blocked(remap, 1, 2, 3, 4, 5)
+        @test clg.availability[4] == blocked(remap, 1, 2, 3, 4, 5)
     end
 end

@@ -27,6 +27,7 @@ Base.getindex(s::LoweredStage, key::Symbol) = getindex(s.attributes, key)
 struct LoweredRenderGraph
     stages::Vector{LoweredStage}
     formats::Vector{BufferFormat}
+    availability::Vector{UInt64}
 end
 
 """
@@ -39,20 +40,18 @@ they are free to be reused. RenderStages directly refer to these buffers here, a
 they drop information about which buffer formats they originally wanted.
 """
 LoweredRenderGraph(graph::RenderGraph) = init_render_graph!(LoweredRenderGraph(), graph)
-LoweredRenderGraph() = LoweredRenderGraph(LoweredStage[], BufferFormat[])
-LoweredRenderGraph(buffers::Vector{BufferFormat}) = LoweredRenderGraph(LoweredStage[], buffers)
-
-function LoweredRenderGraph(graph::RenderGraph, buffers::Vector{BufferFormat}, mapping::Vector{Int})
-    return LoweredRenderGraph(apply_remapping(graph, mapping), buffers)
-end
+LoweredRenderGraph() = LoweredRenderGraph(LoweredStage[], BufferFormat[], UInt64[])
+LoweredRenderGraph(buffers::Vector{BufferFormat}) = LoweredRenderGraph(LoweredStage[], buffers, UInt64[])
 
 function LoweredRenderGraph(graph::RenderGraph, buffers::Vector{BufferFormat}, remap::Vector{Int}, availability::Vector{UInt64})
     return init_render_graph!(LoweredRenderGraph(buffers), graph, remap, availability)
 end
 
 function init_render_graph!(low::LoweredRenderGraph, graph::RenderGraph)
-    buffers, mapping = generate_buffers(graph, low.formats)
+    buffers, mapping, availability = generate_buffers(graph, low.formats)
     apply_remapping!(low.stages, graph, mapping)
+    resize!(low.availability, length(low.stages) - 1)
+    copyto!(low.availability, availability)
     return low
 end
 
@@ -61,16 +60,20 @@ function init_render_graph!(low::LoweredRenderGraph, graph::RenderGraph, remap::
     tasks = prepare_buffer_processing(graph)
     optimize_buffers!(low.formats, remap, availability, graph, tasks)
     apply_remapping!(low.stages, graph, remap)
+    resize!(low.availability, length(low.stages) - 1)
+    copyto!(low.availability, view(availability, 2:(length(availability) - 1)))
     return low
 end
 
 function validate_render_graph(graph::RenderGraph, buffers::Vector{BufferFormat}, remap::Vector{Int}, availability::Vector{UInt64})
     validate_render_graph(graph)
+    graph.stages[1].name === :InputStage || error("Initialization with availability assumes a scene render graph with an InputStage as the first element.")
+    graph.stages[end].name === :OutputStage || error("Initialization with availability assumes a scene render graph with an OutputStage as the last element.")
     length(remap) == length(graph.formats) || error("The format -> buffer mapping must have as many entries as `graph.formats`")
     maximum(remap; init = 0) <= length(buffers) || error("The format -> buffer mapping must not reference buffers that do not exist. ($(length(buffers)) exist, $(maximum(remap)) referenced)")
     length(availability) == max(0, length(graph.stages) - 1) || error("availability must have one entry per stage transition.")
-    maxval = (UInt64(1) << length(buffers)) - 1 # bits 1..length are 1
-    maximum(availability; init = UInt64(0)) <= maxval || error("availability must not mark buffers available that do not exist. (Entries must be <= $maxval, found $(maximum(availability))).")
+    maxval = typemax(UInt64) - ((UInt64(1) << length(buffers)) - 1) # bits 1..length are 1
+    maximum(availability; init = typemax(UInt64)) >= maxval || error("availability must mark all future buffers available. (Entries must be >= $maxval, found $(maximum(availability))).")
     return
 end
 
@@ -256,11 +259,11 @@ function optimize_buffers!(buffers::Vector{BufferFormat}, graph::RenderGraph, ta
     remap = fill(-1, length(formats))
     # Logs availability of buffers between each stage. buffers[i] is available
     # between stage n and n+1 if availability[n] & (1 << (i-1)) > 0
-    availability = fill(UInt64(0), max(0, length(stages) - 1))
+    availability = fill(typemax(UInt64), max(0, length(stages) - 1))
 
     optimize_buffers!(buffers, remap, availability, graph, tasks)
 
-    return buffers, remap
+    return buffers, remap, availability
 end
 
 # mark buffer `buffer_idx` as available for the given range of transitions
@@ -303,11 +306,12 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             push!(buffers, format)
             remap[format_idx] = length(buffers)
             changed_buffers = true
+            mark_buffer_unavailable!(availability, 1:(N - 1), length(buffers))
         else
             # search for reusable buffer.
             # If bit i is 1 for all transition from start to stop, then buffer i
             # is available for reuse in that region.
-            mask = ~UInt64(0)
+            mask = (UInt64(1) << length(buffers)) - 1
             for i in start:(stop - 1)
                 mask = mask & availability[i]
             end
@@ -322,8 +326,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
                 # at any coordinate, the buffer written to must not be the same as
                 # the buffer being read. So the blocked connection slots extend to
                 # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
-                mark_buffer_available!(availability, 1:(start - 2), f)
-                mark_buffer_available!(availability, (stop + 1):length(availability), f)
+                mark_buffer_unavailable!(availability, max(1, start - 1) : min(N - 1, stop), f)
                 changed_buffers = true
             end
         end
@@ -332,6 +335,8 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
     # remove handled tasks
     filter!(t -> remap[t[3]] == -1, tasks)
 
+    # debug_buffer_optimization(buffers, availability)
+
     for (start, stop, format_idx) in tasks
         format = formats[format_idx]
 
@@ -339,11 +344,12 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             push!(buffers, format)
             remap[format_idx] = length(buffers)
             changed_buffers = true
+            mark_buffer_unavailable!(availability, 1:(N - 1), length(buffers))
         else
             # search for reusable buffer.
             # If bit i is 1 for all transition from start to stop, then buffer i
             # is available for reuse in that region.
-            mask = ~UInt64(0)
+            mask = (UInt64(1) << length(buffers)) - 1
             for i in start:(stop - 1)
                 mask = mask & availability[i]
             end
@@ -375,7 +381,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
                     changed_buffers = changed_buffers || (new_format != buffers[best_idx])
                     buffers[best_idx] = new_format
                     remap[format_idx] = best_idx
-                    mark_buffer_unavailable!(availability, max(1, start - 1):min(stop, N - 1), best_idx)
+                    mark_buffer_unavailable!(availability, max(1, start - 1):min(N - 1, stop), best_idx)
                     continue
                 end
             end
@@ -389,13 +395,87 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             # at any coordinate, the buffer written to must not be the same as
             # the buffer being read. So the blocked connection slots extend to
             # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
-            mark_buffer_available!(availability, 1:(start - 2), f)
-            mark_buffer_available!(availability, (stop + 1):length(availability), f)
+            mark_buffer_unavailable!(availability, max(1, start - 1) : min(N-1, stop), f)
             changed_buffers = true
         end
     end
 
     return changed_buffers
+end
+
+function availability_in_scene_proxy(parent::LoweredRenderGraph, child::RenderGraph)
+    #         [A] - [B] - [C]               scene render graph
+    # [pre] - [ Scene Proxy ] - [post]      screen render graph
+    #       1                 2
+    # If a buffer in the screen render graph is blocked at slot 1 AND 2 it must
+    # persist through the scene render stages and therefore can not be reused.
+    # If a buffer is blocked at 1 but not 2, it does not need to persist. It
+    # just can't be used in the [pre] - [A] transition. Same goes for 2 blocked,
+    # but not 1.
+
+    proxy_idx = findfirst(stage -> stage.name === :SceneProxy, parent.stages)
+    isnothing(proxy_idx) && error("Parent LoweredRenderGraph must contain a SceneProxy.")
+    child.stages[1].name === :InputStage || error("Child RenderGraph must start with an InputStage.")
+    child.stages[end].name === :OutputStage || error("Child RenderGraph must end with an OutputStage.")
+    input_format_indices = parent.stages[proxy_idx].inputs
+    output_format_indices = parent.stages[proxy_idx].outputs # name => index array
+
+    Ns = length(child.stages)
+    Ns < 3 && error("Child RenderGraph must have at least 3 stages")
+    avail = parent.availability
+    available_before = proxy_idx > 1 ? avail[proxy_idx - 1] : typemax(UInt64)
+    available_after = proxy_idx <= Ns - 1 ? avail[proxy_idx] : typemax(UInt64)
+
+    # inputs/outputs of scene proxy are never available
+    exclude = sum(UInt64(1) << (i - 1) for (k, i) in input_format_indices)
+    exclude |= sum(UInt64(1) << (i - 1) for (k, i) in output_format_indices)
+    available_before = available_before & (~exclude)
+    available_after = available_after & (~exclude)
+
+    availability = fill(available_before | available_after, Ns - 1)
+    availability[1] = available_before # InputStage -> scene stage (1)
+    availability[end] = available_after # scene stage -> OutputStage (2)
+
+    return availability
+end
+
+function mapping_in_scene_proxy(parent::LoweredRenderGraph, child::RenderGraph)
+    idx = findfirst(stage -> stage.name === :SceneProxy, parent.stages)::Int
+    input_format_indices = parent.stages[idx].inputs
+    output_format_indices = parent.stages[idx].outputs # name => index array
+    input_stage = child.stages[1]
+    output_stage = child.stages[end]
+
+    issubset(keys(input_stage.outputs), first.(input_format_indices)) || error(
+        "Outputs of the `InputStage` ($(keys(input_stage.outputs))) must be a subset" *
+        " of the inputs of the associated SceneProxyStage $(first.(input_format_indices))."
+    )
+    issubset(keys(output_stage.inputs), first.(output_format_indices)) || error(
+        "Inputs of the `OutputStage` ($(keys(output_stage.inputs))) must be a subset" *
+        " of the outputs of the associated SceneProxyStage $(first.(output_format_indices))."
+    )
+
+    # get format -> buffer mappings set by screen graph
+    Ns = length(child.stages)
+    mapping = fill(-1, length(child.formats))
+    for (stage_idx, name2idx, ports, sign) in (
+            (1, input_stage.outputs, input_format_indices, 1),
+            (Ns, output_stage.inputs, output_format_indices, -1),
+        )
+        for (name, buffer_idx) in ports
+            slot = get(name2idx, name, 0)
+            format_idx = get(child.stageio2idx, (stage_idx, sign * slot), 0)
+            iszero(format_idx) && continue
+            available = parent.formats[buffer_idx]
+            required = child.formats[format_idx]
+            if required != available
+                error("SceneProxy $(sign > 0 ? "output" : "input") buffer $name does not match the scene graph's format requirements.")
+            end
+            mapping[format_idx] = buffer_idx
+        end
+    end
+
+    return mapping
 end
 
 function debug_buffer_optimization(buffers, availability)

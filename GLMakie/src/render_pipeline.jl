@@ -258,47 +258,12 @@ end
 
 function set_scene_render_plan!(render_plan::GLRenderPlan, screen, graph)
     screen_render_graph = screen.render_context.render_plan.parent
-    idx = findfirst(stage -> stage.name === :SceneProxy, screen_render_graph.stages)::Int
-    input_format_indices = screen_render_graph.stages[idx].inputs
-    output_format_indices = screen_render_graph.stages[idx].outputs # name => index array
-    input_stage = graph.stages[1]
-    output_stage = graph.stages[end]
 
     # extract format -> buffer mapping, availability
+    availability = Makie.availability_in_scene_proxy(screen_render_graph, graph)
 
-    # Only reuse scene scratch buffers. Screen stages can hold buffers live
-    # across the SceneProxy without passing them as scene inputs or outputs.
-    # TODO: Buffers that are used only before or after the SceneProxy can be
-    # reused. So reuse them. (This probably requires extra information in the
-    # LoweredRenderGraph. Otherwise we won't know if a buffer is persistent
-    # across the SceneProxy or if it can be written to.)
-    init = (UInt64(1) << length(screen_render_graph.formats)) - 1
-    for stage in screen_render_graph.stages
-        for (_, buffer_idx) in Iterators.flatten((stage.inputs, stage.outputs))
-            init &= ~(UInt64(1) << (buffer_idx - 1))
-        end
-    end
-    mapping = fill(-1, length(graph.formats))
-    Ns = length(graph.stages)
-
-    for (stage_idx, name2idx, ports, sign) in (
-            (1, input_stage.outputs, input_format_indices, 1),
-            (Ns, output_stage.inputs, output_format_indices, -1),
-        )
-        for (name, buffer_idx) in ports
-            slot = get(name2idx, name, 0)
-            format_idx = get(graph.stageio2idx, (stage_idx, sign * slot), 0)
-            iszero(format_idx) && continue
-            available = screen_render_graph.formats[buffer_idx]
-            required = graph.formats[format_idx]
-            if required != available
-                error("SceneProxy $(sign > 0 ? "output" : "input") buffer $name does not match the scene graph's format requirements.")
-            end
-            mapping[format_idx] = buffer_idx
-        end
-    end
-
-    availability = fill(init, Ns - 1)
+    # get format -> buffer mappings set by screen graph
+    mapping = Makie.mapping_in_scene_proxy(screen_render_graph, graph)
 
     # Generate lowered representation. This may add or change buffers that are
     # flagged as available. As a result we may need to replace buffers in the
