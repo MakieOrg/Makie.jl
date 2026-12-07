@@ -6,6 +6,13 @@ child scenes or plots.
 """
 insert_scene!(screen, scene) = nothing
 
+struct SceneRenderGraphDefaults
+    ssao::Bool
+    oit::Bool
+    ssao_attributes::NamedTuple
+    oit_attributes::NamedTuple
+end
+
 """
     Scene TODO document this
 
@@ -79,9 +86,9 @@ mutable struct Scene <: AbstractScene
     current_screens::Vector{MakieScreen}
 
     """
-    Controls how the scene renders in GLMakie
+    Controls how the scene renders in GLMakie. The default graph is built on first access.
     """
-    render_graph::RenderGraph
+    @atomic render_graph::Union{RenderGraph, SceneRenderGraphDefaults}
 
     # Attributes
     backgroundcolor::Observable{RGBAf}
@@ -107,7 +114,7 @@ mutable struct Scene <: AbstractScene
             theme::Attributes,
             children::Vector{Scene},
             current_screens::Vector{MakieScreen},
-            render_graph::RenderGraph,
+            render_graph::Union{RenderGraph, SceneRenderGraphDefaults},
             backgroundcolor::Observable{RGBAf},
             visible::Observable{Bool},
             lights::Vector;
@@ -177,7 +184,29 @@ mutable struct Scene <: AbstractScene
     end
 end
 
+@inline function Base.getproperty(scene::Scene, name::Symbol)
+    if name === :render_graph
+        return scene_render_graph(scene)
+    elseif name === :px_area
+        @warn "`.px_area` got renamed to `.viewport`, and means the area the scene maps to in device independent units, not pixels. Note, `size(scene) == widths(scene.viewport[])`"
+        return getfield(scene, :viewport)
+    end
+    return getfield(scene, name)
+end
+
+function scene_render_graph(scene::Scene)
+    settings = @atomic :acquire scene.render_graph
+    settings isa RenderGraph && return settings
+
+    graph = default_render_graph(; settings.ssao, settings.oit, settings.ssao_attributes, settings.oit_attributes)
+    previous, installed = @atomicreplace scene.render_graph settings => graph
+    return installed ? graph : previous::RenderGraph
+end
+
 function Base.setproperty!(x::Scene, f::Symbol, v)
+    if f === :render_graph
+        return @atomic :release x.render_graph = v::RenderGraph
+    end
     ty = fieldtype(Scene, f)
     if ty <: Observable
         # Yikes, Base calls convert which wraps the type as an Observable and
@@ -350,17 +379,15 @@ function Scene(;
         clear = convert(Observable{Bool}, clear)
     end
 
-    render_graph = let
-        x = to_value(m_theme[:render_graph])
-        if x isa RenderGraph
-            x
-        else
-            default_render_graph(;
-                ssao = to_value(m_theme[:ssao]), oit = to_value(m_theme[:oit]),
-                ssao_attributes = to_value(m_theme[:ssao_attributes]),
-                oit_attributes = to_value(m_theme[:oit_attributes]),
-            )
-        end
+    render_graph = to_value(m_theme[:render_graph])
+    if !(render_graph isa RenderGraph)
+        ssao = to_value(m_theme[:ssao])
+        oit = to_value(m_theme[:oit])
+        render_graph = SceneRenderGraphDefaults(
+            ssao, oit,
+            ssao ? (; to_value(m_theme[:ssao_attributes])...) : (;),
+            oit ? (; to_value(m_theme[:oit_attributes])...) : (;),
+        )
     end
 
     scene = Scene(

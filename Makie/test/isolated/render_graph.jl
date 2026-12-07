@@ -14,6 +14,11 @@ using Makie: generate_buffers, default_render_graph
     @test Scene().render_graph[Symbol("OIT Render")].attributes[:transparency_weight_scale] == 1000.0f0
     @test_throws KeyError Scene().render_graph[:SSAO1]
 
+    scene = Scene()
+    @test getfield(scene, :render_graph, :acquire) isa Makie.SceneRenderGraphDefaults
+    @test scene.render_graph === scene.render_graph
+    @test scene.render_graph !== Scene().render_graph
+
     with_theme(ssao = true, oit = false) do
         scene = Scene()
         @test scene.render_graph[:SSAO1].attributes[:radius] == 0.5f0

@@ -49,6 +49,8 @@ end
 add_depth_estimate!(@nospecialize(::Scene), @nospecialize(::Plot)) = nothing
 function add_depth_estimate!(@nospecialize(scene::Scene), @nospecialize(plot::PrimitivePlotTypes))
     haskey(plot.attributes, :depth_estimate) && return
+    add_input!(plot, :in3Dscene, scene.compute[:is3D]::Computed)
+
     # Expensive estimate based on center of data limits considering all
     # transformation and projection steps
     map!(plot, :data_limits, :center) do bbox
