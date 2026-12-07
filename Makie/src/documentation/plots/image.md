@@ -64,16 +64,19 @@ index along x like in `heatmap`.
 The pixel `image[1, 1]` always sits at the start of the x and y ranges. Which
 corner of the screen that is depends on the axis: the `yreversed = true` axis
 that `image` creates puts it at the top left. If your matrix stores its pixels
-starting from a different corner, do not reorder the data; set the axis
-directions to match how it is stored:
+starting from a different corner, you can reorder the data with functions like
+`reverse` or `permutedims` so it shows upright. The axis ticks then count the
+pixels of the reordered copy, not the indices of your original matrix. To keep
+the ticks matching the original indices, leave the data as it is and set the
+axis directions to match how it is stored:
 
 - rows stored from bottom to top: `axis = (; yreversed = false)`
 - pixels within a row stored from right to left: `axis = (; xreversed = true)`
 - first index along x instead of y: `transpose = false`, combined with the
   two settings above as needed
 
-None of these settings copies the image data. With `image!` into an existing
-axis, set `xreversed` and `yreversed` on that axis instead.
+These settings also avoid copying the image data. With `image!` into an
+existing axis, set `xreversed` and `yreversed` on that axis instead.
 
 Below is a downscaled cow rendered with four combinations of these settings.
 Each cell is labelled with its `(i, j)` index in the matrix. Only the first
