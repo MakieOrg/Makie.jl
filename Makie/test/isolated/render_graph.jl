@@ -1011,7 +1011,7 @@ end
                 :Render, Dict{Symbol, Int}(), BufferFormat[],
                 Dict(:depth => 1, :color => 2, :objectid => 3),
                 [BufferFormat(1, BFT.depth24), BufferFormat(4, N0f8), BufferFormat(2, UInt32)],
-                transparency = false
+                ssao = Makie.FilterAny, transparency = Makie.FilterFalse
             )
             @test child.stages[5] == RenderStage(
                 Symbol("OIT Render"), Dict{Symbol, Int}(), BufferFormat[],

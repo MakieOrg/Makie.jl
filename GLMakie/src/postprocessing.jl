@@ -2,6 +2,8 @@
 # Utilities
 ################################################################################
 
+using Makie: FilterOptions, compare
+
 struct PostprocessPrerender end
 
 function (sp::PostprocessPrerender)()
@@ -45,16 +47,6 @@ end
 struct RenderPass{Name} <: GLRenderStage
     robj::RenderObject
 end
-
-
-@enum FilterOptions begin
-    FilterFalse = 0
-    FilterTrue = 1
-    FilterAny = 2
-end
-compare(val::Bool, filter::FilterOptions) = (filter == FilterAny) || (val == Int(filter))
-compare(val::Integer, filter::FilterOptions) = (filter == FilterAny) || (val == Int(filter))
-
 
 # TODO: What's a good place for these?
 struct StandardPrerender end
@@ -421,32 +413,37 @@ struct RenderPlots{Pre} <: GLRenderStage
     prerender::Pre
 end
 
-function variant_name(ssao::FilterOptions, transparency::FilterOptions)
-    return Symbol(:render_, Int(ssao), Int(transparency))
-end
+# function variant_name(ssao::FilterOptions, transparency::FilterOptions)
+#     return Symbol(:render_, Int(ssao), Int(transparency))
+# end
 
 function RenderPlots(
-        parent, robj_target_stage;
+        parent, robj_target_stage, variant;
         clear = Pair{Int, Vec4f}[], prerender = StandardPrerender()
     )
     # Passes with different filters can use the same shader outputs.
-    ssao = FilterOptions(get(parent.attributes, :ssao, 2))
-    transparency = FilterOptions(get(parent.attributes, :transparency, 2))
+    ssao = Makie.to_filter_option(get(parent.attributes, :ssao, 2))
+    transparency = Makie.to_filter_option(get(parent.attributes, :transparency, 2))
     # name of the instructions we run to render a RenderObject
-    variant = variant_name(ssao, transparency)
+    # variant = variant_name(ssao, transparency)
     return RenderPlots(clear, ssao, transparency, robj_target_stage, variant, prerender)
 end
 
-construct(::Val{:Render}, screen, inputs, parent) = RenderPlots(parent, "#define DEFAULT_TARGET")
+function construct(::Val{:Render}, screen, inputs, parent)
+    return RenderPlots(parent, "#define DEFAULT_TARGET", :default_render)
+end
 
 function construct(::Val{Symbol("SSAO Render")}, screen, inputs, parent)
-    return RenderPlots(parent, "#define SSAO_TARGET", clear = [3 => Vec4f(0), 4 => Vec4f(0)])
+    return RenderPlots(parent, "#define SSAO_TARGET", :ssao_render, clear = [3 => Vec4f(0), 4 => Vec4f(0)])
 end
 
 function construct(::Val{Symbol("OIT Render")}, screen, inputs, parent)
     # HDR_color containing sums clears to 0
     # OIT_weight containing products clears to 1
-    return RenderPlots(parent, "#define OIT_TARGET", clear = [1 => Vec4f(0), 3 => Vec4f(1)], prerender = OITPrerender())
+    return RenderPlots(
+        parent, "#define OIT_TARGET", :oit_render,
+        clear = [1 => Vec4f(0), 3 => Vec4f(1)], prerender = OITPrerender()
+    )
 end
 
 function contains_robj_variant(glscene, name::Symbol)
@@ -518,10 +515,7 @@ function construct(::Val{:OIT}, screen, inputs, parent)
         glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE)
     end
     robj = PostProcessRenderObject(screen, inputs, shader, prerender = prerender)
-
-    ssao = FilterOptions(get(parent.attributes, :ssao, 2))
-    transparency = FilterOptions(get(parent.attributes, :transparency, 2))
-    return OITResolve(robj, variant_name(ssao, transparency))
+    return OITResolve(robj, :oit_render)
 end
 
 function run_stage(screen, framebuffer, glscene, stage::OITResolve, parent)

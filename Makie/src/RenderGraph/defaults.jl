@@ -110,6 +110,18 @@ function SceneClearStage()
     )
 end
 
+@enum FilterOptions begin
+    FilterFalse = 0
+    FilterTrue = 1
+    FilterAny = 2
+end
+
+to_filter_option(x::Integer) = FilterOptions(x)
+to_filter_option(x::FilterOptions) = x
+
+compare(val::Bool, filter::FilterOptions) = (filter == FilterAny) || (val == Int(filter))
+compare(val::Integer, filter::FilterOptions) = (filter == FilterAny) || (val == Int(filter))
+
 """
     PlotRenderStage([; fxaa, ssao, oit])
 
@@ -117,7 +129,8 @@ Renders plots with depth, color and objectid outputs.
 
 Optionally `fxaa`, `ssao` and `oit` can be set to true or false to filter plots
 with the respective `fxaa`, `ssao` and `transparency` attribute values. By
-default any value passes.
+default any value passes. They can also be set to `FilterTrue, FilterFalse` or
+`FilterAny`, the later of which explicitly passes any value.
 """
 function PlotRenderStage(; kwargs...)
     outputs = [
@@ -342,15 +355,16 @@ function default_render_graph(; ssao = false, oit = true, ssao_attributes = (;),
     if ssao
         render1 = push!(graph, SSAOPlotRenderStage(ssao = true, transparency = false))
         _ssao = push!(graph, SSAOStage(; ssao_attributes...))
-        render2 = push!(graph, PlotRenderStage(ssao = false, transparency = false))
-    else
-        render2 = push!(graph, PlotRenderStage(transparency = false))
     end
+    # if we have a dedicated ssao stage, only render non-ssao here
+    # if we have a dedicated oit stage, skip transparency = true plots, otherwise include them
+    render2 = push!(graph, PlotRenderStage(
+        ssao = ssao ? FilterFalse : FilterAny,
+        transparency = oit ? FilterFalse : FilterAny
+    ))
     if oit
         render3 = push!(graph, TransparentPlotRenderStage(; oit_attributes...))
         _oit = push!(graph, OITStage())
-    else
-        render3 = push!(graph, PlotRenderStage(transparency = true))
     end
     # Note for future:
     # For scene clipping, transformation, etc a stage could be added before
@@ -372,8 +386,6 @@ function default_render_graph(; ssao = false, oit = true, ssao_attributes = (;),
     if oit
         connect!(graph, render3, _oit)
         connect!(graph, _oit, output, :color)
-    else
-        connect!(graph, render3, output, :color)
     end
     connect!(graph, :objectid)
     connect!(graph, :depth)
