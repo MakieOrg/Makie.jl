@@ -248,12 +248,13 @@ Plots an image on a rectangle bounded by `x` and `y`.
     the first index along y and the second along x, the usual image layout
     (`FileIO.load`, NumPy, OpenCV): `image[i, j]` is the pixel in row `i` and
     column `j`. With `transpose = false` the first index runs along x and the
-    second along y, like in `heatmap`. The pixel `image[1, 1]` always sits at the start of the x
-    and y ranges.
+    second along y, like in `heatmap`. The pixel `image[1, 1]` always sits at
+    the start of the x and y ranges.
 
-    `image` sets `yreversed = true` when it creates the axis, so that rows go
-    down. Use `xreversed` and `yreversed` on the axis to show matrices stored
-    with a different corner first.
+    `image` sets `yreversed = true` and `aspect = DataAspect()` when it creates
+    the axis, so that rows go down and pixels are square. Use `xreversed` and
+    `yreversed` on the axis to show matrices stored with a different corner
+    first.
     """
     transpose = true
     """

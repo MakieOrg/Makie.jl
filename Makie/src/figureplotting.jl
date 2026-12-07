@@ -173,7 +173,7 @@ struct FigureOnly end
 
 function preferred_axis_attributes(::Type{Axis}, plot::Image)
     # Image rows run down, so a y-up axis would show images upside down.
-    return (yreversed = true,)
+    return (yreversed = true, aspect = DataAspect())
 end
 
 function _preferred_axis_attributes(::Type{Block}, plot::Plot) where {Block}

@@ -455,6 +455,7 @@ end
         for transpose in (false, true)
             _, ax, p = image(rect_mat; transpose)
             @test (ax.xreversed[], ax.yreversed[]) === (false, true)
+            @test ax.aspect[] isa DataAspect
             @test p.transpose[] === transpose
         end
         @test_throws "`transpose` must be a Bool, got :yes" image(rect_mat; transpose = :yes)
@@ -466,6 +467,7 @@ end
         image!(existing_ax, rand(3, 5))
         @test existing_ax.xreversed[] === false
         @test existing_ax.yreversed[] === false
+        @test existing_ax.aspect[] === nothing
     end
 
     @testset "image_dims_to_xy" begin
