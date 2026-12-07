@@ -1662,24 +1662,9 @@ function add_theme!(plot::Plot{Func}, attr, scene, exclude, kwargs, cycle) where
     # update anything that's an input and not excluded
     for (i, key) in enumerate(attr.merged_keys)
         if !(key in exclude) && haskey(graph.inputs, key)
-            maybe_obs = defaults[i]
-            if maybe_obs isa Observable
-                on(x -> update!(graph, key => x), plot, maybe_obs)
-                # We can get an Observable from kwargs, theme overwrite or theme
-                # inheritance. The latter may add an in-between `map(inherit.callback, obs)`
-                # We need to track the related ObserverFunction for cleanup. To find
-                # it we check that the attribute could be inherited and looks like it
-                # came from inherit_default. (This is hopefully good enough)
-                if attr.defaults[i] isa Inherit
-                    cb = attr.defaults[i].callback
-                    if cb !== identity && length(maybe_obs.inputs) == 1 && maybe_obs.inputs[1].f.f === cb
-                        push!(plot.deregister_callbacks, only(maybe_obs.inputs))
-                    end
-                end
-                val = to_value(maybe_obs)
-            else
-                val = maybe_obs
-            end
+            # We can only get an Observable from user passed kwargs, which already
+            # got connected in add_from_kwargs!. So here we just update values.
+            val = to_value(defaults[i])
 
             # Skipping setproperty/setindex from ComputePipeline to
             # avoid type inference for val.
@@ -1805,12 +1790,7 @@ function inherit_default(inherit::Inherit, scene_theme)
     if result isa Inherit # nested inherit
         return inherit_default(result, scene_theme)
     end
-    if result isa Observable
-        # keep this in line with add_theme!()'s checks
-        return inherit.callback === identity ? result : map(inherit.callback, result)
-    else
-        return inherit.callback(result)
-    end
+    return inherit.callback(to_value(result))
 end
 
 function inherit_default(theme, fallback, key::Symbol, keys::Symbol...)
