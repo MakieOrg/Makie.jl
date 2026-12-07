@@ -21,11 +21,12 @@ may be irregularly spaced. The axis is not constrained to a particular aspect
 ratio.
 
 Use [`image`](@ref) for pictures and other rasters stored row by row, like the
-output of `FileIO.load`. It runs the first index along y, reverses the y axis
-so the first row is at the top and keeps the pixels square, so the picture
-appears upright and undistorted without further settings. Its `x` and `y`
-arguments give the outer edges of the whole image, and the pixels are always
-evenly spaced between them. The [`image`](@ref) documentation compares both in more detail.
+output of `FileIO.load`. It runs the first index along y. When `image`
+creates the axis, it also sets `yreversed = true` and `aspect = DataAspect()`
+as hints, so the picture appears upright and undistorted; an existing axis
+keeps its own settings. Its `x` and `y` arguments give the outer edges of the
+whole image, and the pixels are always evenly spaced between them. The
+[`image`](@ref) documentation compares both in more detail.
 
 ### Two vectors and a matrix
 
