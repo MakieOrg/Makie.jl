@@ -21,12 +21,14 @@ may be irregularly spaced. The axis is not constrained to a particular aspect
 ratio.
 
 Use [`image`](@ref) for pictures and other rasters stored row by row, like the
-output of `FileIO.load`. With its default `transpose = true` it runs the
-first index along y. When `image` creates the axis, it also sets `yreversed = true` and `aspect = DataAspect()`
+output of `FileIO.load`. `image` has a `transpose` attribute that `heatmap`
+lacks. Its default `image(...; transpose = true)` runs the first index along
+y, and `transpose = false` gives the same layout as `heatmap`. When `image`
+creates the axis, it also sets `yreversed = true` and `aspect = DataAspect()`
 as hints, so the picture appears upright and undistorted; an existing axis
-keeps its own settings. Its `x` and `y` arguments give the outer edges of the
-whole image, and the pixels are always evenly spaced between them. The
-[`image`](@ref) documentation compares both in more detail.
+keeps its own settings. The `x` and `y` arguments of `image` give the outer
+edges of the whole image, and the pixels are always evenly spaced between
+them. The [`image`](@ref) documentation compares both in more detail.
 
 ### Two vectors and a matrix
 
