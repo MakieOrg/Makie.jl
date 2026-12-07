@@ -1022,7 +1022,8 @@ end
             @test child.stages[6] == RenderStage(
                 :OIT,
                 Dict(:color_sum => 1, :transmittance => 2), [BufferFormat(4, Float16), BufferFormat(1, N0f8)],
-                Dict(:color => 1), [BufferFormat(4, N0f8)]
+                Dict(:color => 1), [BufferFormat(4, N0f8)],
+                transparency = true
             )
             @test child.stages[7] == RenderStage(
                 :OutputStage,
