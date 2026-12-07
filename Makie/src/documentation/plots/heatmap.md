@@ -12,6 +12,21 @@ Colorbar(f[1, 2], p)
 f
 ```
 
+### Heatmap or image
+
+Use `heatmap` for values sampled on a grid, typically computed as
+`[f(x, y) for x in xs, y in ys]`. The first matrix index runs along x, the y
+axis points up as usual, and `x` and `y` give the cell centers or edges, which
+may be irregularly spaced. The axis is not constrained to a particular aspect
+ratio.
+
+Use [`image`](@ref) for pictures and other rasters stored row by row, like the
+output of `FileIO.load`. It runs the first index along y, reverses the y axis
+so the first row is at the top and keeps the pixels square, so the picture
+appears upright and undistorted without further settings. Its `x` and `y`
+arguments give the outer edges of the whole image, and the pixels are always
+evenly spaced between them. The [`image`](@ref) documentation compares both in more detail.
+
 ### Two vectors and a matrix
 
 In this example, `x` and `y` specify the points around which the heatmap cells are placed.
