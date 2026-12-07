@@ -7,30 +7,37 @@ using FileIO
 image(load(assetpath("cow.png")))
 ```
 
-With the default `transpose = true`, `image` runs the first matrix index along
-y and the second along x. When `image` creates a new axis, it also passes two hints to it: `yreversed = true`,
-so rows run downward, and `aspect = DataAspect()`, so the image is not
-stretched to fill the axis. With both, row 1 appears at the top and column 1 at
-the left, like in an image viewer, and pixels are square. Plotting into an
-existing axis with `image!` keeps that axis' settings.
+### Image or heatmap
 
-### Image versus heatmap
+`image` is meant for looking at pictures: photos, camera or microscope frames
+and other image data, usually as loaded by `FileIO.load`. Its defaults show
+such data upright and unsquished:
 
-`image` and `heatmap` both draw a matrix as a grid of colored cells, but they
-follow different conventions because they are meant for different data:
+- `transpose = true` runs the first matrix index (rows) along y and the second
+  (columns) along x.
+- When `image` creates the axis, it sets `yreversed = true`, so row 1 is at the
+  top, and `aspect = DataAspect()`, so pixels are square.
+- `interpolate = true` blends neighboring pixels, as image viewers do when
+  scaling.
 
-|                       | `image`                                  | `heatmap`                                   |
-|:--------------------- |:---------------------------------------- |:------------------------------------------- |
-| typical data          | rasters, e.g. from `FileIO.load`         | values sampled on a grid, `[f(x, y) for x in xs, y in ys]` |
-| matrix dim 1 runs     | along y (rows), `transpose = false` swaps | along x                                     |
-| y direction (new axis) | down (`yreversed = true`)               | up                                          |
-| aspect (new axis)     | `DataAspect()`                            | fills the available space                   |
-| `x` and `y` arguments | outer edges of the whole image            | cell centers or cell edges, may be irregular |
+These are only defaults. `transpose`, the axis' `xreversed`/`yreversed` and
+its `aspect` can all be changed, see the sections below. `image!` into an
+existing axis keeps that axis' settings. In a plain `Scene` there is no axis to
+pass hints to, so y usually points up there; give reversed y bounds such as
+`image!(scene, 0 .. w, h .. 0, img)` to put row 1 at the top.
 
-Stored images list their rows from top to bottom, and each row lists its
-pixels from left to right, so `image` maps dim 1 to y and reverses the axis.
-Data computed on a grid is usually indexed as `data[x, y]`, so `heatmap` maps
-dim 1 to x and keeps y pointing up.
+[`heatmap`](@ref) follows the convention of the rest of Makie: the first matrix
+index runs along x and the second along y, on a normal axis with y pointing up
+and no fixed aspect. It is meant for values on a grid that you want to read
+rather than look at as a picture, often with few cells, for example a
+correlation matrix with the values written into the cells. Such data has no
+natural "right way up". `heatmap` also accepts the centers or edges of every
+row and column, so cells can have different widths and heights, while `image`
+always spans evenly spaced pixels between two outer edges.
+
+With `interpolate = false`, `image` draws each pixel as a sharp cell, which
+looks like a heatmap. This mostly matters for small images, since individual
+pixels are hard to see in large ones anyway.
 
 ### Axis hints
 

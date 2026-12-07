@@ -14,21 +14,15 @@ f
 
 ### Heatmap or image
 
-Use `heatmap` for values sampled on a grid, typically computed as
-`[f(x, y) for x in xs, y in ys]`. The first matrix index runs along x, the y
-axis points up as usual, and `x` and `y` give the cell centers or edges, which
-may be irregularly spaced. The axis is not constrained to a particular aspect
-ratio.
+`heatmap` follows the convention of the rest of Makie: the first matrix index
+runs along x and the second along y, on a normal axis with y pointing up and
+no fixed aspect. It suits values on a grid that you want to read, often with
+few cells and sometimes with the values written into them. Rows and columns
+may be irregularly spaced.
 
-Use [`image`](@ref) for pictures and other rasters stored row by row, like the
-output of `FileIO.load`. `image` has a `transpose` attribute that `heatmap`
-lacks. Its default `image(...; transpose = true)` runs the first index along
-y, and `transpose = false` gives the same layout as `heatmap`. When `image`
-creates the axis, it also sets `yreversed = true` and `aspect = DataAspect()`
-as hints, so the picture appears upright and undistorted; an existing axis
-keeps its own settings. The `x` and `y` arguments of `image` give the outer
-edges of the whole image, and the pixels are always evenly spaced between
-them. The [`image`](@ref) documentation compares both in more detail.
+To look at pictures, use [`image`](@ref) instead. By default it shows matrices
+as loaded by `FileIO.load` upright and with square pixels. Its documentation
+compares both in more detail.
 
 ### Two vectors and a matrix
 
