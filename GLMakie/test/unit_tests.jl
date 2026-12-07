@@ -684,6 +684,11 @@ end
         if ssao
             @test Makie.green(img[26, 53]) > 0.25
         end
+        if oit
+            front.visible[] = false
+            @test colorbuffer(root; px_per_unit = 1)[40, 40] == RGBf(1, 0, 0)
+            front.visible[] = true
+        end
 
         graph = overlay.render_graph
         if oit
@@ -713,5 +718,24 @@ end
             @test ssao1.robj[:radius] === 1.0f0
             @test ssao2.robj[:blur_range] === Int32(3)
         end
+    end
+end
+
+@testset "Automatic screen graph survives repeated renders" begin
+    with_theme(GLMakie = (screen_render_graph = Makie.automatic, fxaa = true)) do
+        scene = Scene(size = (40, 40))
+        colorbuffer(scene; px_per_unit = 1, visible = false)
+        screen = Makie.getscreen(scene, GLMakie)
+        plan = screen.render_context.render_plan
+        initial = first(plan.framebuffers)
+        colorbuffer(scene; px_per_unit = 1, visible = false)
+        @test first(plan.framebuffers) === initial
+
+        colorbuffer(scene; fxaa = false, px_per_unit = 1, visible = false)
+        @test first(plan.framebuffers) !== initial
+        @test !any(stage -> stage.name == :FXAA1, plan.parent.stages)
+        current = first(plan.framebuffers)
+        colorbuffer(scene; fxaa = false, px_per_unit = 1, visible = false)
+        @test first(plan.framebuffers) === current
     end
 end

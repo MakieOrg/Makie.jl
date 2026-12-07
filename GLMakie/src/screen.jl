@@ -26,6 +26,8 @@ function renderloop end
 * `scalefactor = automatic`: Sets the window scaling factor, such as `2.0` on HiDPI/Retina displays. It is set automatically based on the display, but may be any positive real number.
 
 ## Rendering constants & Postprocessor
+* `fxaa = true`: Enables FXAA in the default screen render graph.
+* `screen_render_graph = automatic`: Overrides the default screen render graph when a graph is supplied.
 * `max_lights = 64`: The maximum number of lights with `shading = MultiLightShading`
 * `max_light_parameters = 5 * N_lights`: The maximum number of light parameters that can be uploaded. These include everything other than the light color (i.e. position, direction, attenuation, angles) in terms of scalar floats.
 """
@@ -50,7 +52,8 @@ mutable struct ScreenConfig
     scalefactor::Union{Nothing, Float32}
 
     # Render Constants & Postprocessor
-    screen_render_graph::Makie.RenderGraph
+    fxaa::Bool
+    screen_render_graph::Union{Makie.Automatic, Makie.RenderGraph}
     max_lights::Int
     max_light_parameters::Int
 
@@ -74,7 +77,8 @@ mutable struct ScreenConfig
             scalefactor::Union{Makie.Automatic, Number},
 
             # Preprocessor
-            screen_render_graph::Makie.RenderGraph,
+            fxaa::Bool,
+            screen_render_graph::Union{Makie.Automatic, Makie.RenderGraph},
             max_lights::Int,
             max_light_parameters::Int
         )
@@ -96,6 +100,7 @@ mutable struct ScreenConfig
             monitor,
             visible,
             scalefactor isa Makie.Automatic ? nothing : Float32(scalefactor),
+            fxaa,
             screen_render_graph,
             max_lights,
             max_light_parameters
@@ -379,9 +384,15 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     screen.scalefactor[] = !isnothing(config.scalefactor) ? config.scalefactor : scale_factor(glw)
     screen.px_per_unit[] = !isnothing(config.px_per_unit) ? config.px_per_unit : screen.scalefactor[]
 
-    changed = isnothing(screen.config) || (screen.config.screen_render_graph != config.screen_render_graph)
+    graph = config.screen_render_graph
+    previous = screen.config
+    changed = isnothing(previous) || previous.screen_render_graph !== graph ||
+        (graph isa Makie.Automatic && previous.fxaa != config.fxaa)
     if changed || isempty(screen.render_context.render_plan.stages)
-        set_screen_render_graph!(screen, config.screen_render_graph)
+        if graph isa Makie.Automatic
+            graph = Makie.default_screen_render_graph(; config.fxaa)
+        end
+        set_screen_render_graph!(screen, graph)
     end
     # TODO: replace shader programs with lighting to update N_lights & N_light_parameters
 

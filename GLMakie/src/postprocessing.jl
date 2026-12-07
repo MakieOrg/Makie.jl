@@ -263,14 +263,24 @@ function render_scene(screen, glscene::GLScene, render_plan::GLRenderPlan, scene
     area = scene_pixel_viewport(glscene.scene, screen.px_per_unit[])
     (area[3] <= 0 || area[4] <= 0) && return
 
+    empty_oit_pass = false
     for (stage_idx, (stage, framebuffer, parent)) in enumerate(render_plan)
+        if stage isa RenderPass{:OIT} && empty_oit_pass
+            # Compositing a cleared accumulation buffer leaves color unchanged.
+            previous = render_plan.parent.stages[stage_idx - 1]
+            if all(in(previous.outputs), parent.inputs)
+                capture((scene_idx, stage_idx))
+                continue
+            end
+        end
         # scene related setup can happen once here.
         # TODO: Consider updating lighting, camera, ppu uniforms here?
         require_context(screen.glscreen)
         set_draw_buffers(framebuffer)
         glScissor(area...)
         glViewport(area...)
-        run_stage(screen, framebuffer, glscene, stage, parent)
+        drawn = run_stage(screen, framebuffer, glscene, stage, parent)
+        empty_oit_pass = stage isa RenderPlots{OITPrerender} && drawn === false
         capture((scene_idx, stage_idx))
     end
     return
@@ -463,6 +473,7 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
 
         is_oit = stage.prerender isa OITPrerender
         oit_scale = is_oit ? Float32(to_value(parent.attributes[:transparency_weight_scale])) : 0.0f0
+        drawn = false
         for elem in glscene.renderobjects
             elem.visible || continue
             instructions = get(elem.variants, stage.variant, nothing)
@@ -472,12 +483,13 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
 
             stage.prerender(elem[:overdraw]::UInt8)
             render(elem, instructions)
+            drawn = true
         end
+        return drawn
     catch e
         @error "Error while rendering!" exception = e
         rethrow(e)
     end
-    return
 end
 
 

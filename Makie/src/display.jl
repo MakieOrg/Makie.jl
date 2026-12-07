@@ -54,14 +54,9 @@ function delete_screen!(scene::Scene, screen::MakieScreen)
     return
 end
 
-function resolve_screen_render_graph!(target, source, defaults)
-    if haskey(source, :screen_render_graph)
-        target[:screen_render_graph] = source[:screen_render_graph]
-    elseif haskey(source, :fxaa) || (defaults[:screen_render_graph] === automatic)
-        fxaa = get(source, :fxaa, defaults[:fxaa])
-        target[:screen_render_graph] = default_screen_render_graph(; fxaa)
-    else
-        target[:screen_render_graph] = defaults[:screen_render_graph]
+function apply_fxaa_override!(target, source)
+    if haskey(source, :fxaa) && !haskey(source, :screen_render_graph)
+        target[:screen_render_graph] = automatic
     end
     return
 end
@@ -71,7 +66,7 @@ function set_screen_config!(backend::Module, new_values)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
     bkeys = keys(backend_defaults)
     if key == :GLMakie
-        resolve_screen_render_graph!(backend_defaults, pairs(new_values), backend_defaults)
+        apply_fxaa_override!(backend_defaults, pairs(new_values))
     end
     for (k, v) in pairs(new_values)
         if !(k in bkeys)
@@ -86,10 +81,9 @@ function merge_screen_config(::Type{Config}, _config::Dict) where {Config}
     backend = parentmodule(Config)
     key = nameof(backend)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
-    # Resolve the screen render graph from the fxaa setting when needed.
-    if key == :GLMakie
+    if key == :GLMakie && haskey(_config, :fxaa)
         config = Dict{Symbol, Any}(_config)
-        resolve_screen_render_graph!(config, _config, backend_defaults)
+        apply_fxaa_override!(config, _config)
     else
         config = _config
     end
