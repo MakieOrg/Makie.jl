@@ -7,6 +7,24 @@ using FileIO
 image(load(assetpath("cow.png")))
 ```
 
+!!! info "Upgrading from Makie 0.24"
+
+    Before 0.25, `image` ran the first matrix index along x on a normal y-up
+    axis, spanned `0 .. n` instead of `0.5 .. n + 0.5` and did not fix the
+    aspect. Typical code from that time needs these changes:
+
+    - `image(rotr90(img))`, or `image(permutedims(img))` / `image(img')` with
+      `yreversed = true`, to show a loaded picture upright: use `image(img)`.
+    - `axis = (; aspect = DataAspect())` is now the default and can be dropped.
+    - Matrices stored with the first index along x, such as
+      `[f(x, y) for x in xs, y in ys]`: pass `transpose = false`, and
+      `axis = (; yreversed = false, aspect = nothing)` for the old axis.
+      Consider `heatmap` for such data.
+    - Plots on top of an image without explicit bounds: pixel centers moved by
+      half a pixel and now sit on integer coordinates.
+    - `ylims!(ax, high, low)` no longer reverses the axis and throws an error
+      instead. Set `yreversed = true` on the axis.
+
 ### Image or heatmap
 
 `image` is meant for looking at pictures: photos, camera or microscope frames
