@@ -339,7 +339,7 @@ GLMakie.activate!(render_pipeline = Makie.automatic)
     @test id == screen.renderlist[1][3].id
 
     scene = Scene(size = (600, 300), camera = campixel!)
-    image!(scene, 0 .. 300, 0 .. 300, img1, transpose = true)
-    image!(scene, 300 .. 600, 0 .. 300, img2, transpose = true)
+    image!(scene, 0 .. 300, 0 .. 300, img1, transpose = false)
+    image!(scene, 300 .. 600, 0 .. 300, img2, transpose = false)
     scene
 end
