@@ -326,7 +326,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
                 # at any coordinate, the buffer written to must not be the same as
                 # the buffer being read. So the blocked connection slots extend to
                 # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
-                mark_buffer_unavailable!(availability, max(1, start - 1) : min(N - 1, stop), f)
+                mark_buffer_unavailable!(availability, max(1, start - 1):min(N - 1, stop), f)
                 changed_buffers = true
             end
         end
@@ -395,7 +395,7 @@ function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tas
             # at any coordinate, the buffer written to must not be the same as
             # the buffer being read. So the blocked connection slots extend to
             # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
-            mark_buffer_unavailable!(availability, max(1, start - 1) : min(N-1, stop), f)
+            mark_buffer_unavailable!(availability, max(1, start - 1):min(N - 1, stop), f)
             changed_buffers = true
         end
     end
@@ -448,11 +448,11 @@ function mapping_in_scene_proxy(parent::LoweredRenderGraph, child::RenderGraph)
 
     issubset(keys(input_stage.outputs), first.(input_format_indices)) || error(
         "Outputs of the `InputStage` ($(keys(input_stage.outputs))) must be a subset" *
-        " of the inputs of the associated SceneProxyStage $(first.(input_format_indices))."
+            " of the inputs of the associated SceneProxyStage $(first.(input_format_indices))."
     )
     issubset(keys(output_stage.inputs), first.(output_format_indices)) || error(
         "Inputs of the `OutputStage` ($(keys(output_stage.inputs))) must be a subset" *
-        " of the outputs of the associated SceneProxyStage $(first.(output_format_indices))."
+            " of the outputs of the associated SceneProxyStage $(first.(output_format_indices))."
     )
 
     # get format -> buffer mappings set by screen graph

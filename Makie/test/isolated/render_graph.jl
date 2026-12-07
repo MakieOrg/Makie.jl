@@ -445,7 +445,7 @@ end
 end
 
 function build_pipeline(connections...)
-    names = [Symbol(:stage, i) for i in 1:length(connections)+1]
+    names = [Symbol(:stage, i) for i in 1:(length(connections) + 1)]
     return build_pipeline(names, connections...)
 end
 
@@ -833,7 +833,7 @@ end
         for (i, con) in enumerate(pcons)
             for (j, (_, format)) in enumerate(con)
                 @test buffers[mapping[parent.stageio2idx[(i, j)]]] == format
-                @test buffers[mapping[parent.stageio2idx[(i+1, -j)]]] == format
+                @test buffers[mapping[parent.stageio2idx[(i + 1, -j)]]] == format
             end
         end
 
