@@ -99,10 +99,11 @@ Set `render_graph` in the Makie theme to set the default for each scene, or assi
 using GLMakie
 GLMakie.activate!(px_per_unit = 1) # hide
 
-f, a, p = scatter(Circle(Point2f(0), 1.2))
-mesh!(a, Circle(Point2f(0), 0.9))
-a.scene.render_graph = graph
-f
+with_theme(render_graph = graph) do
+    f, a, p = scatter(Circle(Point2f(0), 1.2))
+    mesh!(a, Circle(Point2f(0), 0.9))
+    f
+end
 ```
 
 ## Backend Implementation of Stages
