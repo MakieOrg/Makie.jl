@@ -377,7 +377,7 @@ struct SortPlots <: GLRenderStage end
 construct(::Val{:ZSort}, screen, parent) = SortPlots()
 
 function run_stage(screen, framebuffer, glscene, ::SortPlots, parent)
-    get_zindex(robj::RenderObject) = robj.zindex
+    get_zindex(@nospecialize(robj::RenderObject)) = robj.zindex
     sort!(glscene.renderobjects; by = get_zindex)
     return
 end
