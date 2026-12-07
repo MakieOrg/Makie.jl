@@ -43,15 +43,23 @@ function initialize_block!(ax::Axis3)
 
     axis_cam = Axis3Camera()
     cameracontrols!(scene, axis_cam)
-    scene.theme.clip_planes = map(scene, scene.transformation.model, ax.finallimits, ax.clip) do model, lims, clip
-        if clip
+    onany(scene, scene.transformation.model, ax.finallimits, ax.clip, update = true) do model, lims, clip
+        clip_planes = if clip
             _planes = planes(lims)
             _planes = apply_transform.(Ref(model), _planes)
             nudge = 1.0f0 + 1.0f-5 # clip slightly outside to avoid float precision issues with 0 margin
-            return map(plane -> Plane3f(plane.normal, nudge * plane.distance), _planes)
+            map(plane -> Plane3f(plane.normal, nudge * plane.distance), _planes)
         else
-            return Plane3f[]
+            Plane3f[]
         end
+        scene.theme.clip_planes = clip_planes
+        for plt in scene.plots
+            # don't overwrite user set clip planes,
+            if ComputePipeline.hasinput(plt.attributes, :clip_planes) && !haskey(plt.kw, :clip_planes)
+                update!(plt, clip_planes = clip_planes)
+            end
+        end
+        return
     end
 
     mi1 = Observable(!(pi / 2 <= mod1(ax.azimuth[], 2pi) < 3pi / 2))

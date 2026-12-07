@@ -281,9 +281,9 @@ end
         Plane3f(Vec3f(1, 0, 0), -1), Plane3f(Vec3f(0, 1, 0), -1), Plane3f(Vec3f(0, 0, 1), -2 / 3),
         Plane3f(Vec3f(-1, 0, 0), -1), Plane3f(Vec3f(0, -1, 0), -1), Plane3f(Vec3f(0, 0, -1), -2 / 3),
     ]
-    @test all(ax3.scene.theme.clip_planes[] .≈ expected)
+    @test all(to_value(ax3.scene.theme.clip_planes) .≈ expected)
     # check plot init
-    @test all(sc.clip_planes[] .≈ expected)
+    @test all(to_value(sc.clip_planes) .≈ expected)
 
     # check update
     ax3.aspect[] = :data
@@ -291,8 +291,8 @@ end
         Plane3f(Vec3f(1, 0, 0), -1), Plane3f(Vec3f(0, 1, 0), -1), Plane3f(Vec3f(0, 0, 1), -1),
         Plane3f(Vec3f(-1, 0, 0), -1), Plane3f(Vec3f(0, -1, 0), -1), Plane3f(Vec3f(0, 0, -1), -1),
     ]
-    @test all(ax3.scene.theme.clip_planes[] .≈ expected)
-    @test all(sc.clip_planes[] .≈ expected)
+    @test all(to_value(ax3.scene.theme.clip_planes) .≈ expected)
+    @test all(to_value(sc.clip_planes) .≈ expected)
 end
 
 @testset "Axis limits intervals" begin
