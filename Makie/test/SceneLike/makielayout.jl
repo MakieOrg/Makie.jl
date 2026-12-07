@@ -296,6 +296,28 @@ end
     @test all(sc.clip_planes[] .≈ expected)
 end
 
+@testset "Axis limits keep axis direction" begin
+    f = Figure()
+    ax = Axis(f[1, 1]; xreversed = true, yreversed = true)
+    xlims!(ax, -5, 5)
+    ylims!(ax, -5, 5)
+    limits!(ax, -1, 1, -2, 2)
+    @test (ax.xreversed[], ax.yreversed[]) == (true, true)
+    @test ax.limits[] == ((-1, 1), (-2, 2))
+    @test_throws "x limits must be ascending, got (5, -5). Set `xreversed = true` on the axis to reverse its direction." xlims!(ax, 5, -5)
+    @test_throws "y limits must be ascending" ylims!(ax, 5, -5)
+    @test_throws "y limits must be ascending" limits!(ax, -1, 1, 2, -2)
+
+    ax3 = Axis3(f[1, 2]; xreversed = true, yreversed = true, zreversed = true)
+    xlims!(ax3, -5, 5)
+    ylims!(ax3, -5, 5)
+    zlims!(ax3, -5, 5)
+    @test (ax3.xreversed[], ax3.yreversed[], ax3.zreversed[]) == (true, true, true)
+    @test_throws "x limits must be ascending" xlims!(ax3, 5, -5)
+    @test_throws "y limits must be ascending" ylims!(ax3, 5, -5)
+    @test_throws "z limits must be ascending, got (5, -5). Set `zreversed = true` on the axis to reverse its direction." zlims!(ax3, 5, -5)
+end
+
 @testset "Axis limits intervals" begin
     fig = Figure()
     ax = Axis(fig[1, 1], limits = (0 .. 600, 0 .. 15))
