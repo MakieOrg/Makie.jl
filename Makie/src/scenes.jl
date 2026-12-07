@@ -79,9 +79,22 @@ mutable struct Scene <: AbstractScene
     current_screens::Vector{MakieScreen}
 
     """
-    Controls how the scene renders in GLMakie
+    Controls how the scene renders in GLMakie.
+
+    More specifically, this defines the steps taken when a scene is rendered.
+    This includes clearing the rendered image within the scenes viewport, rendering
+    plots and applying post-processing effects.
+
+    The stages and connections in the render graph are considered constant after
+    initialization. If you want to modify them, build a modified render graph
+    outside the scene and create the scene (or modify the theme) with it.
+
+    Some render stages within the graph also carry `attributes`. These can
+    generally be changed at any time and will apply the next time a frame is
+    rendered. This includes, for example, weights of order independent
+    transparency (OIT) and screen space ambient occlusion (SSAO) settings.
     """
-    render_graph::RenderGraph
+    const render_graph::RenderGraph
 
     # Attributes
     backgroundcolor::Observable{RGBAf}
