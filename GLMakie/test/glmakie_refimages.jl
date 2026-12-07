@@ -311,20 +311,28 @@ end
 end
 GLMakie.activate!(screen_render_graph = Makie.default_screen_render_graph())
 
-@reference_test "Dynamic Render Graph replacement" begin
+@reference_test "Render Graph replacement in shared screen" begin
+    set_theme!(render_graph = Makie.minimal_render_graph())
     scene = Scene(size = (300, 300))
     meshscatter!(scene, Rect2f(-0.5, -0.5, 1, 1), alpha = 0.5, markersize = Vec3f(0.4, 0.6, 0.5), transparency = true)
     meshscatter!(scene, [0, 0], [-0.5, 0.5], [0.5, -0.5], alpha = 0.5, markersize = 0.2, transparency = true)
-    set_theme!(render_pipeline = Makie.minimal_render_graph())
-    screen = display(scene, visible = false)
-    img1 = copy(colorbuffer(screen))
-    id = screen.render_context.scenes[1].renderobjects[1].id
-    set_theme!(render_pipeline = Makie.default_render_graph())
-    screen = display(scene, visible = false)
-    img2 = copy(colorbuffer(screen))
-    # renderobjects should not get destroyed here, so ids should persist
-    @test id == screen.render_context.scenes[1].renderobjects[1].id
+    screen1 = display(scene, visible = false)
+    img1 = copy(colorbuffer(screen1))
+    glscene = only(screen1.render_context.scenes)
+    @test length(glscene.render_plan.stages) == 2
 
+    set_theme!(render_graph = Makie.default_render_graph())
+    scene = Scene(size = (300, 300))
+    meshscatter!(scene, Rect2f(-0.5, -0.5, 1, 1), alpha = 0.5, markersize = Vec3f(0.4, 0.6, 0.5), transparency = true)
+    meshscatter!(scene, [0, 0], [-0.5, 0.5], [0.5, -0.5], alpha = 0.5, markersize = 0.2, transparency = true)
+    screen2 = display(scene, visible = false)
+    img2 = copy(colorbuffer(screen2))
+    glscene = only(screen1.render_context.scenes)
+    @test length(glscene.render_plan.stages) == 5 # different plan with more stages
+
+    @test screen1 === screen2 # but still the same screen
+
+    # And they look different too
     scene = Scene(size = (600, 300), camera = campixel!)
     image!(scene, 0 .. 300, 0 .. 300, img1)
     image!(scene, 300 .. 600, 0 .. 300, img2)
