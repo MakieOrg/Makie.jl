@@ -4,7 +4,7 @@ Image:
 - transpose picks which matrix dim runs along x via a Cairo CTM
 Heatmap:
 - heatmap transform adds x_transformed_f32c, y_transformed_f32c
-- renders through the same path as Image with transpose = true
+- renders through the same path as Image with transpose = false
 =#
 
 function image_grid!(@nospecialize(::Heatmap), attr)
@@ -49,10 +49,10 @@ function draw_atomic(scene::Scene, screen::Screen{RT}, plot::Union{Heatmap, Imag
     return draw_image(screen.context, RT !== SVG, attr[:cairo_attributes][])
 end
 
-# Heatmap data runs dim 1 along x and dim 2 along y, like a transposed image.
+# Heatmap data runs dim 1 along x and dim 2 along y, like an image with transpose = false.
 # It has no uv_transform support.
 function cairo_image_transpose!(@nospecialize(::Heatmap), attr)
-    add_constant!(attr, :cairo_transpose, true)
+    add_constant!(attr, :cairo_transpose, false)
     add_constant!(attr, :cairo_pattern_matrix, nothing)
     return
 end
@@ -88,15 +88,15 @@ end
 
 # Local matrix that maps a source surface (width=nrows, height=ncols, after
 # `to_cairo_image`'s `permutedims`) onto a rect spanning `[xy, xy+(w, h)]` in the current
-# user space such that dim 1 of the user matrix runs along x if `transpose`, else along y.
+# user space such that dim 1 of the user matrix runs along y if `transpose`, else along x.
 # Returned matrix is meant to be COMPOSED onto the current CTM, not used
 # as the full CTM (it doesn't include the per-axis projection). Sign of `h` accounts for
 # y-axis convention (negative for y-up).
 function image_transpose_local_matrix(transpose::Bool, nrows::Integer, ncols::Integer, xy, w, h)
     if transpose
-        return Cairo.CairoMatrix(w / nrows, 0, 0, h / ncols, xy[1], xy[2])
-    else
         return Cairo.CairoMatrix(0, h / nrows, w / ncols, 0, xy[1], xy[2])
+    else
+        return Cairo.CairoMatrix(w / nrows, 0, 0, h / ncols, xy[1], xy[2])
     end
 end
 

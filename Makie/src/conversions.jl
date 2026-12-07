@@ -437,7 +437,7 @@ end
 
 # `transpose` reaches backends as `nothing` when the user didn't set it
 # (convert kwargs from `used_attributes` don't carry the recipe default).
-image_is_transposed(::Nothing) = false
+image_is_transposed(::Nothing) = true
 image_is_transposed(transpose::Bool) = transpose
 image_is_transposed(transpose) = throw(ArgumentError("`transpose` must be a Bool, got $(repr(transpose))"))
 
@@ -446,11 +446,11 @@ image_is_transposed(transpose) = throw(ArgumentError("`transpose` must be a Bool
 
 Reorders the values `a` and `b` belonging to the first and second array dim of
 an image into x/y order, given the image's `transpose` attribute. By default
-the first dim runs along y, with `transpose = true` it runs along x. The
+the first dim runs along y, with `transpose = false` it runs along x. The
 mapping is its own inverse, so it also turns x/y values into array dim order.
 """
 function image_dims_to_xy(transpose, a, b)
-    return image_is_transposed(transpose) ? (a, b) : (b, a)
+    return image_is_transposed(transpose) ? (b, a) : (a, b)
 end
 
 """
@@ -458,10 +458,10 @@ end
 
 The uv transform a shader-based backend composes with the user `uv_transform`
 so the texture of an image with the given `transpose` attribute is sampled
-with its first array dim along y by default and along x when transposed.
+with its first array dim along y by default and along x with `transpose = false`.
 """
 function image_transpose_uv_transform(transpose)
-    return image_is_transposed(transpose) ? Mat3f(I) : Mat3f(0, 1, 0, 1, 0, 0, 0, 0, 1)
+    return image_is_transposed(transpose) ? Mat3f(0, 1, 0, 1, 0, 0, 0, 0, 1) : Mat3f(I)
 end
 
 function convert_arguments(

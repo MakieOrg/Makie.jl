@@ -34,7 +34,7 @@ image(load(assetpath("cow.png")); axis = (; aspect = DataAspect()))
 
 The default layout is the one used by `FileIO.load`, NumPy, OpenCV and others:
 `image[i, j]` is the pixel in row `i` and column `j`, so the first index runs
-along y and the second along x. Pass `transpose = true` for matrices stored the
+along y and the second along x. Pass `transpose = false` for matrices stored the
 other way around, with the first index along x like in `heatmap`.
 
 The pixel `image[1, 1]` always sits at the start of the x and y ranges. Which
@@ -64,19 +64,19 @@ luminance(c) = let rgb = convert(Makie.Colors.RGB{Float32}, c)
 end
 
 img = pixelate(load(assetpath("cow.png")))
-settings = [(false, false, true), (false, true, true), (false, false, false), (true, false, true)]
+settings = [(true, false, true), (true, true, true), (true, false, false), (false, false, true)]
 
 f = Figure(size = (1100, 950))
 for (n, (transpose, xreversed, yreversed)) in enumerate(settings)
     row, col = divrem(n - 1, 2) .+ (1, 1)
-    nx, ny = transpose ? size(img) : reverse(size(img))
+    nx, ny = transpose ? reverse(size(img)) : size(img)
     ax = Axis(f[row, col]; aspect = DataAspect(), xreversed, yreversed,
         title = "transpose = $transpose, xreversed = $xreversed, yreversed = $yreversed",
         xticks = 1:nx, yticks = 1:ny,
         xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
     image!(ax, img; transpose, interpolate = false)
     indices = vec(CartesianIndices(img))
-    positions = [Point2f(transpose ? Tuple(I) : reverse(Tuple(I))) for I in indices]
+    positions = [Point2f(transpose ? reverse(Tuple(I)) : Tuple(I)) for I in indices]
     labels = [string("(", I[1], ",", I[2], ")") for I in indices]
     colors = [luminance(img[I]) > 0.5 ? :black : :white for I in indices]
     text!(ax, positions; text = labels, align = (:center, :center),
@@ -92,7 +92,7 @@ Without explicit bounds, the center of pixel `image[i, j]` is at `x = j`,
 `0.5 .. size(image, 1) + 0.5` along y. Because the axis is `yreversed`, y grows
 downward, so other plots in the same axis can use column and row indices
 directly as x and y. Note the order: a pixel found at `CartesianIndex(i, j)`
-is plotted at `(j, i)`. With `transpose = true` the order matches, and the
+is plotted at `(j, i)`. With `transpose = false` the order matches, and the
 center of `image[i, j]` is at `x = i`, `y = j`.
 
 ```@figure

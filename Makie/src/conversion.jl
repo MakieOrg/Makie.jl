@@ -141,7 +141,7 @@ See also: [`CellGrid`](@ref), [`VertexGrid`](@ref)
 * `x, y, image` Defines the boundary of the image rectangle along with the image data. `x` and `y`
     can be a `Tuple{<:Real, <:Real}` or `ClosedInterval{<:Real}`. When omitted they default to
     `0.5 .. size(image, 2) + 0.5` along x and `0.5 .. size(image, 1) + 0.5` along y, so
-    that pixel centers lie on integer coordinates. With `transpose = true` the two dims swap.
+    that pixel centers lie on integer coordinates. With `transpose = false` the two dims swap.
 """
 struct ImageLike <: ConversionTrait end
 conversion_trait(::Type{<:Image}) = ImageLike()

@@ -990,7 +990,7 @@ end
     for (i, interp) in enumerate((true, false))
         for (j, plot_func) in enumerate(
                 (
-                    (fp, x, y, cs, interp) -> image(fp, to_tuple(x), to_tuple(y), cs, colormap = :viridis, interpolate = interp, transpose = true, axis = (; yreversed = false)),
+                    (fp, x, y, cs, interp) -> image(fp, to_tuple(x), to_tuple(y), cs, colormap = :viridis, interpolate = interp, transpose = false, axis = (; yreversed = false)),
                     (fp, x, y, cs, interp) -> heatmap(fp, x, y, cs, colormap = :viridis, interpolate = interp),
                     (fp, x, y, cs, interp) -> surface(fp, x, y, zeros(size(cs)), color = cs, colormap = :viridis, interpolate = interp, shading = NoShading),
                 )
@@ -1019,7 +1019,7 @@ end
     li = LinearIndices((n_rows, n_cols))
     mat = [(v = (li[i, j] - 1) / (n_rows * n_cols - 1); RGBf(v, v, v)) for i in 1:n_rows, j in 1:n_cols]
     f = Figure(size = (900, 600))
-    settings = [(false, false, true), (false, true, true), (false, false, false), (true, false, true)]
+    settings = [(true, false, true), (true, true, true), (true, false, false), (false, false, true)]
     for (n, (transpose, xreversed, yreversed)) in enumerate(settings)
         row, col = divrem(n - 1, 2) .+ (1, 1)
         title = "transpose = $transpose, xreversed = $xreversed, yreversed = $yreversed"

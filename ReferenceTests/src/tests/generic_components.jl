@@ -13,7 +13,7 @@
     tp = text!(scene, Point2f[(15, 320), (NaN, NaN), (15, 350)], text = ["█ ●", "hi", "●"], fontsize = 20, align = (:left, :center))
     gp = tp.plots[1]
 
-    i = image!(scene, 80 .. 140, 20 .. 50, to_color.([:red :blue; :green :orange; :black :lightblue]), interpolate = false, transpose = true)
+    i = image!(scene, 80 .. 140, 20 .. 50, to_color.([:red :blue; :green :orange; :black :lightblue]), interpolate = false, transpose = false)
     s = surface!(scene, 80 .. 140, 80 .. 110, [1 2; 3 4; 5 6], interpolate = false)
     hm = heatmap!(scene, [80, 110, 140], [140, 170], [1 4; 2 5; 3 6])
     # mesh coloring should match triangle placements
@@ -22,7 +22,7 @@
     vol = volume!(scene, 80 .. 110, 320 .. 350, -1 .. 1, reshape(1:8, 2, 2, 2))
 
     # reversed axis
-    i2 = image!(scene, 210 .. 180, 20 .. 50, to_color.([:red :green; :blue :orange]), transpose = true)
+    i2 = image!(scene, 210 .. 180, 20 .. 50, to_color.([:red :green; :blue :orange]), transpose = false)
     s2 = surface!(scene, 210 .. 180, 80 .. 110, [1 2; 3 4], interpolate = false)
     hm2 = heatmap!(scene, [210, 180], [140, 170], [1 2; 3 4])
 
@@ -423,7 +423,7 @@
 
     scene2 = Scene(size = 2.0 .* widths(scene.viewport[]))
     campixel!(scene2)
-    image!(scene2, 0 .. size(full_screen, 1), 0 .. size(full_screen, 2), full_screen, colormap = :viridis, transpose = true)
+    image!(scene2, 0 .. size(full_screen, 1), 0 .. size(full_screen, 2), full_screen, colormap = :viridis, transpose = false)
     scene2
 end
 
@@ -864,11 +864,11 @@ end
     @test Set(runs_vals) == Set(1:100)
     s = Scene(size = reverse(size(ref)))
     if isempty(vals)
-        image!(s, -1 .. 1, -1 .. 1, rotr90(ref), transpose = true)
+        image!(s, -1 .. 1, -1 .. 1, rotr90(ref), transpose = false)
     else
         val, idx = findmax(x -> ReferenceTests.compare_images(x, ref), vals)
         println("Failing with comparison value: ", val)
-        image!(s, -1 .. 1, -1 .. 1, rotr90(vals[idx]), transpose = true)
+        image!(s, -1 .. 1, -1 .. 1, rotr90(vals[idx]), transpose = false)
     end
     s
 end

@@ -387,8 +387,8 @@ end
         @test_throws ErrorException convert_arguments(Image, v3, i1, m3)
         @test_throws ErrorException convert_arguments(Image, v1, i3, m3)
 
-        @test convert_arguments(Image, m3; transpose = true) == ((0.5f0, 10.5f0), (0.5f0, 6.5f0), o3)
-        @test convert_arguments(Image, i1, i2, m3; transpose = true) == ((1.0, 10.0), (1.0, 6.0), o3)
+        @test convert_arguments(Image, m3; transpose = false) == ((0.5f0, 10.5f0), (0.5f0, 6.5f0), o3)
+        @test convert_arguments(Image, i1, i2, m3; transpose = false) == ((1.0, 10.0), (1.0, 6.0), o3)
 
         # TODO: Should probably fail because it's not accepted by backends?
         @test convert_arguments(Image, m1, m2, m3) === (m1, m2, m3)
@@ -446,7 +446,7 @@ end
         x, y, data = convert_arguments(Image, rect_mat)
         @test (x, y) == (Makie.EndPoints(0.5f0, 5.5f0), Makie.EndPoints(0.5f0, 3.5f0))
         @test data === rect_mat
-        x, y, data = convert_arguments(Image, rect_mat; transpose = true)
+        x, y, data = convert_arguments(Image, rect_mat; transpose = false)
         @test (x, y) == (Makie.EndPoints(0.5f0, 3.5f0), Makie.EndPoints(0.5f0, 5.5f0))
         @test data === rect_mat
     end
@@ -469,13 +469,13 @@ end
     end
 
     @testset "image_dims_to_xy" begin
-        @test Makie.image_dims_to_xy(false, 3, 5) == (5, 3)
+        @test Makie.image_dims_to_xy(true, 3, 5) == (5, 3)
         @test Makie.image_dims_to_xy(nothing, 3, 5) == (5, 3)
-        @test Makie.image_dims_to_xy(true, 3, 5) == (3, 5)
+        @test Makie.image_dims_to_xy(false, 3, 5) == (3, 5)
     end
 
     @testset "uv transform" begin
-        @test Makie.image_transpose_uv_transform(true) == Makie.Mat3f(1, 0, 0, 0, 1, 0, 0, 0, 1)
+        @test Makie.image_transpose_uv_transform(false) == Makie.Mat3f(1, 0, 0, 0, 1, 0, 0, 0, 1)
         @test Makie.image_transpose_uv_transform(nothing) == Makie.Mat3f(0, 1, 0, 1, 0, 0, 0, 0, 1)
     end
 
@@ -483,15 +483,15 @@ end
         internal_transposes(plot) = [c.transpose[] for c in plot.plots if c isa Image]
 
         f, a, p = datashader(rand(Point2f, 100); async = false)
-        @test internal_transposes(p) == [true]
+        @test internal_transposes(p) == [false]
 
         f, a, p = heatmap(Resampler(zeros(4, 4)))
-        @test internal_transposes(p) == [true, true]
+        @test internal_transposes(p) == [false, false]
 
         f = Figure()
         cb = Colorbar(f[1, 1], colorrange = (0, 1), colormap = :viridis)
         cb_images = filter(pl -> pl isa Image, cb.blockscene.plots)
-        @test [pl.transpose[] for pl in cb_images] == [true]
+        @test [pl.transpose[] for pl in cb_images] == [false]
     end
 end
 

@@ -550,7 +550,7 @@ function legendelement_plots!(scene, element::ImageElement, bbox::Observable{Rec
     end
     plt = image!(
         scene, map(first, scene, lims), map(last, scene, lims),
-        attr.data, transpose = true,
+        attr.data, transpose = false,
         colormap = attr.colormap, colorrange = attr.imagecolorrange,
         inspectable = false, alpha = attr.alpha, interpolate = attr.interpolate
     )

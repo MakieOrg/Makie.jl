@@ -10,7 +10,7 @@ To draw a matrix of values we can use `image` or `heatmap`.
 With their default setting `image` is interpolated and uses a grayscale colormap while `heatmap` is pixelated and uses a colorful colormap (viridis).
 They also differ in how they read the matrix.
 `heatmap` reads it as `data[x, y]`, while `image` by default reads it like a picture, as `data[row, column]` with row 1 at the top (it reverses the y axis of the `Axis` it creates for that).
-Setting `transpose = true` on `image` makes the first index run along x and the second along y, like in `heatmap`.
+Setting `transpose = false` on `image` makes the first index run along x and the second along y, like in `heatmap`.
 
 Without explicit bounds, both put the center of each cell on its integer index.
 With explicit bounds, they differ in their placement of cells or "pixels".
@@ -28,7 +28,7 @@ a1, p = image(f[1, 1], data)
 a2, p = heatmap(f[1, 2], data)
 
 a3, p = image(f[2, 1], 0..3, 0..2, data, colormap = :viridis, interpolate = false,
-    transpose = true, axis = (; yreversed = false))
+    transpose = false, axis = (; yreversed = false))
 a4, p = heatmap(f[2, 2], 0:3, 0:2, data, colormap = :viridis, interpolate = false)
 # Note that length(0:3), length(0:2) == size(data) .+ 1
 
@@ -52,7 +52,7 @@ scene = Scene(size = (200, 100), camera = campixel!)
 Here we explicitly set `camera = campixel!` so that the scene uses pixel units.
 More specifically, this sets the bottom left corner of the scene to (0, 0) and the top right corner to `size`.
 Using those limits we can now draw an `image` (or `heatmap`) plot filling the scene exactly.
-Our data is indexed as `data[x, y]`, so we pass `transpose = true` to `image`.
+Our data is indexed as `data[x, y]`, so we pass `transpose = false` to `image`.
 (`:down` stands for increasing y, which points down on the y-reversed axes `image` creates, but up in this scene.)
 We also pass the scene's pixel boundaries `0..200, 0..100` as the edges of the image, since without them `image` would center the pixels on integer coordinates and be shifted by half a pixel:
 
@@ -61,7 +61,7 @@ data = [ifelse(x > 180, 0, x/100) * ifelse(y > 80, 0, y/50) for x in 1:200, y in
 
 scene = Scene(size = (200, 100), camera = campixel!)
 
-image!(scene, 0..200, 0..100, data, colormap = :viridis, interpolate = false, transpose = true)
+image!(scene, 0..200, 0..100, data, colormap = :viridis, interpolate = false, transpose = false)
 
 # alternatively with heatmap:
 # heatmap!(scene, 0:200, 0:100, data)
@@ -77,7 +77,7 @@ To fix this we will need to explicitly include the size of each cell as the step
 ```@figure
 data = [ifelse(x > 180, 0, x/100) * ifelse(y > 80, 0, y/50) for x in 1:200, y in 1:100]
 scene = Scene(size = (3 * 200, 2 * 100), camera = campixel!)
-image!(scene, 0..600, 0..200, data, colormap = :viridis, interpolate = false, transpose = true)
+image!(scene, 0..600, 0..200, data, colormap = :viridis, interpolate = false, transpose = false)
 # heatmap!(scene, 0:3:600, 0:2:200, data)
 
 scene
@@ -100,7 +100,7 @@ That may simplify plotting a bit, as you don't have to adjust the image limits w
 ```@figure
 data = [ifelse(x > 180, 0, x/100) * ifelse(y > 80, 0, y/50) for x in 1:200, y in 1:100]
 scene = Scene(size = (3 * 200, 2 * 100))
-image!(scene, -1..1, -1..1, data, colormap = :viridis, interpolate = false, transpose = true)
+image!(scene, -1..1, -1..1, data, colormap = :viridis, interpolate = false, transpose = false)
 scene
 ```
 
@@ -115,7 +115,7 @@ This is something we don't want here, so we should turn it off:
 ```@figure backend=GLMakie
 data = [ifelse(x > 180, 0, x/100) * ifelse(y > 80, 0, y/50) for x in 1:200, y in 1:100]
 scene = Scene(size = (3 * 200, 2 * 100))
-image!(scene, -1..1, -1..1, data, colormap = :viridis, interpolate = false, fxaa = false, transpose = true)
+image!(scene, -1..1, -1..1, data, colormap = :viridis, interpolate = false, fxaa = false, transpose = false)
 scene
 ```
 
@@ -139,7 +139,7 @@ data = [x*y/1000 for x in -50:50, y in -50:50]
 fig = Figure()
 
 s1 = LScene(fig[1, 1], width = 101, height = 101, show_axis = false, scenekw = (camera = cam_relative!,))
-image!(s1, 0..1, 0..1, data, colormap = :viridis, interpolate = false, transpose = true)
+image!(s1, 0..1, 0..1, data, colormap = :viridis, interpolate = false, transpose = false)
 
 s2 = LScene(fig[1, 2], width = 101, height = 101, show_axis = false, scenekw = (camera = campixel!,))
 heatmap!(s2, 0:101, 0:101, data)
@@ -161,7 +161,7 @@ data = [x*y/1000 for x in -50:50, y in -50:50]
 fig = Figure()
 
 a1 = Axis(fig[1, 1], width = 101, height = 101)
-image!(a1, data, colormap = :viridis, interpolate = false, transpose = true)
+image!(a1, data, colormap = :viridis, interpolate = false, transpose = false)
 
 a2 = Axis(fig[1, 2], width = 101, height = 101)
 heatmap!(a2, data)

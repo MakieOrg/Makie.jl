@@ -500,7 +500,7 @@ function initialize_block!(cb::Colorbar; kwargs...)
     image!(
         blockscene,
         cb.xlims, cb.ylims, cb.image_pixels;
-        transpose = true,
+        transpose = false,
         visible = cb.show_image,
         inspectable = false
     )

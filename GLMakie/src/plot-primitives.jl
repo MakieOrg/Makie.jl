@@ -875,7 +875,7 @@ end
 function draw_atomic(screen::Screen, scene::Scene, plot::Image)
     # OpenGL's texture origin is at the bottom, so the image-shader baseline (no
     # uv_transform) shows dim 1 along x and dim 2 along decreasing y. flip_y
-    # turns that into the `transpose = true` layout, the transpose uv transform
+    # turns that into the `transpose = false` layout, the transpose uv transform
     # then swaps dims if needed. The user uv_transform composes on the left so
     # it acts in the matrix's own uv space.
     flip_y = Mat3f(1, 0, 0, 0, -1, 0, 0, 1, 1)

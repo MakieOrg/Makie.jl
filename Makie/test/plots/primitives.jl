@@ -226,7 +226,7 @@ end
     @test p.y[] == Makie.EndPoints{Float32}(0.5, 2.5)
     @test p.plots[1].image[] == [1 4; 3 6]
 
-    p.transpose = true
+    p.transpose = false
     @test p.x[] == Makie.EndPoints{Float32}(0.5, 2.5)
     @test p.y[] == Makie.EndPoints{Float32}(0.5, 3.5)
     @test p.plots[1].image[] == [1 3; 4 6]

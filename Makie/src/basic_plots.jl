@@ -244,18 +244,18 @@ Plots an image on a rectangle bounded by `x` and `y`.
     "Sets whether colors should be interpolated between pixels."
     interpolate = true
     """
-    Sets which matrix index runs along x. By default the first index runs along
-    y and the second along x, the usual image layout (`FileIO.load`, NumPy,
-    OpenCV): `image[i, j]` is the pixel in row `i` and column `j`. With
-    `transpose = true` the first index runs along x and the second along y,
-    like in `heatmap`. The pixel `image[1, 1]` always sits at the start of the x
+    Sets which matrix index runs along x. The default `transpose = true` runs
+    the first index along y and the second along x, the usual image layout
+    (`FileIO.load`, NumPy, OpenCV): `image[i, j]` is the pixel in row `i` and
+    column `j`. With `transpose = false` the first index runs along x and the
+    second along y, like in `heatmap`. The pixel `image[1, 1]` always sits at the start of the x
     and y ranges.
 
     `image` sets `yreversed = true` when it creates the axis, so that rows go
     down. Use `xreversed` and `yreversed` on the axis to show matrices stored
     with a different corner first.
     """
-    transpose = false
+    transpose = true
     """
     Hides the background image used when the `image` argument is a `Resampler`.
     This may be useful with transparent images. Has no effect for other inputs.

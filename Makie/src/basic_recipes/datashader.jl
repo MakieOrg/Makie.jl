@@ -17,8 +17,8 @@ module Aggregation
     aggregate!(canvas, points; point_transform=reverse, method=AggThreads())
     aggregated_values = get_aggregation(canvas; operation=equalize_histogram, local_operation=identity)
     # Recipes are defined for canvas as well and incorporate the `get_aggregation`, but `aggregate!` must be called manually.
-    # The aggregation matrix stores x along dim 1 and y along dim 2, so `image!` needs `transpose = true`.
-    image!(canvas; operation=equalize_histogram, local_operation=identity, transpose=true, colormap=:viridis, colorrange=(0, 20))
+    # The aggregation matrix stores x along dim 1 and y along dim 2, so `image!` needs `transpose = false`.
+    image!(canvas; operation=equalize_histogram, local_operation=identity, transpose = false, colormap=:viridis, colorrange=(0, 20))
     surface!(canvas; operation=equalize_histogram, local_operation=identity)
     ```
     """
@@ -480,7 +480,7 @@ function Makie.plot!(p::DataShader{<:Tuple{<:AbstractVector{<:Point}}})
     end
     image!(
         p, p.canvas_with_aggregation, p.operation, p.local_operation;
-        transpose = true,
+        transpose = false,
         interpolate = p.interpolate,
         generic_plot_attributes(p)...,
         colormap_attributes(p)...
@@ -548,7 +548,7 @@ function Makie.plot!(p::DataShader{<:Tuple{Dict{String, Vector{Point{2, Float32}
         canv = canvases[k]
         color = colors[k]
         cmap = [(color, 0.0), (color, 1.0)]
-        image!(p, canv, identity, op; transpose = true, colorrange = Vec2f(0, 1), colormap = cmap)
+        image!(p, canv, identity, op; transpose = false, colorrange = Vec2f(0, 1), colormap = cmap)
     end
     return p
 end
@@ -725,7 +725,7 @@ extract_colormap(plot::ImageShader) = extract_colormap(plot.plots[1])
 extract_colormap(plot::HeatmapShader) = extract_colormap(plot.plots[1])
 
 function sample_xy(interpolant, transpose, x_index_range, y_index_range)
-    return transpose ? interpolant(x_index_range, y_index_range) : permutedims(interpolant(y_index_range, x_index_range))
+    return transpose ? permutedims(interpolant(y_index_range, x_index_range)) : interpolant(x_index_range, y_index_range)
 end
 
 function resample_image(x, y, image, max_resolution, limits, transpose)
@@ -805,7 +805,7 @@ function calculate_colorrange(img, crange)
     end
 end
 
-resample_transpose!(p::HeatmapShader) = add_constant!(p.attributes, :resample_transpose, true)
+resample_transpose!(p::HeatmapShader) = add_constant!(p.attributes, :resample_transpose, false)
 resample_transpose!(p::ImageShader) = map!(image_is_transposed, p.attributes, :transpose, :resample_transpose)
 
 function Makie.plot!(p::Union{HeatmapShader, ImageShader})
@@ -871,7 +871,7 @@ function Makie.plot!(p::Union{HeatmapShader, ImageShader})
     lp = image!(
         p, p.attributes,
         p.x, p.y, p.overview_image;
-        transpose = true,
+        transpose = false,
         interpolate = p.interpolate, colorrange = p.computed_colorrange,
         visible = p.background_visible, fxaa = false
     )
@@ -880,7 +880,7 @@ function Makie.plot!(p::Union{HeatmapShader, ImageShader})
     image!(
         p, p.attributes,
         p.lx_endpoints, p.ly_endpoints, p.limit_image;
-        transpose = true,
+        transpose = false,
         interpolate = p.interpolate, colorrange = p.computed_colorrange,
         visible = p.l_visible, fxaa = false
     )
