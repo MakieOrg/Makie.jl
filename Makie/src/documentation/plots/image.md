@@ -8,34 +8,58 @@ image(load(assetpath("cow.png")))
 ```
 
 Row 1 of the matrix appears at the top and column 1 at the left, like in an
-image viewer. This works because `image` sets `yreversed = true`
-as a hint on the freshly-created axis.
+image viewer, and pixels are square. When `image` creates a new axis, it
+passes two hints to it: `yreversed = true`, so rows run downward, and
+`aspect = DataAspect()`, so the image is not stretched to fill the axis.
 
-!!! warning "`image!` does not flip the y axis"
+### Image versus heatmap
 
-    The `yreversed = true` hint only applies when `image` creates a new axis.
-    If you call `image!` to add into an existing axis, the y direction follows
-    whatever that axis already had. Set `yreversed = true` on the axis
-    yourself if you want the same upright orientation.
+`image` and `heatmap` both draw a matrix as a grid of colored cells, but they
+follow different conventions because they are meant for different data:
 
-### Keeping the original aspect ratio
+|                       | `image`                                  | `heatmap`                                   |
+|:--------------------- |:---------------------------------------- |:------------------------------------------- |
+| typical data          | rasters, e.g. from `FileIO.load`         | values sampled on a grid, `[f(x, y) for x in xs, y in ys]` |
+| matrix dim 1 runs     | along y (rows), `transpose = false` swaps | along x                                     |
+| y direction (new axis) | down (`yreversed = true`)               | up                                          |
+| aspect (new axis)     | `DataAspect()`                            | fills the available space                   |
+| `x` and `y` arguments | outer edges of the whole image            | cell centers or cell edges, may be irregular |
 
-By default the axis stretches the image to fill its allocated space. Pass
-`axis = (; aspect = DataAspect())` to keep the pixels at their natural 1:1
-aspect ratio. See the "Aspect ratios and automatic figure sizes" tutorial for
-more on how aspect ratios interact with the rest of the layout.
+Stored images list their rows from top to bottom, and each row lists its
+pixels from left to right, so `image` maps dim 1 to y and reverses the axis.
+Data computed on a grid is usually indexed as `data[x, y]`, so `heatmap` maps
+dim 1 to x and keeps y pointing up.
 
-```@figure
-using FileIO
-image(load(assetpath("cow.png")); axis = (; aspect = DataAspect()))
+### Axis hints
+
+The hints only apply when `image` creates the axis, as in `image(f[1, 1], img)`
+or `image(img)`. `image!` into an existing axis leaves it unchanged. To get the
+same axis yourself, create it with these settings:
+
+```julia
+ax = Axis(f[1, 1]; yreversed = true, aspect = DataAspect())
+image!(ax, img)
 ```
+
+To turn the hints off, override them through the `axis` keyword:
+
+```julia
+image(img; axis = (; yreversed = false, aspect = nothing))
+```
+
+`DataAspect()` shrinks the axis to the image's aspect ratio inside its layout
+cell, which can leave empty space next to the image. The
+[Aspect ratios and automatic figure sizes](@ref) tutorial explains how to
+remove these gaps with `colsize!`/`rowsize!` and `Aspect`, or with
+`resize_to_layout!`.
 
 ### Handling different image layouts
 
-The default layout is the one used by `FileIO.load`, NumPy, OpenCV and others:
-`image[i, j]` is the pixel in row `i` and column `j`, so the first index runs
-along y and the second along x. Pass `transpose = false` for matrices stored the
-other way around, with the first index along x like in `heatmap`.
+The default `transpose = true` matches the layout used by `FileIO.load`,
+NumPy, OpenCV and others: `image[i, j]` is the pixel in row `i` and column
+`j`, so the first index runs along y and the second along x. Pass
+`transpose = false` for matrices stored the other way around, with the first
+index along x like in `heatmap`.
 
 The pixel `image[1, 1]` always sits at the start of the x and y ranges. Which
 corner of the screen that is depends on the axis: the `yreversed = true` axis
@@ -99,7 +123,7 @@ center of `image[i, j]` is at `x = i`, `y = j`.
 using FileIO
 img = load(assetpath("cow.png"))[1:25:end, 1:25:end]
 fig, ax, _ = image(img; interpolate = false, axis = (;
-    aspect = DataAspect(), xticks = 1:size(img, 2), yticks = 1:size(img, 1)))
+    xticks = 1:size(img, 2), yticks = 1:size(img, 1)))
 i, j = Tuple(argmax(Makie.Colors.Gray.(img)))
 scatter!(ax, j, i; color = :red)
 text!(ax, j, i; text = "brightest pixel [$i, $j]", align = (:right, :center),
@@ -115,6 +139,9 @@ the outer edges of the image and replace the default extent, so
 differs from `heatmap`, where such bounds give the centers of the first and
 last cells. `image[1, 1]` sits at the start of both ranges, so on an axis
 with normal y direction, `image!(ax, (0, 1), (1, 0), mat)` places the first
-row at the top. `image` still sets `yreversed = true` as an axis hint.
-If the explicit y bounds are meant to be shown the conventional way (low y at
-the bottom), set `yreversed = false` yourself.
+row at the top. `image` still passes its axis hints. If the explicit y
+bounds are meant to be shown the conventional way (low y at the bottom), set
+`yreversed = false` yourself. With `DataAspect()` the axis follows the bounds,
+not the pixel count, so `image(0 .. 1, 0 .. 1, mat)` is square for any matrix
+size. Pass `axis = (; aspect = nothing)` if the bounds have very different
+scales and the image should fill the axis instead.
