@@ -358,10 +358,12 @@ function default_render_graph(; ssao = false, oit = true, ssao_attributes = (;),
     end
     # if we have a dedicated ssao stage, only render non-ssao here
     # if we have a dedicated oit stage, skip transparency = true plots, otherwise include them
-    render2 = push!(graph, PlotRenderStage(
-        ssao = ssao ? FilterFalse : FilterAny,
-        transparency = oit ? FilterFalse : FilterAny
-    ))
+    render2 = push!(
+        graph, PlotRenderStage(
+            ssao = ssao ? FilterFalse : FilterAny,
+            transparency = oit ? FilterFalse : FilterAny
+        )
+    )
     if oit
         render3 = push!(graph, TransparentPlotRenderStage(; oit_attributes...))
         _oit = push!(graph, OITStage())
