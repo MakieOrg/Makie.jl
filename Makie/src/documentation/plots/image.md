@@ -7,8 +7,8 @@ using FileIO
 image(load(assetpath("cow.png")))
 ```
 
-`image` runs the first matrix index along y and the second along x. When
-`image` creates a new axis, it also passes two hints to it: `yreversed = true`,
+With the default `transpose = true`, `image` runs the first matrix index along
+y and the second along x. When `image` creates a new axis, it also passes two hints to it: `yreversed = true`,
 so rows run downward, and `aspect = DataAspect()`, so the image is not
 stretched to fill the axis. With both, row 1 appears at the top and column 1 at
 the left, like in an image viewer, and pixels are square. Plotting into an
