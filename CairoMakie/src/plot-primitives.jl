@@ -6,8 +6,10 @@
 #           Drawing pipeline           #
 ########################################
 
-function cairo_zindex(@nospecialize(plot))
-    Makie.add_depth_estimate!(Makie.parent_scene(plot), plot)
+function cairo_zindex(@nospecialize(plot::Plot))
+    if !haskey(plot.attributes, :depth_estimate)
+        Makie.add_depth_estimate!(Makie.parent_scene(plot), plot)
+    end
     if haskey(plot, :depth_estimate)
         depth = clamp(plot.depth_estimate[]::Float64, -1.0, 1.0)
         return -depth + plot.zorder_shift[]::Float64
