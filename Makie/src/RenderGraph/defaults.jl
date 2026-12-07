@@ -222,10 +222,10 @@ end
 Resolves Order Independent Transparency by blending the color_sum and
 transmittance inputs of OIT into the color buffer.
 """
-function OITStage(; kwargs...)
+function OITStage(; transparency = true)
     inputs = [:color_sum => BufferFormat(4, Float16), :transmittance => BufferFormat(1, N0f8)]
     outputs = [:color => BufferFormat(4, N0f8)]
-    return RenderStage(:OIT, inputs, outputs; kwargs...)
+    return RenderStage(:OIT, inputs, outputs; transparency = transparency)
 end
 
 """

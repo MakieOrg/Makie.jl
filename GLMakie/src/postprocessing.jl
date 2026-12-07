@@ -42,8 +42,6 @@ function PostProcessRenderObject(
 end
 
 
-# TODO: maybe call this a PostProcessor?
-# Vaguely leaning on Vulkan Terminology
 struct RenderPass{Name} <: GLRenderStage
     robj::RenderObject
 end
@@ -423,6 +421,10 @@ struct RenderPlots{Pre} <: GLRenderStage
     prerender::Pre
 end
 
+function variant_name(ssao::FilterOptions, transparency::FilterOptions)
+    return Symbol(:render_, Int(ssao), Int(transparency))
+end
+
 function RenderPlots(
         parent, robj_target_stage;
         clear = Pair{Int, Vec4f}[], prerender = StandardPrerender()
@@ -431,7 +433,7 @@ function RenderPlots(
     ssao = FilterOptions(get(parent.attributes, :ssao, 2))
     transparency = FilterOptions(get(parent.attributes, :transparency, 2))
     # name of the instructions we run to render a RenderObject
-    variant = Symbol(:render_, Int(ssao), Int(transparency))
+    variant = variant_name(ssao, transparency)
     return RenderPlots(clear, ssao, transparency, robj_target_stage, variant, prerender)
 end
 
@@ -447,7 +449,13 @@ function construct(::Val{Symbol("OIT Render")}, screen, inputs, parent)
     return RenderPlots(parent, "#define OIT_TARGET", clear = [1 => Vec4f(0), 3 => Vec4f(1)], prerender = OITPrerender())
 end
 
+function contains_robj_variant(glscene, name::Symbol)
+    return any(robj -> haskey(robj.variants, name), glscene.renderobjects)
+end
+
 function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
+    contains_robj_variant(glscene, stage.variant) || return
+
     # Somehow errors in here get ignored silently!?
     try
         require_context(screen.glscreen)
@@ -480,6 +488,10 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
     return
 end
 
+struct OITResolve <: GLRenderStage
+    robj::RenderObject
+    variant::Symbol
+end
 
 function construct(::Val{:OIT}, screen, inputs, parent)
     @debug "Creating OIT postprocessor"
@@ -506,10 +518,15 @@ function construct(::Val{:OIT}, screen, inputs, parent)
         glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE)
     end
     robj = PostProcessRenderObject(screen, inputs, shader, prerender = prerender)
-    return RenderPass{:OIT}(robj)
+
+    ssao = FilterOptions(get(parent.attributes, :ssao, 2))
+    transparency = FilterOptions(get(parent.attributes, :transparency, 2))
+    return OITResolve(robj, variant_name(ssao, transparency))
 end
 
-function run_stage(screen, framebuffer, glscene, stage::RenderPass{:OIT}, parent)
+function run_stage(screen, framebuffer, glscene, stage::OITResolve, parent)
+    contains_robj_variant(glscene, stage.variant) || return
+
     # Blend transparent onto opaque
     # The scissor bounds the resolve; texture coordinates span the framebuffer.
     glViewport(0, 0, size(framebuffer)...)
