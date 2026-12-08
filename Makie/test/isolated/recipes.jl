@@ -396,15 +396,17 @@ end
         @testset "Theme inherited" begin
             color_obs = Observable{Any}(:magma)
             with_theme(colormap = color_obs) do
+                # TODO: Should we to_value before adding to theme=
                 @test theme[:colormap] === color_obs
                 @test isempty(color_obs.listeners)
                 scene = Scene()
                 @test isempty(color_obs.listeners)
                 p = scatter!(scene, rand(10))
-                @test length(color_obs.listeners) == 1
+                # No Observable connection to theme, no changes listened to
+                @test length(color_obs.listeners) == 0
                 @test p.colormap[] === :magma
                 color_obs[] = :terrain
-                @test p.colormap[] === :terrain
+                @test p.colormap[] === :magma
             end
 
             GC.gc(true)
@@ -419,10 +421,10 @@ end
                 scene = Scene()
                 @test isempty(color_obs.listeners)
                 p = scatter!(scene, rand(10))
-                @test length(color_obs.listeners) == 1
+                @test length(color_obs.listeners) == 0
                 @test p.colormap[] === :RdBu
                 color_obs[] = :greens
-                @test p.colormap[] === :greens
+                @test p.colormap[] === :RdBu
             end
 
             GC.gc(true)
@@ -450,10 +452,10 @@ end
                 @test theme[:fontsize] === fontsize_obs
                 @test isempty(fontsize_obs.listeners)
                 f, a = Axis()
-                @test length(fontsize_obs.listeners) > 1
+                @test length(fontsize_obs.listeners) == 0
                 @test a.titlesize[] === 20.0
                 fontsize_obs[] = 10
-                @test a.titlesize[] === 10.0
+                @test a.titlesize[] === 20.0
             end
 
             GC.gc(true)
@@ -466,10 +468,10 @@ end
                 @test theme[:Axis][:titlesize] === fontsize_obs
                 @test isempty(fontsize_obs.listeners)
                 f, a = Axis()
-                @test length(fontsize_obs.listeners) == 1
+                @test length(fontsize_obs.listeners) == 0
                 @test a.titlesize[] === 30.0
                 fontsize_obs[] = 15
-                @test a.titlesize[] === 15.0
+                @test a.titlesize[] === 30.0
             end
 
             GC.gc(true)

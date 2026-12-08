@@ -19,43 +19,90 @@ struct LoweredStage
     attributes::Dict{Symbol, Any}
 end
 
+Base.getindex(s::LoweredStage, key::Symbol) = getindex(s.attributes, key)
+
+
 # - same stages represented by different types
 # - optimized formats/buffers
 struct LoweredRenderGraph
     stages::Vector{LoweredStage}
     formats::Vector{BufferFormat}
-end
-
-function LoweredRenderGraph()
-    return LoweredRenderGraph(LoweredStage[], BufferFormat[])
+    availability::Vector{UInt64}
 end
 
 """
-    LoweredRenderGraph(pipeline::RenderGraph)
+    LoweredRenderGraph(graph::RenderGraph)
 
-Creates a lower level representation of the given render pipeline for use in backends.
+Creates a lower level representation of the given render graph for use in backends.
 
 The new representation optimizes the number of buffers used by reusing them when
 they are free to be reused. RenderStages directly refer to these buffers here, and
 they drop information about which buffer formats they originally wanted.
 """
-function LoweredRenderGraph(pipeline::RenderGraph)
-    buffers, mapping = generate_buffers(pipeline)
+LoweredRenderGraph(graph::RenderGraph) = init_render_graph!(LoweredRenderGraph(), graph)
+LoweredRenderGraph() = LoweredRenderGraph(LoweredStage[], BufferFormat[], UInt64[])
+LoweredRenderGraph(buffers::Vector{BufferFormat}) = LoweredRenderGraph(LoweredStage[], buffers, UInt64[])
 
-    stages = map(enumerate(pipeline.stages)) do (stage_idx, stage)
-        return LoweredStage(
-            stage.name,
-            apply_remapping(pipeline, mapping, stage_idx, stage.inputs, -1),
-            apply_remapping(pipeline, mapping, stage_idx, stage.outputs, 1),
-            stage.attributes
-        )
+function LoweredRenderGraph(graph::RenderGraph, buffers::Vector{BufferFormat}, remap::Vector{Int}, availability::Vector{UInt64})
+    return init_render_graph!(LoweredRenderGraph(buffers), graph, remap, availability)
+end
+
+function init_render_graph!(low::LoweredRenderGraph, graph::RenderGraph)
+    buffers, mapping, availability = generate_buffers(graph, low.formats)
+    apply_remapping!(low.stages, graph, mapping)
+    resize!(low.availability, length(low.stages) - 1)
+    copyto!(low.availability, availability)
+    return low
+end
+
+function init_render_graph!(low::LoweredRenderGraph, graph::RenderGraph, remap::Vector{Int}, availability::Vector{UInt64})
+    validate_render_graph(graph, low.formats, remap, availability)
+    tasks = prepare_buffer_processing(graph)
+    optimize_buffers!(low.formats, remap, availability, graph, tasks)
+    apply_remapping!(low.stages, graph, remap)
+    resize!(low.availability, length(low.stages) - 1)
+    copyto!(low.availability, view(availability, 2:(length(availability) - 1)))
+    return low
+end
+
+function validate_render_graph(graph::RenderGraph, buffers::Vector{BufferFormat}, remap::Vector{Int}, availability::Vector{UInt64})
+    validate_render_graph(graph)
+    graph.stages[1].name === :InputStage || error("Initialization with availability assumes a scene render graph with an InputStage as the first element.")
+    graph.stages[end].name === :OutputStage || error("Initialization with availability assumes a scene render graph with an OutputStage as the last element.")
+    length(remap) == length(graph.formats) || error("The format -> buffer mapping must have as many entries as `graph.formats`")
+    maximum(remap; init = 0) <= length(buffers) || error("The format -> buffer mapping must not reference buffers that do not exist. ($(length(buffers)) exist, $(maximum(remap)) referenced)")
+    length(availability) == max(0, length(graph.stages) - 1) || error("availability must have one entry per stage transition.")
+    maxval = typemax(UInt64) - ((UInt64(1) << length(buffers)) - 1) # bits 1..length are 1
+    maximum(availability; init = typemax(UInt64)) >= maxval || error("availability must mark all future buffers available. (Entries must be >= $maxval, found $(maximum(availability))).")
+    return
+end
+
+is_interface_stage(stage::RenderStage) = stage.name in (:InputStage, :OutputStage)
+
+function apply_remapping(graph::RenderGraph, mapping::Vector{Int})
+    return apply_remapping!(LoweredStage[], graph, mapping)
+end
+
+function apply_remapping!(stages::Vector, graph::RenderGraph, mapping::Vector{Int})
+    N = count(!is_interface_stage, graph.stages)
+    resize!(stages, N)
+    i = 1
+    for (stage_idx, stage) in enumerate(graph.stages)
+        if !is_interface_stage(stage)
+            stages[i] = LoweredStage(
+                stage.name,
+                apply_remapping(graph, mapping, stage_idx, stage.inputs, -1),
+                apply_remapping(graph, mapping, stage_idx, stage.outputs, 1),
+                stage.attributes
+            )
+            i += 1
+        end
     end
-
-    return LoweredRenderGraph(stages, buffers)
+    return stages
 end
 
 function apply_remapping(
-        pipeline::RenderGraph, mapping::Vector{<:Integer},
+        graph::RenderGraph, mapping::Vector{<:Integer},
         stage_idx::Integer, name2idx::Dict{Symbol, <:Integer}, sign
     )
     # get input/output names in order
@@ -65,12 +112,12 @@ function apply_remapping(
     end
 
     # get the index into the new `buffers` from the index into the old
-    # `pipeline.formats` and associate it with the respective stage input/output
+    # `graph.formats` and associate it with the respective stage input/output
     # name. Any unused inputs/outputs are removed here
     buffer_idx_name = Pair{Symbol, Int64}[]
     for (io_idx, name) in enumerate(old_names)
-        if haskey(pipeline.stageio2idx, (stage_idx, sign * io_idx))
-            format_idx = pipeline.stageio2idx[(stage_idx, sign * io_idx)]
+        if haskey(graph.stageio2idx, (stage_idx, sign * io_idx))
+            format_idx = graph.stageio2idx[(stage_idx, sign * io_idx)]
             remapped_idx = mapping[format_idx]
             push!(buffer_idx_name, name => remapped_idx)
         end
@@ -84,10 +131,10 @@ format_complexity(dims, type) = dims * BFT.bytesize(type)
 # complexity of merged, not max of either
 format_complexity(f1::BufferFormat, f2::BufferFormat) = max(f1.dims, f2.dims) * max(BFT.bytesize(f1.type), BFT.bytesize(f2.type))
 
-function validate_pipeline(pipeline::RenderGraph)
-    for (i, stage) in enumerate(pipeline.stages)
+function validate_render_graph(graph::RenderGraph)
+    for (i, stage) in enumerate(graph.stages)
         # Confirm that all outputs have the same number of samples
-        if !mapreduce(format -> format.samples, ==, stage.output_formats, init = true)
+        if !allequal(format.samples for format in stage.output_formats)
             error("RenderStage $stage does not have a consistent sample count for all outputs.")
         end
 
@@ -105,8 +152,8 @@ function validate_pipeline(pipeline::RenderGraph)
 
     # Confirm that all buffer types are valid
     # if they are not try to bump the bytesize by one (which only actually affects depth24)
-    for i in eachindex(pipeline.formats)
-        format = pipeline.formats[i]
+    for i in eachindex(graph.formats)
+        format = graph.formats[i]
         bft_type = format.type
         if BFT.to_type(bft_type) === Nothing
             while BFT.can_advance(bft_type) && BFT.to_type(bft_type) === Nothing
@@ -116,7 +163,7 @@ function validate_pipeline(pipeline::RenderGraph)
             if BFT.to_type(bft_type) === Nothing
                 error("Invalid format found: $format (invalid type)")
             else
-                pipeline.formats[i] = BufferFormat(format, type = bft_type)
+                graph.formats[i] = BufferFormat(format, type = bft_type)
             end
         end
     end
@@ -124,11 +171,16 @@ function validate_pipeline(pipeline::RenderGraph)
     # Verify that outputs are continuously connected, i.e. that if stage.outputs[N]
     # is connected all the outputs from 1:N-1 are too. (Otherwise there may be
     # mapping issues in the backend, because output[i] != shader output i)
-    output_max = zeros(Int, length(pipeline.stages))
-    output_sum = zeros(Int, length(pipeline.stages))
-    for (stage_idx, io_idx) in keys(pipeline.stageio2idx)
+    output_max = zeros(Int, length(graph.stages))
+    output_sum = zeros(Int, length(graph.stages))
+    for (stage_idx, io_idx) in keys(graph.stageio2idx)
         # io_idx < 0 signifies inputs which are not relevant for this
         io_idx < 0 && continue
+
+        # Interface changes are expected to sometimes be incomplete
+        if graph.stages[stage_idx].name in (:InputStage, :OutputStage, :SceneProxy) # , :ScreenClear, :SceneClear)
+            continue
+        end
 
         output_max[stage_idx] = max(output_max[stage_idx], io_idx)
         output_sum[stage_idx] = output_sum[stage_idx] + io_idx # or use max(0, io_idx) and skip continue?
@@ -140,7 +192,7 @@ function validate_pipeline(pipeline::RenderGraph)
         s = output_sum[i]
         m = output_max[i]
         if s != div(m * (m + 1), 2)
-            error("RenderStage $i has an incomplete set of output connections.")
+            error("RenderStage $i $(graph.stages[i]) has an incomplete set of output connections.")
         end
     end
 
@@ -148,125 +200,312 @@ function validate_pipeline(pipeline::RenderGraph)
 end
 
 """
-    generate_buffers(pipeline)
+    generate_buffers(graph::RenderGraph[, buffers = BufferFormat[]])
 
-Maps the connections in the given pipeline to a vector of buffer formats and
+Maps the connections in the given graph to a vector of buffer formats and
 returns them together with a connection-to-index map. This will attempt to
 optimize buffers for the lowest memory overhead. I.e. it will reuse buffers for
 multiple connections and upgrade them if it is cheaper than creating a new one.
 """
-function generate_buffers(pipeline::RenderGraph)
-    validate_pipeline(pipeline)
+function generate_buffers(graph::RenderGraph, buffers = BufferFormat[])
+    validate_render_graph(graph)
+    tasks = prepare_buffer_processing(graph)
+    return optimize_buffers!(buffers, graph, tasks)
+end
 
-    # Group connections that exist between stages
+function prepare_buffer_processing(graph::RenderGraph)
+    formats = graph.formats
+    stageio2idx = graph.stageio2idx
+    N = length(graph.stages)
 
-    # Find the first output writing to and the last input reading from each connection
-    endpoints = [(999_999, 0) for _ in pipeline.formats]
-    for ((stage_idx, io_idx), format_idx) in pipeline.stageio2idx
-        start, stop = endpoints[format_idx]
-        start = min(start, stage_idx + (io_idx < 0) * 999_999) # always pick start if stage_idx is input
-        stop = max(stop, (io_idx < 0) * stage_idx - 1) # pick stop if io_idx is output
-        endpoints[format_idx] = (start, stop)
+    # Find the first output writing to and the last input reading from each
+    # connection. Through this range a buffer cannot be reused
+    endpoints = [(999_999, 0, i) for i in eachindex(formats)]
+    for ((stage_idx, io_idx), format_idx) in stageio2idx
+        start, stop, _ = endpoints[format_idx]
+        # io_idx < 0 means input, > 0 means output
+        start = ifelse(io_idx < 0, start, min(start, stage_idx)) # update if output
+        stop = ifelse(io_idx > 0, stop, max(stop, stage_idx)) # update if input
+        endpoints[format_idx] = (start, stop, format_idx)
     end
 
-    # TODO: merge depth + stencil pairs with the same ... endpoint?
-
-    # Collect the connection indices used between each pair of stages (transfer)
-    usage_per_transfer = [Int[] for _ in 1:(length(pipeline.stages) - 1)]
-    for (conn_idx, (start, stop)) in enumerate(endpoints)
-        # This implies the connection has not been set, i.e. it is unused. Skip those.
-        # (Filtering those beforehand could mess up conn_idx)
-        start > stop && continue
-
-        for i in start:stop
-            push!(usage_per_transfer[i], conn_idx)
+    # If the format is not reusable it acts as if all stages use it
+    for (i, format) in enumerate(formats)
+        if !format.reusable
+            endpoints[i] = (1, N, i)
         end
     end
 
-    # Generate the minimal* set of buffers needed for the pipeline. This allows
-    # buffers to be reused and types to be widened for reuse.
-    # *minimal is the goal, not a guarantee
+    # Sort endpoints so that we start with the least reusable arrays (and bigger types)
+    sort!(endpoints, by = t -> format_complexity(formats[t[3]]), rev = true)
+    sort!(endpoints, by = t -> max(0, t[2] - t[1]), rev = true)
 
-    buffers = BufferFormat[]
-    conn2merged = fill(-1, length(pipeline.formats))
-    needs_buffer = Int[]
-    available = Int[]
+    return endpoints
+end
 
-    for i in eachindex(usage_per_transfer)
-        # prepare:
-        # - collect used connections without buffers
-        # - collect available buffers (not in use now or last iteration)
-        copyto!(resize!(available, length(buffers)), eachindex(buffers))
-        empty!(needs_buffer)
-        for j in max(1, i - 1):i
-            for conn_idx in usage_per_transfer[j]
-                if conn2merged[conn_idx] != -1
-                    idx = conn2merged[conn_idx]
-                    filter!(!=(idx), available)
-                elseif j == i
-                    push!(needs_buffer, conn_idx)
-                end
+# Note:
+# If there are already buffers from another source we can optimize with them:
+# - pass full list of buffers
+# - if any formats are already associated with a buffer, mark their
+#   format -> buffer index remapping in remap and remove them from tasks
+# - mark buffers as available in availability (if and where they are)
+function optimize_buffers!(buffers::Vector{BufferFormat}, graph::RenderGraph, tasks)
+    stages = graph.stages
+    formats = graph.formats
+
+    # isempty(buffers) || error("Non-empty `buffers` likely mean that remap and availability needs to be set so we require passing them.")
+
+    # mapping between the original format indices and buffer indices
+    remap = fill(-1, length(formats))
+    # Logs availability of buffers between each stage. buffers[i] is available
+    # between stage n and n+1 if availability[n] & (1 << (i-1)) > 0
+    availability = fill(typemax(UInt64), max(0, length(stages) - 1))
+
+    optimize_buffers!(buffers, remap, availability, graph, tasks)
+
+    return buffers, remap, availability
+end
+
+# mark buffer `buffer_idx` as available for the given range of transitions
+# Note: stages i:j contain transitions i:(j-1)
+function mark_buffer_available!(availability::Vector{UInt64}, range, buffer_idx)
+    mark = UInt64(1) << (buffer_idx - 1)
+    availability[range] .|= mark
+    return availability
+end
+
+function mark_buffer_unavailable!(availability::Vector{UInt64}, range, buffer_idx)
+    mark = ~(UInt64(1) << (buffer_idx - 1))
+    availability[range] .&= mark
+    return availability
+end
+
+function optimize_buffers!(buffers, remap, availability, graph::RenderGraph, tasks)
+    # Remove all tasks whose format has already been mapped to a buffer
+    for (old, new) in enumerate(remap)
+        if new != -1
+            # one more validation
+            if !is_compatible(buffers[new], graph.formats[old])
+                error("Format $old $(graph.formats[old]) is mapped to an incompatible format $new $(buffers[new]).")
+            end
+            # Do not re-process formats that are already assigned a buffer
+            filter!(t -> t[3] != old, tasks)
+        end
+    end
+
+    stages = graph.stages
+    formats = graph.formats
+    N = length(stages)
+    changed_buffers = false
+
+    # prepass - handle overlapping buffers that have nothing to reuse
+    for (start, stop, format_idx) in tasks
+        format = formats[format_idx]
+
+        if start == 1 && stop == N
+            push!(buffers, format)
+            remap[format_idx] = length(buffers)
+            changed_buffers = true
+            mark_buffer_unavailable!(availability, 1:(N - 1), length(buffers))
+        else
+            # search for reusable buffer.
+            # If bit i is 1 for all transition from start to stop, then buffer i
+            # is available for reuse in that region.
+            mask = (UInt64(1) << length(buffers)) - 1
+            for i in start:(stop - 1)
+                mask = mask & availability[i]
+            end
+
+            if mask == 0
+                # no buffer available so add a new one
+                push!(buffers, format)
+                f = length(buffers)
+                remap[format_idx] = f
+                # A buffer that's written and read between node n and m fills gaps
+                # n .. m-1. Since a shader writing pixel (i, j) may read its inputs
+                # at any coordinate, the buffer written to must not be the same as
+                # the buffer being read. So the blocked connection slots extend to
+                # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
+                mark_buffer_unavailable!(availability, max(1, start - 1):min(N - 1, stop), f)
+                changed_buffers = true
             end
         end
+    end
 
-        filter!(idx -> buffers[idx].reusable, available)
+    # remove handled tasks
+    filter!(t -> remap[t[3]] == -1, tasks)
 
-        # Handle most expensive connections first
-        sort!(needs_buffer, by = i -> format_complexity(pipeline.formats[i]), rev = true)
+    # debug_buffer_optimization(buffers, availability)
 
-        # for each connection, look for a free matching buffer, a compatible
-        # buffer (which might need its type widened) or create a new buffer
-        for conn_idx in needs_buffer
-            # search for most compatible buffer
-            best_match = 0
-            prev_comp = 999999
-            prev_delta = 999999
-            conn_format = pipeline.formats[conn_idx]
-            conn_comp = format_complexity(conn_format)
-            for i in available
-                if buffers[i] == conn_format # exact match
-                    best_match = i
-                    break
-                elseif is_compatible(buffers[i], conn_format)
-                    # found compatible buffer, but we only use it if
-                    # - using it is cheaper than using the last
-                    # - using it is not more expensive than creating a new buffer
-                    # - it is more compatible than the last when both are 0 cost
-                    #   (i.e prefer (3, Float16) over (3, Float8) for (3, Float16) target)
-                    updated_comp = format_complexity(buffers[i], conn_format)
-                    buffer_comp = format_complexity(buffers[i])
-                    delta = updated_comp - buffer_comp
-                    is_cheaper_than_last = delta < prev_delta # in terms of added bits
-                    is_cheaper_than_new = delta <= conn_comp
-                    is_cheaper = is_cheaper_than_last && is_cheaper_than_new
-                    # delta = 0 means the buffer we check is bigger than it needs to be
-                    # if it's smaller than the last it's thus more compatible
-                    is_more_compatible = (delta == prev_delta == 0) && (buffer_comp < prev_comp)
-                    if is_cheaper || is_more_compatible
-                        best_match = i
-                        prev_comp = updated_comp
-                        prev_delta = delta
+    for (start, stop, format_idx) in tasks
+        format = formats[format_idx]
+
+        if start == 1 && stop == N
+            push!(buffers, format)
+            remap[format_idx] = length(buffers)
+            changed_buffers = true
+            mark_buffer_unavailable!(availability, 1:(N - 1), length(buffers))
+        else
+            # search for reusable buffer.
+            # If bit i is 1 for all transition from start to stop, then buffer i
+            # is available for reuse in that region.
+            mask = (UInt64(1) << length(buffers)) - 1
+            for i in start:(stop - 1)
+                mask = mask & availability[i]
+            end
+
+            if mask != 0
+                # found at least one available buffer, check compatibility
+                best_idx = -1
+                best_cost = 8 * format_complexity(format)
+
+                # reverse iteration so ties prefer the more densely used buffers
+                for i in length(buffers):-1:1
+                    # check if bit i is 1, i.e. if buffer i is available
+                    available = mask & (UInt64(1) << (i - 1)) > 0
+                    if available && is_compatible(buffers[i], format)
+                        # check if it costs less to reuse the buffer than to add a new one
+                        cost = 8 * (format_complexity(buffers[i], format) - format_complexity(buffers[i]))
+                        # filling a buffer larger than needed should be punished
+                        # but not as much as allocating more memory
+                        cost += max(0, format_complexity(buffers[i]) - format_complexity(format))
+                        if cost <= best_cost
+                            best_idx = i
+                            best_cost = cost
+                        end
                     end
                 end
+
+                if best_idx != -1
+                    new_format = BufferFormat(buffers[best_idx], format)
+                    changed_buffers = changed_buffers || (new_format != buffers[best_idx])
+                    buffers[best_idx] = new_format
+                    remap[format_idx] = best_idx
+                    mark_buffer_unavailable!(availability, max(1, start - 1):min(N - 1, stop), best_idx)
+                    continue
+                end
             end
 
-            if best_match == 0
-                # nothing compatible found/available, add format
-                push!(buffers, conn_format)
-                best_match = length(buffers)
-            elseif buffers[best_match] != conn_format
-                # found upgradeable format, upgrade it (or use it)
-                new_format = BufferFormat(buffers[best_match], conn_format)
-                buffers[best_match] = new_format
-            end
-
-            # Link to new found or upgraded format
-            conn2merged[conn_idx] = best_match
-
-            # Can't use a buffer twice in one transfer
-            filter!(!=(best_match), available)
+            # no buffer available or worth using in range, so add a new one
+            push!(buffers, format)
+            f = length(buffers)
+            remap[format_idx] = f
+            # A buffer that's written and read between node n and m fills gaps
+            # n .. m-1. Since a shader writing pixel (i, j) may read its inputs
+            # at any coordinate, the buffer written to must not be the same as
+            # the buffer being read. So the blocked connection slots extend to
+            # n-1 .. m, leaving 1 .. n-2 and m+1 .. end available
+            mark_buffer_unavailable!(availability, max(1, start - 1):min(N - 1, stop), f)
+            changed_buffers = true
         end
     end
 
-    return buffers, conn2merged
+    return changed_buffers
+end
+
+function availability_in_scene_proxy(parent::LoweredRenderGraph, child::RenderGraph)
+    #         [A] - [B] - [C]               scene render graph
+    # [pre] - [ Scene Proxy ] - [post]      screen render graph
+    #       1                 2
+    # If a buffer in the screen render graph is blocked at slot 1 AND 2 it must
+    # persist through the scene render stages and therefore can not be reused.
+    # If a buffer is blocked at 1 but not 2, it does not need to persist. It
+    # just can't be used in the [pre] - [A] transition. Same goes for 2 blocked,
+    # but not 1.
+
+    proxy_idx = findfirst(stage -> stage.name === :SceneProxy, parent.stages)
+    isnothing(proxy_idx) && error("Parent LoweredRenderGraph must contain a SceneProxy.")
+    child.stages[1].name === :InputStage || error("Child RenderGraph must start with an InputStage.")
+    child.stages[end].name === :OutputStage || error("Child RenderGraph must end with an OutputStage.")
+    input_format_indices = parent.stages[proxy_idx].inputs
+    output_format_indices = parent.stages[proxy_idx].outputs # name => index array
+
+    Ns = length(child.stages)
+    Ns < 3 && error("Child RenderGraph must have at least 3 stages")
+    avail = parent.availability
+    available_before = proxy_idx > 1 ? avail[proxy_idx - 1] : typemax(UInt64)
+    available_after = proxy_idx <= Ns - 1 ? avail[proxy_idx] : typemax(UInt64)
+
+    # inputs/outputs of scene proxy are never available
+    exclude = sum(UInt64(1) << (i - 1) for (k, i) in input_format_indices)
+    exclude |= sum(UInt64(1) << (i - 1) for (k, i) in output_format_indices)
+    available_before = available_before & (~exclude)
+    available_after = available_after & (~exclude)
+
+    availability = fill(available_before | available_after, Ns - 1)
+    availability[1] = available_before # InputStage -> scene stage (1)
+    availability[end] = available_after # scene stage -> OutputStage (2)
+
+    return availability
+end
+
+function mapping_in_scene_proxy(parent::LoweredRenderGraph, child::RenderGraph)
+    idx = findfirst(stage -> stage.name === :SceneProxy, parent.stages)::Int
+    input_format_indices = parent.stages[idx].inputs
+    output_format_indices = parent.stages[idx].outputs # name => index array
+    input_stage = child.stages[1]
+    output_stage = child.stages[end]
+
+    issubset(keys(input_stage.outputs), first.(input_format_indices)) || error(
+        "Outputs of the `InputStage` ($(keys(input_stage.outputs))) must be a subset" *
+            " of the inputs of the associated SceneProxyStage $(first.(input_format_indices))."
+    )
+    issubset(keys(output_stage.inputs), first.(output_format_indices)) || error(
+        "Inputs of the `OutputStage` ($(keys(output_stage.inputs))) must be a subset" *
+            " of the outputs of the associated SceneProxyStage $(first.(output_format_indices))."
+    )
+
+    # get format -> buffer mappings set by screen graph
+    Ns = length(child.stages)
+    mapping = fill(-1, length(child.formats))
+    for (stage_idx, name2idx, ports, sign) in (
+            (1, input_stage.outputs, input_format_indices, 1),
+            (Ns, output_stage.inputs, output_format_indices, -1),
+        )
+        for (name, buffer_idx) in ports
+            slot = get(name2idx, name, 0)
+            format_idx = get(child.stageio2idx, (stage_idx, sign * slot), 0)
+            iszero(format_idx) && continue
+            available = parent.formats[buffer_idx]
+            required = child.formats[format_idx]
+            if required != available
+                error("SceneProxy $(sign > 0 ? "output" : "input") buffer $name does not match the scene graph's format requirements.")
+            end
+            mapping[format_idx] = buffer_idx
+        end
+    end
+
+    return mapping
+end
+
+function debug_buffer_optimization(buffers, availability)
+    # Shows:
+    #         | stage indices...
+    #---------+-------------------
+    # Buffer  |   lines where
+    # Indices |   a buffer is
+    #   :     |   blocked/in use
+
+    print("   1")
+    for i in eachindex(availability)
+        print(lpad("$(i + 1)", 3))
+    end
+    println("   Stage Indices")
+    for bidx in eachindex(buffers)
+        print(lpad("$bidx", 2), " ")
+        was_available = true
+        select = UInt64(1) << (bidx - 1)
+        for available in availability
+            if available & select == 0 # blocked
+                print(was_available ? " --" : "---")
+                was_available = false
+            else # available
+                print("   ")
+                was_available = true
+            end
+        end
+        println("    ", buffers[bidx])
+    end
+    println()
+    return
 end

@@ -71,7 +71,7 @@ end
         include("isolated/observables.jl")
         include("isolated/timing.jl")
         include("isolated/Plane.jl")
-        include("isolated/render_pipeline.jl")
+        include("isolated/render_graph.jl")
         include("isolated/texture_atlas.jl")
         include("isolated/datetime_ticks.jl")
         include("isolated/argument_docs.jl")

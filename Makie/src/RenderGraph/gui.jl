@@ -1,6 +1,6 @@
 # An attempt at a graphical editor for RenderGraph
 
-function pipeline_gui!(ax, pipeline)
+function render_graph_gui!(ax, graph)
     width = 5
 
     rects = Rect2f[]
@@ -14,7 +14,7 @@ function pipeline_gui!(ax, pipeline)
     max_size = 0
     max_size2 = 0
 
-    for (idx, stage) in enumerate(pipeline.stages)
+    for (idx, stage) in enumerate(graph.stages)
         output_height = length(stage.outputs)
         height = length(stage.inputs) + output_height
 
@@ -42,22 +42,22 @@ function pipeline_gui!(ax, pipeline)
     end
 
 
-    origins = Observable([Point2f(8x, 0) for x in eachindex(pipeline.stages)])
+    origins = Observable([Point2f(8x, 0) for x in eachindex(graph.stages)])
 
     # Do something to get better starting layout...
     begin
         shift = 0.5 * (4 + max_size + max_size2 + 1)
         # vector[connection idx] = [(stage idx, input/output index)] (- input, + output)
-        conn2stageio = [Tuple{Int, Int}[] for _ in eachindex(pipeline.formats)]
-        for (stageio, conn) in pipeline.stageio2idx
+        conn2stageio = [Tuple{Int, Int}[] for _ in eachindex(graph.formats)]
+        for (stageio, conn) in graph.stageio2idx
             push!(conn2stageio[conn], stageio)
         end
 
-        for i in length(pipeline.stages):-1:1
+        for i in length(graph.stages):-1:1
             targets = Int[]
-            for j in eachindex(pipeline.stages[i].input_formats)
-                if haskey(pipeline.stageio2idx, (i, -j))
-                    conn_idx = pipeline.stageio2idx[(i, -j)]
+            for j in eachindex(graph.stages[i].input_formats)
+                if haskey(graph.stageio2idx, (i, -j))
+                    conn_idx = graph.stageio2idx[(i, -j)]
                     for (stage_idx, io) in conn2stageio[conn_idx]
                         if io > 0 # is output
                             push!(targets, stage_idx)
@@ -121,8 +121,8 @@ function pipeline_gui!(ax, pipeline)
 
     on(origins) do origins
         # vector[connection idx] = [(stage idx, input/output index)] (- input, + output)
-        conn2stageio = [Tuple{Int, Int}[] for _ in eachindex(pipeline.formats)]
-        for (stageio, conn) in pipeline.stageio2idx
+        conn2stageio = [Tuple{Int, Int}[] for _ in eachindex(graph.formats)]
+        for (stageio, conn) in graph.stageio2idx
             push!(conn2stageio[conn], stageio)
         end
 
@@ -220,10 +220,10 @@ function pipeline_gui!(ax, pipeline)
                             stop_stage, stop_io = stageio_lookup[i]
                             @info start_stage, start_io, stop_stage, stop_io
                             if (start_io > 0) && (stop_io < 0) && (start_stage < stop_stage) # output to input
-                                Makie.connect!(pipeline, start_stage, start_io, stop_stage, -stop_io)
+                                Makie.connect!(graph, start_stage, start_io, stop_stage, -stop_io)
                                 notify(origins) # trigger redraw of connections
                             elseif (start_io < 0) && (stop_io > 0) && (stop_stage < start_stage) # input to output
-                                Makie.connect!(pipeline, stop_stage, stop_io, start_stage, -start_io)
+                                Makie.connect!(graph, stop_stage, stop_io, start_stage, -start_io)
                                 notify(origins) # trigger redraw of connections
                             end
                             selected_idx[] = -1

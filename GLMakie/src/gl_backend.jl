@@ -64,9 +64,10 @@ function get_texture!(context, atlas::Makie.TextureAtlas)
 end
 
 include("glwindow.jl")
-include("postprocessing.jl")
-include("screen.jl")
 include("render_pipeline.jl")
+include("RenderContext.jl")
+include("screen.jl")
+include("postprocessing.jl") # TODO: move down?
 include("glshaders/visualize_interface.jl")
 include("glshaders/lines.jl")
 include("glshaders/image_like.jl")
