@@ -201,6 +201,9 @@ Makie.@noconstprop function format_to_texture(context, size, T::Type, format::Ma
 end
 
 function set_screen_render_graph!(screen, graph::Makie.RenderGraph)
+    # The buffers and stages are GL objects of this screen, and callers reach this
+    # with any context current (e.g. a scene added while another window renders).
+    gl_switch_context!(screen.glscreen)
     ctx = screen.render_context
     render_plan = ctx.render_plan
     lowered_graph = render_plan.parent
@@ -257,6 +260,7 @@ function GLRenderPlan(screen, graph::Makie.RenderGraph)
 end
 
 function set_scene_render_plan!(render_plan::GLRenderPlan, screen, graph)
+    gl_switch_context!(screen.glscreen) # see set_screen_render_graph!
     screen_render_graph = screen.render_context.render_plan.parent
 
     # extract format -> buffer mapping, availability

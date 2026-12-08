@@ -309,6 +309,20 @@ end
     GLMakie.destroy!(screen)
 end
 
+@testset "adding a scene while another screen's context is current" begin
+    fig = Figure()
+    Label(fig[1, 1], "a")
+    screen = display(GLMakie.Screen(visible = false), fig)
+    other = display(GLMakie.Screen(visible = false), scatter(1:4))
+    colorbuffer(other) # leaves `other`'s context current
+    scenes = length(screen.render_context.scenes)
+    Label(fig[2, 1], "b") # its scene gets inserted into `screen`
+    @test length(screen.render_context.scenes) > scenes
+    @test colorbuffer(screen) isa AbstractMatrix
+    close(other)
+    close(screen)
+end
+
 @testset "stresstest multi displays" begin
     GLMakie.closeall()
     set_theme!()
