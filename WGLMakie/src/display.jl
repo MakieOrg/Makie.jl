@@ -372,7 +372,7 @@ function get_screen_session(
         Bonito.isclosed(session) && return :closed
         isready(screen.plot_initialized)
     end
-    # session closed inbetween, nothing can be done
+    # session closed in-between, nothing can be done
     success === :closed && return nothing
     # Throw error if error message specified
     if success !== :success || !isopen(session)
@@ -471,6 +471,8 @@ function insert_scene!(session::Session, screen::Screen, scene::Scene)
         end
         scene_ser = serialize_scene(session, scene)
         parent = scene.parent
+        # 0-based position for JavaScript's splice
+        idx = findfirst(sibling -> sibling === scene, parent.children) - 1
         parent_uuid = js_uuid(parent)
         err = "Cannot find scene js_uuid(scene) == $(parent_uuid)"
         evaljs_value(
@@ -481,7 +483,7 @@ function insert_scene!(session::Session, screen::Screen, scene::Scene)
                     throw new Error($(err))
                 }
                 const new_scene = WGL.deserialize_scene($scene_ser, parent.screen);
-                parent.scene_children.push(new_scene);
+                parent.scene_children.splice($idx, 0, new_scene);
             })
             """
         )
@@ -509,50 +511,71 @@ function connection_live(screen::Screen)
     return Bonito.isready(Bonito.root_session(session); throw = false)
 end
 
+# Session for incremental updates, or `nothing` if the browser can't take them.
+# Live updates round trip, so they exist in the browser when we return (tests
+# and screenshots rely on this).
+function live_session(screen::Screen, error::String)
+    session = screen.session
+    # Not displayed: the upcoming display serializes the whole scene.
+    (isnothing(session) || Bonito.isclosed(session)) && return nothing
+    if isready(screen.plot_initialized) && connection_live(screen)
+        live = get_screen_session(screen; error)
+        isnothing(live) || return live
+    end
+    # Initialization or reconnect will send the current scene without blocking here.
+    screen.needs_resync = true
+    return nothing
+end
+
+# Returns true if a failed update is explained by the connection dropping
+# while sending, in which case the reconnect sends the current scene.
+function resync_on_lost_connection!(screen::Screen, e)
+    e isa InterruptException && return false
+    connection_live(screen) && return false
+    @debug "Connection lost during update; scheduling resync" exception = (e, catch_backtrace())
+    screen.needs_resync = true
+    return true
+end
+
 function Base.insert!(::Screen, ::Scene, @nospecialize(plot::PlotList))
     return nothing
 end
 
 function Base.insert!(screen::Screen, scene::Scene, @nospecialize(plot::Plot))
-    session = screen.session
-    # Not displayed: the upcoming display serializes the whole scene.
-    isnothing(session) && return
-    Bonito.isclosed(session) && return
-    if isready(screen.plot_initialized) && connection_live(screen)
-        # Live: send incrementally and round trip, so the plot is guaranteed
-        # to exist in the browser when we return (tests and screenshots rely
-        # on this).
-        try
-            live = get_screen_session(screen; error = "Plot needs to be displayed to insert additional plots")
-            if js_uuid(scene) in screen.displayed_scenes
-                insert_plot!(live, scene, plot)
-            else
-                # Newly created scene gets inserted!
-                # This must be a child plot of some parent, otherwise a plot wouldn't be inserted via `insert!(screen, ...)`
-                parent = scene.parent
-                @assert parent !== scene
-                if isnothing(parent)
-                    # This shouldn't happen, since insert! only gets called for scenes, that already got displayed on a screen
-                    error("Scene has no parent, but hasn't been displayed yet")
-                end
-                # We serialize the whole scene (containing `plot` as well),
-                # since, we should only get here if scene is newly created and this is the first plot we insert!
-                @assert scene.plots[1] == plot
-                insert_scene!(live, screen, scene)
+    try
+        live = live_session(screen, "Plot needs to be displayed to insert additional plots")
+        isnothing(live) && return
+        if js_uuid(scene) in screen.displayed_scenes
+            insert_plot!(live, scene, plot)
+        else
+            # Newly created scene gets inserted!
+            # This must be a child plot of some parent, otherwise a plot wouldn't be inserted via `insert!(screen, ...)`
+            parent = scene.parent
+            @assert parent !== scene
+            if isnothing(parent)
+                # This shouldn't happen, since insert! only gets called for scenes, that already got displayed on a screen
+                error("Scene has no parent, but hasn't been displayed yet")
             end
-        catch e
-            e isa InterruptException && rethrow()
-            connection_live(screen) && rethrow()
-            @debug "Connection lost during plot insertion; scheduling resync" exception = (e, catch_backtrace())
-            screen.needs_resync = true
+            # We serialize the whole scene (containing `plot` as well),
+            # since, we should only get here if scene is newly created and this is the first plot we insert!
+            @assert scene.plots[1] == plot
+            insert_scene!(live, screen, scene)
         end
-    else
-        # Initialization or reconnect will send the current scene without blocking here.
-        screen.needs_resync = true
+    catch e
+        resync_on_lost_connection!(screen, e) || rethrow()
     end
     return
 end
 
+function Makie.insert_scene!(screen::Screen, scene::Scene)
+    try
+        live = live_session(screen, "Root parent scene needs to be displayed to insert additional scenes")
+        isnothing(live) || insert_scene!(live, screen, scene)
+    catch e
+        resync_on_lost_connection!(screen, e) || rethrow()
+    end
+    return
+end
 
 function all_plots_scenes(scene::Scene; scene_uuids = String[], plots = Plot[])
     push!(scene_uuids, js_uuid(scene))

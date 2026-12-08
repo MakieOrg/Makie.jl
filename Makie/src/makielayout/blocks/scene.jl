@@ -5,13 +5,15 @@ function reset_limits!(lscene::LScene)
 end
 tightlimits!(::LScene) = nothing # TODO implement!?
 
+block_kwargs(::Type{LScene}) = Set([:scenekw])
 function initialize_block!(ls::LScene; scenekw = NamedTuple())
     blockscene = ls.blockscene
     # pick a camera and draw axis.
     scenekw = merge((clear = false, camera = cam3d!), scenekw)
     ls.scene = Scene(blockscene, lift(round_to_IRect2D, blockscene, ls.layoutobservables.computedbbox); visible = false, scenekw...)
+    ls.scene.theme[:limits] = convert(Observable{Any}, ls.scene.theme[:limits])
 
-    on(blockscene, ls.show_axis) do show_axis
+    on(blockscene, ls.show_axis, update = true) do show_axis
         ax = ls.scene[OldAxis]
         if show_axis
             if isnothing(ax)
@@ -49,7 +51,7 @@ function initialize_block!(ls::LScene; scenekw = NamedTuple())
             end
         end
     end
-    notify(ls.show_axis)
+
     return
 end
 

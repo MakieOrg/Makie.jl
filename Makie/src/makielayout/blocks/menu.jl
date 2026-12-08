@@ -58,6 +58,10 @@ function _mouse_up(butt, was_pressed)
     return false
 end
 
+# TODO: Move to theme?
+const MENU_ZINDEX = 200_000
+
+block_kwargs(::Type{Menu}) = Set([:default])
 function initialize_block!(m::Menu; default = 1)
     blockscene = m.blockscene
 
@@ -106,8 +110,10 @@ function initialize_block!(m::Menu; default = 1)
         end
     end
 
-    menuscene = Scene(blockscene, scenearea, camera = campixel!, clear = true, visible = m.is_open)
-    translate!(menuscene, 0, 0, 200)
+    m.menuscene = menuscene = Scene(
+        blockscene.parent, scenearea, camera = campixel!,
+        clear = true, zindex = MENU_ZINDEX, visible = m.is_open
+    )
 
     onany(blockscene, scenearea, listheight) do area, listheight
         t = translation(menuscene)[]
@@ -405,11 +411,11 @@ function initialize_block!(m::Menu; default = 1)
         old_selection = m.selection[]
         old_selected_text = selected_text[]
         should_search = m.i_selected[] > 0
-        m.i_selected.val = 0
 
-        new_i = 0 # default to nothing selected
         # if there is a current selection, check if it still exists in the new options
         if should_search
+            new_i = 0 # default to nothing selected
+
             for (i, o) in enumerate(options)
                 # if one of the new options is equivalent to the old options, we choose it for continuity
                 if old_selection == optionvalue(o) && old_selected_text == optionlabel(o)
@@ -417,10 +423,10 @@ function initialize_block!(m::Menu; default = 1)
                     break
                 end
             end
-        end
 
-        # trigger eventual selection actions
-        m.i_selected[] = new_i
+            # trigger eventual selection actions
+            m.i_selected = new_i
+        end
     end
     symbol_pos = lift(blockscene, selectionarea, m.textpadding) do sa, tp
         return mean(rightline(sa)) - Point2f(tp[2], 0)
@@ -466,7 +472,7 @@ function initialize_block!(m::Menu; default = 1)
         end
         m.i_selected[] = i
     end
-    notify(m.is_open)
+    notify(ComputePipeline.get_observable!(m.is_open))
 
     # trigger bbox
     notify(m.layoutobservables.suggestedbbox)
@@ -488,4 +494,10 @@ end
 
 function optionvalue(option::Tuple{Any, Any})
     return option[2]
+end
+
+function Base.delete!(menu::Menu)
+    delete!(menu.menuscene)
+    default_delete_block!(menu)
+    return
 end

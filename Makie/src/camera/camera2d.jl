@@ -23,8 +23,8 @@ selections.
 - `selectionbutton = (Keyboard.space, Mouse.left)` sets the button used for rectangle selection. This must include a mouse button.
 """
 function cam2d!(scene::SceneLike; kw_args...)
-    cam_attributes = merged_get!(:cam2d, scene, Attributes(kw_args)) do
-        Attributes(
+    cam_attributes = merged_get!(:cam2d, scene, OAttributes(kw_args)) do
+        OAttributes(
             area = Observable(Rectd(0, 0, 1, 1)),
             zoomspeed = 0.1,
             zoombutton = true,
@@ -48,6 +48,7 @@ function cam2d!(scene::SceneLike; kw_args...)
 end
 
 get_space(::Camera2D) = :data
+is3D(::Camera2D) = false
 wscale(screenrect, viewrect) = widths(viewrect) ./ widths(screenrect)
 
 
@@ -320,7 +321,7 @@ end
 
 struct PixelCamera <: AbstractCamera end
 get_space(::PixelCamera) = :pixel
-
+is3D(::PixelCamera) = false
 
 struct UpdatePixelCam
     camera::Camera
@@ -357,6 +358,7 @@ end
 
 struct RelativeCamera <: AbstractCamera end
 get_space(::RelativeCamera) = :relative
+is3D(::RelativeCamera) = false
 
 """
     cam_relative!(scene)
