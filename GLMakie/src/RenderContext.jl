@@ -121,13 +121,10 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         error("Cannot insert scene that is not part of the tracked scene tree")
     end
 
-    # Find index of previous GLScene
-    prev_idx = ctx.scene_to_gl_scene[objectid(previous)]
-
-    # Update all scene-to-GLScene indices that are after the insertion point
-    map!(v -> ifelse(v > prev_idx, v + 1, v), values(ctx.scene_to_gl_scene))
-
-    screen.requires_update = true
+    # Building the plan validates the scene's render graph and can fail. It comes
+    # before any change to the tracking, so that a failed insertion leaves `ctx`
+    # as it was.
+    render_plan = GLRenderPlan(screen, scene.render_graph)
 
     obsfuncs = onany(
         (args...) -> screen.requires_update = true,
@@ -135,12 +132,18 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
         scene.visible, scene.backgroundcolor, scene.clear,
     )
 
-    render_plan = GLRenderPlan(screen, scene.render_graph)
+    # Find index of previous GLScene
+    prev_idx = ctx.scene_to_gl_scene[objectid(previous)]
+
+    # Update all scene-to-GLScene indices that are after the insertion point
+    map!(v -> ifelse(v > prev_idx, v + 1, v), values(ctx.scene_to_gl_scene))
 
     # Create new GLScene and insert after previous
     new_gl_scene = GLScene(scene, obsfuncs, render_plan)
     insert!(ctx.scenes, prev_idx + 1, new_gl_scene)
     ctx.scene_to_gl_scene[objectid(scene)] = prev_idx + 1
+
+    screen.requires_update = true
 
     return
 end

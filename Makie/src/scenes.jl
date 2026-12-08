@@ -189,8 +189,19 @@ mutable struct Scene <: AbstractScene
         end
 
         # May require parent to know about this scene
-        for screen in scene.current_screens
-            Base.invokelatest(insert_scene!, screen, scene)
+        accepted = MakieScreen[]
+        try
+            for screen in scene.current_screens
+                Base.invokelatest(insert_scene!, screen, scene)
+                push!(accepted, screen)
+            end
+        catch
+            # A screen refused the scene, e.g. for an invalid render graph. Remove it
+            # from the screens that took it and from the scene tree again, so that
+            # both stay usable.
+            copy!(scene.current_screens, accepted)
+            delete!(scene)
+            rethrow()
         end
 
         return scene
