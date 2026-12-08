@@ -868,11 +868,15 @@ function add_panel!(topscene, ax, dim1, dim2, dim3, limits, min3)
         )
     end
 
-    plane_offset = lift(limits, min3) do lims, mi3
+    # We translate the panel along dim3 to keep it in the background. If that
+    # axis gets reversed, we need to flip the translation target too.
+    flip = ax.attributes[(:xreversed, :yreversed, :zreversed)[dim3]]
+
+    plane_offset = lift(limits, min3, flip) do lims, mi3, flip
         mi = minimum(lims)
         ma = maximum(lims)
 
-        mi3 ? mi[dim3] : ma[dim3]
+        xor(mi3, flip) ? mi[dim3] : ma[dim3]
     end
 
     plane = Symbol((:x, :y, :z)[dim1], (:x, :y, :z)[dim2])
