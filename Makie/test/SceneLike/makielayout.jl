@@ -333,6 +333,45 @@ end
     @test_throws MethodError limits!(f[1, 1], -1, 1, -1, 1)
 end
 
+@testset "reset_limits! with xauto/yauto = false" begin
+    f = Figure()
+    ax = Axis(f[1, 1], xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
+    scatter!(ax, Point2f[(1, 1), (10, 20)])
+    # as the zoom and pan interactions set limits
+    zoom!() = (ax.localxlimits[] = (2.0, 3.0); ax.localylimits[] = (4.0, 5.0))
+
+    # the dimension that is not reset keeps its limits, the other follows the data
+    zoom!()
+    @test ax.finallimits[] == BBox(2, 3, 4, 5)
+    reset_limits!(ax, xauto = false)
+    @test ax.finallimits[] == BBox(2, 3, 1, 20)
+    zoom!()
+    reset_limits!(ax, yauto = false)
+    @test ax.finallimits[] == BBox(1, 10, 4, 5)
+    zoom!()
+    reset_limits!(ax, xauto = false, yauto = false)
+    @test ax.finallimits[] == BBox(2, 3, 4, 5)
+    reset_limits!(ax)
+    @test ax.finallimits[] == BBox(1, 10, 1, 20)
+
+    # a bound given in `limits` is used, an open one keeps its value
+    ax.limits = ((0, nothing), nothing)
+    ax.localxlimits[] = (2.0, 3.0)
+    reset_limits!(ax, xauto = false)
+    @test ax.limits[] == ((0, nothing), nothing)
+    @test ax.finallimits[] == BBox(0, 3, 1, 20)
+
+    # the kept limits also stay on a linked axis
+    autolimits!(ax)
+    ax2 = Axis(f[2, 1], xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
+    scatter!(ax2, Point2f[(5, 50), (6, 60)])
+    linkxaxes!(ax, ax2)
+    ax.localxlimits[] = (2.0, 3.0)
+    reset_limits!(ax2, xauto = false)
+    @test ax2.finallimits[] == BBox(2, 3, 50, 60)
+    @test ax.finallimits[] == BBox(2, 3, 1, 20)
+end
+
 # issue 3240
 @testset "Axis limits 4-tuple" begin
     fig = Figure()

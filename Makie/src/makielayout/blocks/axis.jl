@@ -881,23 +881,22 @@ function reset_limits!(ax::Axis; xauto = true, yauto = true)
     prev_sharedxlimits = ax.sharedxlimits[]
     prev_sharedylimits = ax.sharedylimits[]
 
-    ax.limits::Computed = ax.limits[]
+    user_xlimits, user_ylimits = ax.limits[]
+    ax.limits::Computed = (user_xlimits, user_ylimits)
 
     # recover previous limits for each *auto = false
     # Writes to local limits to re-trigger axis linking
     if !xauto
         current_sharedxlimits = ax.sharedxlimits[]
-        ax.localxlimits[]::Computed = ifelse.(
-            isnothing.(unwrap_explicit_update(ax.xlimits[])),
-            prev_sharedxlimits, current_sharedxlimits
+        ax.localxlimits[] = ifelse.(
+            isnothing.(user_xlimits), prev_sharedxlimits, current_sharedxlimits
         )
     end
 
     if !yauto
         current_sharedylimits = ax.sharedylimits[]
-        ax.localylimits[]::Computed = ifelse.(
-            isnothing.(unwrap_explicit_update(ax.ylimits[])),
-            prev_sharedylimits, current_sharedylimits
+        ax.localylimits[] = ifelse.(
+            isnothing.(user_ylimits), prev_sharedylimits, current_sharedylimits
         )
     end
 
