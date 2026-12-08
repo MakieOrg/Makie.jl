@@ -466,7 +466,7 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
             end
         end
 
-        is_oit = stage.prerender isa OITPrerender
+        is_oit = stage.variant === :oit_render
         oit_scale = is_oit ? Float32(to_value(parent.attributes[:transparency_weight_scale])) : 0.0f0
         for elem in glscene.renderobjects
             elem.visible || continue
@@ -483,11 +483,6 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
         rethrow(e)
     end
     return
-end
-
-struct OITResolve <: GLRenderStage
-    robj::RenderObject
-    variant::Symbol
 end
 
 function construct(::Val{:OIT}, screen, inputs, parent)
@@ -515,11 +510,11 @@ function construct(::Val{:OIT}, screen, inputs, parent)
         glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE)
     end
     robj = PostProcessRenderObject(screen, inputs, shader, prerender = prerender)
-    return OITResolve(robj, :oit_render)
+    return RenderPass{:OIT}(robj)
 end
 
-function run_stage(screen, framebuffer, glscene, stage::OITResolve, parent)
-    contains_robj_variant(glscene, stage.variant) || return
+function run_stage(screen, framebuffer, glscene, stage::RenderPass{:OIT}, parent)
+    contains_robj_variant(glscene, :oit_render) || return
 
     # Blend transparent onto opaque
     # The scissor bounds the resolve; texture coordinates span the framebuffer.
@@ -580,6 +575,10 @@ function construct(::Val{:SSAO2}, screen, inputs, parent)
 end
 
 function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO1}, parent)
+    # Skip SSAO if nothing renders to SSAO buffers in RenderPlots. Note that
+    # without this, the clearing in RenderPlots needs to run
+    contains_robj_variant(glscene, :ssao_render) || return
+
     data = stage.robj.uniforms
     scene = glscene.scene
 
@@ -597,6 +596,8 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO1}, pare
 end
 
 function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO2}, parent)
+    contains_robj_variant(glscene, :ssao_render) || return
+
     data = stage.robj.uniforms
     scene = glscene.scene
     wh = size(framebuffer)
