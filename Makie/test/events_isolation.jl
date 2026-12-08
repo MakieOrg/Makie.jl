@@ -206,3 +206,41 @@ end
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
     @test menu.is_open[]
 end
+
+@testset "A Modal renders above blocks and Menu lists created after it" begin
+    f = Figure(size = (600, 400))
+    modal = Modal(f; width = 300, height = 200)
+    ax = Axis(f[1, 1])
+    menu = Menu(f[2, 1]; options = ["a", "b"])
+    Makie.update_state_before_display!(f)
+    menu.is_open[] = true
+    open!(modal)
+    # Scenes render in tree order, so the modal has to come last among its siblings
+    @test last(f.scene.children) === modal.blockscene
+    @test Makie.find_topmost_cover(f.scene, Point2f(300, 200)) === modal.overlay
+end
+
+@testset "Blocks render above siblings with a lower zindex" begin
+    f = Figure()
+    front = Box(f[1, 1]; zindex = 1)
+    back = Box(f[1, 1])
+    @test front.zindex[] == 1
+    @test last(f.scene.children) === front.blockscene
+    # A user zindex also overrides the Modal default
+    modal = Modal(f; zindex = 0)
+    later = Box(f[1, 1])
+    order(b) = findfirst(s -> s === b.blockscene, f.scene.children)
+    @test order(later) > order(modal)
+end
+
+@testset "An open Menu list hides with its block" begin
+    f = Figure()
+    menu = Menu(f[1, 1]; options = ["a", "b"])
+    Makie.update_state_before_display!(f)
+    menu.is_open[] = true
+    @test menu.menuscene.visible[]
+    Makie.hide!(menu)
+    @test !menu.menuscene.visible[]
+    Makie.unhide!(menu)
+    @test menu.menuscene.visible[]
+end

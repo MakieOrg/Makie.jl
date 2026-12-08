@@ -114,7 +114,7 @@
         labels = ["A", "B", "C", "D", "E", "F", "G", "H"]
         values = collect(1:8)
         menu.options[] = zip(labels, values)
-        p = menu.blockscene.children[1].plots[2]
+        p = menu.menuscene.plots[2]
         glyphs = p.plots[1]
         # should not error
         p.positions_transformed_f32c[]
@@ -136,7 +136,7 @@
         )
         Makie.update_state_before_display!(fig)
         menu.is_open[] = true
-        texts = menu.blockscene.children[1].plots[2]
+        texts = menu.menuscene.plots[2]
 
         foreach(c -> events(fig).unicode_input[] = c, "zq")   # matches nothing
         @test isempty(texts.text[])

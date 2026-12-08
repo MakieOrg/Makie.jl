@@ -1195,8 +1195,11 @@ function is_same(old::T, new::T) where {T}
 end
 function is_same(old::Array, new::Array)
     # same pointer means memory aliased (which does not require old === new)
-    # and same memory means we can't compare before and after => assume not same
-    is_distinct = pointer(old) !== pointer(new)
+    # and same memory means we can't compare before and after => assume not same.
+    # All empty arrays of a type share one pointer, but an empty array that isn't
+    # the same object can't have been mutated into `new`.
+    old === new && return false
+    is_distinct = isempty(old) || pointer(old) !== pointer(new)
     return is_distinct && isequal(old, new)
 end
 
@@ -1580,7 +1583,7 @@ function TypedEdge(edge::ComputeEdge, f::typeof(compute_identity), inputs)
         edge.outputs[i].dirty = true
     end
 
-    # If the outputs of this egde were previously orphaned by delete! or by being
+    # If the outputs of this edge were previously orphaned by delete! or by being
     # created with add_node! they may have added dependents that were already
     # resolved with the old ref's. Fix them.
     _update_refs_in_dependents!(edge)

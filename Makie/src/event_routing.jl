@@ -1,32 +1,9 @@
-"World z = accumulated z-translation along the ancestor chain."
-function z_world(scene::Scene)
-    z = translation(scene)[][3]
-    p = parent(scene)
-    return p === nothing ? z : z + z_world(p)
-end
-
-function depth_in_tree(scene::Scene)
-    d = 0
-    s = scene
-    while !isroot(s)
-        s = parent(s)
-        d += 1
-    end
-    return d
-end
-
-"Ordering for `find_topmost_cover`: higher world-z, then deeper subtree."
-function wins_over(a::Scene, b::Scene)
-    za, zb = z_world(a), z_world(b)
-    za != zb && return za > zb
-    return depth_in_tree(a) > depth_in_tree(b)
-end
-
 """
     find_topmost_cover(scene::Scene, mp) -> Union{Nothing, Scene}
 
-Find the visible scene that has `captures_mouse = true` and covers `mp`.
-Current ordering follows scene translations until scene render order is available.
+Find the visible scene that has `captures_mouse = true`, covers `mp` and renders
+last. Scenes render in tree order: a parent before its children, and siblings in
+the order of `scene.children` (sorted by `zindex`).
 """
 function find_topmost_cover(scene::Scene, mp)::Union{Nothing, Scene}
     scene.visible[] || return nothing
@@ -34,10 +11,7 @@ function find_topmost_cover(scene::Scene, mp)::Union{Nothing, Scene}
     best::Union{Nothing, Scene} = scene.captures_mouse ? scene : nothing
     for child in scene.children
         cand = find_topmost_cover(child, mp)
-        cand === nothing && continue
-        if best === nothing || wins_over(cand, best)
-            best = cand
-        end
+        isnothing(cand) || (best = cand)
     end
     return best
 end

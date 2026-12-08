@@ -355,6 +355,15 @@ macro DocumentedAttributes(expr::Expr)
     return build_documented_attributes(expr)
 end
 
+struct NestedException{E}
+    context::String
+    exception::E
+end
+function Base.showerror(io::IO, ex::NestedException)
+    println(io, ex.context)
+    Base.showerror(io, ex.exception)
+end
+
 #=
 Within @recipe and @Block `build_documented_attributes(expr)` is called directly
 and the output is evaluated in a global constant. The Code generated here
@@ -362,7 +371,7 @@ therefore only runs once per `@recipe` and `@Block` call.
 `@DocumentedAttributes` in mixins are not cached, but also only used to populate
 `@recipe` and `@Block`.
 =#
-function build_documented_attributes(expr::Expr, local_vars = tuple())
+function build_documented_attributes(expr::Expr, local_vars = tuple(); source = nothing)
     block_expr = Expr(:block)
     build_documented_attributes!(block_expr.args, expr, local_vars)
 
@@ -372,11 +381,19 @@ function build_documented_attributes(expr::Expr, local_vars = tuple())
     # This allows us to progressively step back out of nesting paths
     final_expr = quote
         let
-            attr = Makie.DocumentedAttributes()
-            state = (Int[1], Symbol[])
-            $block_expr
-            @assert isempty(state[2]) "Failed to build documented attributes: Nesting did not resolve correctly, leaving behind $state."
-            attr
+            try
+                attr = Makie.DocumentedAttributes()
+                state = (Int[1], Symbol[])
+                $block_expr
+                @assert isempty(state[2]) "Failed to build documented attributes: Nesting did not resolve correctly, leaving behind $state."
+                attr
+            catch e
+                if !isnothing($source)
+                    s = $source
+                    rethrow(NestedException("Failed to construct Attributes for $s:", e))
+                end
+                rethrow()
+            end
         end
     end
     # display(final_expr)
@@ -415,8 +432,7 @@ function build_documented_attributes!(output::Vector, expr::Expr, local_vars)
             try
                 build_documented_attributes!(output, block, local_vars)
             catch e
-                @info "While building nested attributes for $key:"
-                rethrow(e)
+                rethrow(NestedException("While building nested attributes for $key:", e))
             end
             push!(output, :(Makie._end_nesting_layer!(state)))
 
@@ -455,7 +471,11 @@ function build_documented_attributes!(output::Vector, expr::Expr, local_vars)
             mixin_expr = quote
                 mixin = $(escape_nonlocal(mixin, local_vars))
                 prev_state = last(state[1])
-                Makie._merge_attributes!(attr, state, mixin)
+                try
+                    Makie._merge_attributes!(attr, state, mixin)
+                catch e
+                    rethrow(NestedException("Failed to evaluate `$(string($(QuoteNode(mixin))))`:", e))
+                end
                 @assert last(state[1]) == prev_state "Mixin must return to the previous state when finished"
             end
             push!(output, mixin_expr)
@@ -1666,24 +1686,9 @@ function add_theme!(plot::Plot{Func}, attr, scene, exclude, kwargs, cycle) where
     # update anything that's an input and not excluded
     for (i, key) in enumerate(attr.merged_keys)
         if !(key in exclude) && haskey(graph.inputs, key)
-            maybe_obs = defaults[i]
-            if maybe_obs isa Observable
-                on(x -> update!(graph, key => x), plot, maybe_obs)
-                # We can get an Observable from kwargs, theme overwrite or theme
-                # inheritance. The latter may add an in-between `map(inherit.callback, obs)`
-                # We need to track the related ObserverFunction for cleanup. To find
-                # it we check that the attribute could be inherited and looks like it
-                # came from inherit_default. (This is hopefully good enough)
-                if attr.defaults[i] isa Inherit
-                    cb = attr.defaults[i].callback
-                    if cb !== identity && length(maybe_obs.inputs) == 1 && maybe_obs.inputs[1].f.f === cb
-                        push!(plot.deregister_callbacks, only(maybe_obs.inputs))
-                    end
-                end
-                val = to_value(maybe_obs)
-            else
-                val = maybe_obs
-            end
+            # We can only get an Observable from user passed kwargs, which already
+            # got connected in add_from_kwargs!. So here we just update values.
+            val = to_value(defaults[i])
 
             # Skipping setproperty/setindex from ComputePipeline to
             # avoid type inference for val.
@@ -1809,12 +1814,7 @@ function inherit_default(inherit::Inherit, scene_theme)
     if result isa Inherit # nested inherit
         return inherit_default(result, scene_theme)
     end
-    if result isa Observable
-        # keep this in line with add_theme!()'s checks
-        return inherit.callback === identity ? result : map(inherit.callback, result)
-    else
-        return inherit.callback(result)
-    end
+    return inherit.callback(to_value(result))
 end
 
 function inherit_default(theme, fallback, key::Symbol, keys::Symbol...)

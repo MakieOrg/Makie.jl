@@ -5,16 +5,15 @@ function initialize_block!(m::Modal)
     # without a grid position, so the blockscene's viewport is the full figure.
     is_open = lift(identity, blockscene, m.open)
 
-    # Overlay scene: full-figure, translucent backdrop drawn as a plot, lifted
-    # far above regular content. `captures_mouse = true` makes it the pointer
-    # cover for the whole window while visible, so sibling scenes cannot
-    # receive pointer events.
+    # Overlay scene: full-figure, translucent backdrop drawn as a plot. The
+    # default `zindex` renders it above regular content.
+    # `captures_mouse = true` makes it the pointer cover for the whole window
+    # while visible, so sibling scenes cannot receive pointer events.
     overlay = Scene(
         blockscene; clear = false,
         viewport = blockscene.viewport, visible = is_open
     )
     campixel!(overlay; absolute = true)
-    translate!(overlay, 0, 0, 1000)
     overlay.captures_mouse = true
     m.overlay = overlay
 

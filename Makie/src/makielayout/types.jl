@@ -339,6 +339,7 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
 """
 @Block Axis <: AbstractAxis begin
     scene::Scene
+    decoration_scene::Scene
     xaxislinks::Vector{Axis}
     yaxislinks::Vector{Axis}
     mouseeventhandle::MouseEventHandle
@@ -1378,6 +1379,7 @@ menu4 = Menu(fig[1, 1], options = ["sin", "sinh", "cos", "cosh"],
 ```
 """
 @Block Menu begin
+    menuscene::Scene
     @attributes begin
         # value overwrite
         width = nothing
@@ -2793,6 +2795,8 @@ While the modal is open, its overlay blocks pointer input to sibling scenes.
         title = ""
         "Whether the modal is currently shown. Use `open!`/`close!` or set directly."
         open = false
+        "The modal renders on top of sibling blocks and open `Menu` lists with a lower `zindex`. Only applies when the modal is created."
+        zindex::Int = 400_000
         "Color of the backdrop dimming the figure behind the modal."
         backdrop_color = (:black, 0.35)
         "Background color of the modal body."

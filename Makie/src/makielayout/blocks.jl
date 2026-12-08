@@ -153,6 +153,7 @@ block is specified. These include:
 - `tellwidth::Bool = true` Controls if the parent layout can adjust to this block's width
 - `tellheight::Bool = true` Controls if the parent layout can adjust to this block's height
 - `alignmode = Inside()` The align mode of the block in its parent GridLayout.
+- `zindex::Int = 0` The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created.
 
 ## Attribute Conversions
 
@@ -205,7 +206,7 @@ function block_macro_internal(_name::Union{Expr, Symbol}, args, body::Expr = Exp
     push!(fields_vector, :(blockscene::Scene))
     push!(fields_vector, :(layout::Union{Nothing, GridLayout}))
 
-    attrs = extract_attributes!(body)
+    attrs = extract_attributes!(body, name)
 
     i_forwarded_layout = findfirst(
         x -> x isa Expr && x.head === :macrocall &&
@@ -309,7 +310,7 @@ end
 
 
 const DEFAULT_BLOCK_ATTRIBUTE_GROUPS = let
-    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode]
+    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode, :zindex]
     Pair{String, Vector{Symbol}}["Layout Attributes" => sort!(layout)]
 end
 
@@ -338,10 +339,12 @@ function mixin_block_layout_attributes()
         tellheight::Bool = true
         "The align mode of the block in its parent GridLayout."
         alignmode = Inside()
+        "The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created."
+        zindex::Int = 0
     end
 end
 
-function extract_attributes!(body)
+function extract_attributes!(body, blockname)
     i = findfirst(
         expr -> MacroTools.@capture(expr, @attributes blockexpr_),
         body.args
@@ -365,7 +368,7 @@ function extract_attributes!(body)
         pushfirst!(attr_input_expr.args, :(Makie.mixin_block_layout_attributes()...))
     end
 
-    return build_documented_attributes(attr_input_expr)
+    return build_documented_attributes(attr_input_expr, source = blockname)
 end
 
 
@@ -613,7 +616,7 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
     # (identical to the default at the window origin, but correct when the block
     # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
-    b.blockscene = Scene(topscene, clear = false, visible = false)
+    b.blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][])
     campixel!(b.blockscene; absolute = true)
 
     if has_forwarded_layout(T)
@@ -925,6 +928,10 @@ end
 free(::Block) = nothing
 
 function Base.delete!(block::Block)
+    return default_delete_block!(block)
+end
+
+function default_delete_block!(block::Block)
     foreach(delete!, block.blocks)
     free(block)
     empty!(block.attributes)

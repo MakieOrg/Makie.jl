@@ -3,6 +3,15 @@
 ################################################################################
 # A recipe that renders tabular data efficiently with one scatter, one text, and one linesegments plot
 
+"""
+Draws tabular data as cells with a header row. This is the plot behind the
+`Table` block, which adds sorting, selection and scrolling.
+
+## Arguments
+
+* `data` A `NamedTuple` or `Dict{Symbol}` mapping each column name to a vector
+    with one value per row.
+"""
 @recipe TablePlot (data::Dict{Symbol, Any},) begin
     # Data
     column_names = automatic
