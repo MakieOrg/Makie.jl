@@ -1,8 +1,3 @@
-const ScreenID = UInt16
-const ZIndex = Int
-# ID, Area, clear, is visible, background color
-const ScreenArea = Tuple{ScreenID, Scene}
-
 function renderloop end
 
 """
@@ -31,11 +26,6 @@ function renderloop end
 * `scalefactor = automatic`: Sets the window scaling factor, such as `2.0` on HiDPI/Retina displays. It is set automatically based on the display, but may be any positive real number.
 
 ## Rendering constants & Postprocessor
-* `oit = false`: Whether to enable order independent transparency for the window.
-* `fxaa = true`: Whether to enable fxaa (anti-aliasing) for the window.
-* `ssao = true`: Whether to enable screen space ambient occlusion, which simulates natural shadowing at inner edges and crevices.
-* `transparency_weight_scale = 1000f0`: Adjusts a factor in the rendering shaders for order independent transparency.
-    This should be the same for all of them (within one rendering pipeline) otherwise depth "order" will be broken.
 * `max_lights = 64`: The maximum number of lights with `shading = MultiLightShading`
 * `max_light_parameters = 5 * N_lights`: The maximum number of light parameters that can be uploaded. These include everything other than the light color (i.e. position, direction, attenuation, angles) in terms of scalar floats.
 """
@@ -60,8 +50,7 @@ mutable struct ScreenConfig
     scalefactor::Union{Nothing, Float32}
 
     # Render Constants & Postprocessor
-    render_pipeline::Makie.RenderGraph
-    transparency_weight_scale::Float32
+    screen_render_graph::Makie.RenderGraph
     max_lights::Int
     max_light_parameters::Int
 
@@ -85,8 +74,7 @@ mutable struct ScreenConfig
             scalefactor::Union{Makie.Automatic, Number},
 
             # Preprocessor
-            render_pipeline::Makie.RenderGraph,
-            transparency_weight_scale::Number,
+            screen_render_graph::Makie.RenderGraph,
             max_lights::Int,
             max_light_parameters::Int
         )
@@ -108,8 +96,7 @@ mutable struct ScreenConfig
             monitor,
             visible,
             scalefactor isa Makie.Automatic ? nothing : Float32(scalefactor),
-            render_pipeline,
-            transparency_weight_scale,
+            screen_render_graph,
             max_lights,
             max_light_parameters
         )
@@ -166,12 +153,9 @@ mutable struct Screen{GLWindow} <: MakieScreen
 
 
     px_per_unit::Observable{Float32}
-    screen2scene::Dict{WeakRef, ScreenID}
-    screens::Vector{ScreenArea}
-    renderlist::Vector{Tuple{ZIndex, ScreenID, RenderObject}}
-    render_pipeline::GLRenderGraph
-    cache::Dict{UInt64, RenderObject}
+    render_context::RenderContext
     cache2plot::Dict{UInt32, Plot}
+
     framecache::Matrix{RGB{N0f8}}
     render_tick::Observable{Makie.TickState} # listeners must not Consume(true)
     window_open::Observable{Bool}
@@ -191,11 +175,6 @@ mutable struct Screen{GLWindow} <: MakieScreen
             config::Union{Nothing, ScreenConfig},
             stop_renderloop::Bool,
             rendertask::Union{Nothing, Task},
-
-            screen2scene::Dict{WeakRef, ScreenID},
-            screens::Vector{ScreenArea},
-            renderlist::Vector{Tuple{ZIndex, ScreenID, RenderObject}},
-            cache::Dict{UInt64, RenderObject},
             cache2plot::Dict{UInt32, Plot},
             reuse::Bool
         ) where {GLWindow}
@@ -204,8 +183,9 @@ mutable struct Screen{GLWindow} <: MakieScreen
         screen = new{GLWindow}(
             glscreen, (10, 10), owns_glscreen, shader_cache, framebuffer_manager,
             config, Threads.Atomic{Bool}(stop_renderloop), rendertask, BudgetedTimer(1.0 / 30.0),
-            Observable(0.0f0), screen2scene,
-            screens, renderlist, GLRenderGraph(), cache, cache2plot,
+            Observable(0.0f0),
+            RenderContext(),
+            cache2plot,
             Matrix{RGB{N0f8}}(undef, s), Observable(Makie.UnknownTickState),
             Observable(true), Observable(0.0f0), nothing, reuse, true, false
         )
@@ -216,7 +196,9 @@ end
 
 # The exact size in pixel of the render targert (the actual matrix of pixels)
 framebuffer_size(screen::Screen) = size(screen.framebuffer_manager)
-display_framebuffer(screen::Screen) = display_framebuffer(screen.framebuffer_manager)
+function display_framebuffer(screen::Screen)
+    return screen.render_context.render_plan.stages[end].source_framebuffer
+end
 
 # The size of the window in Makie's own units
 makie_window_size(screen::Screen) = round.(Int, scene_size(screen) .* screen.scalefactor[])
@@ -295,10 +277,6 @@ Makie.@noconstprop function empty_screen(debugging::Bool, reuse::Bool, window)
         window, owns_glscreen, shader_cache, fb,
         nothing, false,
         nothing,
-        Dict{WeakRef, ScreenID}(),
-        ScreenArea[],
-        Tuple{ZIndex, ScreenID, RenderObject}[],
-        Dict{UInt64, RenderObject}(),
         Dict{UInt32, Plot}(),
         reuse,
     )
@@ -401,8 +379,10 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     screen.scalefactor[] = !isnothing(config.scalefactor) ? config.scalefactor : scale_factor(glw)
     screen.px_per_unit[] = !isnothing(config.px_per_unit) ? config.px_per_unit : screen.scalefactor[]
 
-    gl_render_pipeline!(screen, config.render_pipeline)
-
+    changed = isnothing(screen.config) || (screen.config.screen_render_graph != config.screen_render_graph)
+    if changed || isempty(screen.render_context.render_plan.stages)
+        set_screen_render_graph!(screen, config.screen_render_graph)
+    end
     # TODO: replace shader programs with lighting to update N_lights & N_light_parameters
 
     # Set the config
@@ -496,6 +476,7 @@ function display_scene!(screen::Screen, scene::Scene)
         error("GLMakie can not display a scene in multiple Screens.")
     end
     resize!(screen, size(scene)...)
+    recreate!(screen.render_context, screen, scene)
     insertplots!(screen, scene)
     Makie.push_screen!(scene, screen)
     connect_screen(scene, screen)
@@ -561,27 +542,13 @@ Base.show(io::IO, screen::Screen) = print(io, "GLMakie.Screen(...)")
 Base.isopen(x::Screen) = isopen(x.glscreen)
 Base.size(x::Screen) = size(x.framebuffer_manager)
 
-function add_scene!(screen::Screen, scene::Scene)
-    get!(screen.screen2scene, WeakRef(scene)) do
-        id = length(screen.screens) + 1
-        push!(screen.screens, (id, scene))
-        screen.requires_update = true
-        # TODO: Does this consume?
-        onany(
-            (args...) -> screen.requires_update = true,
-            scene,
-            scene.visible, scene.backgroundcolor, scene.clear,
-            scene.ssao.bias, scene.ssao.blur, scene.ssao.radius, scene.camera.projectionview,
-            scene.camera.resolution
-        )
-        return id
-    end
+function Makie.insert_scene!(screen::Screen, scene::Scene)
+    insert_scene!(screen.render_context, screen, scene)
     return
 end
 
 function Makie.insertplots!(screen::Screen, scene::Scene)
     gl_switch_context!(screen.glscreen)
-    add_scene!(screen, scene)
     for elem in scene.plots
         insert!(screen, scene, elem)
     end
@@ -600,34 +567,7 @@ function Base.delete!(screen::Screen, scene::Scene)
         delete!(screen, scene, plot)
     end
     filter!(x -> x !== screen, scene.current_screens)
-    if haskey(screen.screen2scene, WeakRef(scene))
-        deleted_id = pop!(screen.screen2scene, WeakRef(scene))
-        # TODO: this should always find something but sometimes doesn't...
-        i = findfirst(id_scene -> id_scene[1] == deleted_id, screen.screens)
-        i !== nothing && deleteat!(screen.screens, i)
-
-        # Remap scene IDs to a continuous range by replacing the largest ID
-        # with the one that got removed
-        if deleted_id - 1 != length(screen.screens)
-            key, max_id = first(screen.screen2scene)
-            for p in screen.screen2scene
-                if p[2] > max_id
-                    key, max_id = p
-                end
-            end
-            current_max_id = max_id
-            i = findfirst(id_scene -> id_scene[1] == current_max_id, screen.screens)::Int
-            screen.screens[i] = (deleted_id, screen.screens[i][2])
-
-            screen.screen2scene[key] = deleted_id
-
-            for (i, (z, id, robj)) in enumerate(screen.renderlist)
-                if id == max_id
-                    screen.renderlist[i] = (z, deleted_id, robj)
-                end
-            end
-        end
-    end
+    delete_scene!(screen, screen.render_context, scene)
     return
 end
 
@@ -669,20 +609,17 @@ function Base.delete!(screen::Screen, scene::Scene, plot::AbstractPlot)
         cplot === plot && continue # don't delete the plot itself
         delete!(screen, scene, cplot)
     end
+
     # I think we can double delete renderobjects, so this may be ok
     # TODO, is it?
-    renderobject = get(screen.cache, objectid(plot), nothing)
-    if !isnothing(renderobject)
-        # Switch to context, so we can delete the renderobjects
-        with_context(screen.glscreen) do
-            destroy!(renderobject)
-            filter!(x -> x[3] !== renderobject, screen.renderlist)
-            delete!(screen.cache2plot, renderobject.id)
-        end
+    if haskey(plot, :gl_renderobject)
+        renderobject = plot.gl_renderobject[]::RenderObject
+        delete_robj!(screen.render_context, scene, renderobject)
+        delete!(screen.cache2plot, renderobject.id)
+        delete!(plot.attributes, :gl_renderobject, recursive = true, force = true)
+        destroy!(renderobject)
     end
-    delete!(screen.cache, objectid(plot))
 
-    haskey(plot, :gl_renderobject) && delete!(plot.attributes, :gl_renderobject)
     screen.requires_update = true
     return
 end
@@ -692,22 +629,31 @@ function Base.empty!(screen::Screen)
     # we should never just "empty" an already destroyed screen
     @assert !was_destroyed(screen.glscreen)
 
+    # destroy all renderobjects
+    # removes all renderobjects from render context
+    # removes all gl_renderobject plot compute graphs
     for plot in collect(values(screen.cache2plot))
         delete!(screen, Makie.rootparent(plot), plot)
     end
 
+    # disconnected scene -> requires_update callbacks
+    # removes all scenes and renderobjects (redundant) from render context
+    destroy!(screen.render_context, [tex.id for tex in screen.framebuffer_manager.buffers])
+    unsafe_empty!(screen.render_context)
+
+    # Detaches root scene from screen
+    # delete!'s every scene:
+    # - deleting all of its plots (redundant)
+    # - deleting it from render context (redundant)
+    # - removing this screen from scene.current_screens (still needed?)
     if !isnothing(screen.scene)
         Makie.disconnect_screen(screen.scene, screen)
         delete!(screen, screen.scene)
         screen.scene = nothing
     end
 
-    @assert isempty(screen.renderlist)
     @assert isempty(screen.cache2plot)
-    @assert isempty(screen.cache)
 
-    empty!(screen.screen2scene)
-    empty!(screen.screens)
     Observables.clear(screen.px_per_unit)
     Observables.clear(screen.scalefactor)
     Observables.clear(screen.render_tick)
@@ -740,7 +686,7 @@ function destroy!(screen::Screen)
     end
 
     # before texture atlas, otherwise it regenerates
-    destroy!(screen.render_pipeline)
+    destroy!(screen.render_context)
     destroy!(screen.framebuffer_manager)
     with_context(window) do
         cleanup_texture_atlas!(window)
@@ -827,7 +773,7 @@ function Base.resize!(screen::Screen, w::Int, h::Int)
     ppu = screen.px_per_unit[]
     fbw, fbh = round.(Int, ppu .* (w, h))
     resize!(screen.framebuffer_manager, fbw, fbh)
-    resize!(screen.render_pipeline, fbw, fbh)
+    resize!(screen.render_context, fbw, fbh)
 
     if screen.owns_glscreen
         # Resize the window which appears on the user desktop (if necessary).
@@ -925,20 +871,6 @@ function Makie.colorbuffer(
         img = screen.framecache
         return PermutedDimsArray(view(img, :, size(img, 2):-1:1), (2, 1))
     end
-end
-
-function Base.push!(screen::Screen, scene::Scene, robj)
-    # filter out gc'ed elements
-    filter!(screen.screen2scene) do (k, v)
-        k.value !== nothing
-    end
-    screenid = get!(screen.screen2scene, WeakRef(scene)) do
-        id = length(screen.screens) + 1
-        push!(screen.screens, (id, scene))
-        return id
-    end
-    push!(screen.renderlist, (0, screenid, robj))
-    return robj
 end
 
 Makie.to_native(x::Screen) = x.glscreen
@@ -1154,7 +1086,7 @@ end
 
 function plot2robjs(screen::Screen, plot)
     plots = Makie.collect_atomic_plots(plot)
-    return map(x -> screen.cache[objectid(x)], plots)
+    return map(x -> x.gl_renderobject[], plots)
 end
 
 export plot2robjs
