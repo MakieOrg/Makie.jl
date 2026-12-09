@@ -59,13 +59,41 @@ pixels are hard to see in large ones anyway.
 
 ### Axis hints
 
-The hints only apply when `image` creates the axis, as in `image(f[1, 1], img)`
-or `image(img)`. `image!` into an existing axis leaves it unchanged. To get the
-same axis yourself, create it with these settings:
+The hints only apply when `image` creates the axis, as in `image(img)` or
+`image(fig[1, 1], img)`. `image!` into an existing axis leaves it unchanged, so
+an axis with default settings shows the picture upside down and stretched:
 
-```julia
-ax = Axis(f[1, 1]; yreversed = true, aspect = DataAspect())
+```@figure
+using FileIO
+img = load(assetpath("cow.png"))
+fig = Figure()
+ax = Axis(fig[1, 1])
 image!(ax, img)
+fig
+```
+
+To show it upright and with square pixels, create the axis with the same
+settings the hints would give:
+
+```@figure
+using FileIO
+img = load(assetpath("cow.png"))
+fig = Figure()
+ax = Axis(fig[1, 1]; yreversed = true, aspect = DataAspect())
+image!(ax, img)
+fig
+```
+
+Alternatively, let `image` create the axis in a figure position. It returns
+the axis, so you can keep working with it:
+
+```@figure
+using FileIO
+img = load(assetpath("cow.png"))
+fig = Figure()
+ax, im = image(fig[1, 1], img)
+ax.title = "Created by image"
+fig
 ```
 
 To turn the hints off, override them through the `axis` keyword:
