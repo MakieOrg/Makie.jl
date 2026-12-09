@@ -376,10 +376,8 @@ end
     t1 = (1, 10)
     t2 = (1, 6)
 
-    xx = convert_arguments(Image, m3)
-    xx == ((0.0f0, 10.0f0), (0.0f0, 6.0f0), o3)
     @testset "ImageLike conversion" begin
-        @test convert_arguments(Image, m3) == ((0.0f0, 10.0f0), (0.0f0, 6.0f0), o3)
+        @test convert_arguments(Image, m3) == ((0.5f0, 6.5f0), (0.5f0, 10.5f0), o3)
         @test convert_arguments(Image, i1, i2, m3) == ((1.0, 10.0), (1.0, 6.0), o3)
         @test convert_arguments(Image, i1, t2, m3) == ((1.0, 10.0), (1.0, 6.0), o3)
         @test convert_arguments(Image, t1, t2, m3) == ((1.0, 10.0), (1.0, 6.0), o3)
@@ -388,6 +386,9 @@ end
         @test_throws ErrorException convert_arguments(Image, i1, v2, m3)
         @test_throws ErrorException convert_arguments(Image, v3, i1, m3)
         @test_throws ErrorException convert_arguments(Image, v1, i3, m3)
+
+        @test convert_arguments(Image, m3; transpose = false) == ((0.5f0, 10.5f0), (0.5f0, 6.5f0), o3)
+        @test convert_arguments(Image, i1, i2, m3; transpose = false) == ((1.0, 10.0), (1.0, 6.0), o3)
 
         # TODO: Should probably fail because it's not accepted by backends?
         @test convert_arguments(Image, m1, m2, m3) === (m1, m2, m3)
@@ -435,6 +436,64 @@ end
                 @test convert_arguments(Heatmap, data) == res
             end
         end
+    end
+end
+
+@testset "image transpose" begin
+    rect_mat = rand(Float32, 3, 5)
+
+    @testset "default extents follow transpose" begin
+        x, y, data = convert_arguments(Image, rect_mat)
+        @test (x, y) == (Makie.EndPoints(0.5f0, 5.5f0), Makie.EndPoints(0.5f0, 3.5f0))
+        @test data === rect_mat
+        x, y, data = convert_arguments(Image, rect_mat; transpose = false)
+        @test (x, y) == (Makie.EndPoints(0.5f0, 3.5f0), Makie.EndPoints(0.5f0, 5.5f0))
+        @test data === rect_mat
+    end
+
+    @testset "axis hint and transpose attribute" begin
+        for transpose in (false, true)
+            _, ax, p = image(rect_mat; transpose)
+            @test (ax.xreversed[], ax.yreversed[]) === (false, true)
+            @test ax.aspect[] isa DataAspect
+            @test p.transpose[] === transpose
+        end
+        @test_throws "`transpose` must be a Bool, got :yes" image(rect_mat; transpose = :yes)
+    end
+
+    @testset "mutating image! does not touch existing axis" begin
+        fig = Figure()
+        existing_ax = Axis(fig[1, 1])
+        image!(existing_ax, rand(3, 5))
+        @test existing_ax.xreversed[] === false
+        @test existing_ax.yreversed[] === false
+        @test existing_ax.aspect[] === nothing
+    end
+
+    @testset "image_dims_to_xy" begin
+        @test Makie.image_dims_to_xy(true, 3, 5) == (5, 3)
+        @test Makie.image_dims_to_xy(nothing, 3, 5) == (5, 3)
+        @test Makie.image_dims_to_xy(false, 3, 5) == (3, 5)
+    end
+
+    @testset "uv transform" begin
+        @test Makie.image_transpose_uv_transform(false) == Makie.Mat3f(1, 0, 0, 0, 1, 0, 0, 0, 1)
+        @test Makie.image_transpose_uv_transform(nothing) == Makie.Mat3f(0, 1, 0, 1, 0, 0, 0, 0, 1)
+    end
+
+    @testset "internal image users declare their x-first layout" begin
+        internal_transposes(plot) = [c.transpose[] for c in plot.plots if c isa Image]
+
+        f, a, p = datashader(rand(Point2f, 100); async = false)
+        @test internal_transposes(p) == [false]
+
+        f, a, p = heatmap(Resampler(zeros(4, 4)))
+        @test internal_transposes(p) == [false, false]
+
+        f = Figure()
+        cb = Colorbar(f[1, 1], colorrange = (0, 1), colormap = :viridis)
+        cb_images = filter(pl -> pl isa Image, cb.blockscene.plots)
+        @test [pl.transpose[] for pl in cb_images] == [false]
     end
 end
 

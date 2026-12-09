@@ -45,20 +45,19 @@ function point_in_quad_parameter(
 end
 
 
-function _pixelated_image_bbox(xs, ys, img, i::Integer, j::Integer, edge_based)
-    x0, x1 = extrema(xs)
-    y0, y1 = extrema(ys)
-    nw, nh = ((x1 - x0), (y1 - y0)) ./ size(img)
-    return Rect2d(x0 + nw * (i - 1), y0 + nh * (j - 1), nw, nh)
+function pixel_indicator_bbox(plot::Heatmap, i::Integer, j::Integer)
+    if !haskey(plot, :x_transformed)
+        add_computation!(plot.attributes, parent_scene(plot), Val(:heatmap_transform))
+    end
+    xs, ys = plot.x_transformed[], plot.y_transformed[]
+    return Rect2d(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j])
 end
 
-function _pixelated_image_bbox(xs::Vector, ys::Vector, img, i::Integer, j::Integer, edge_based)
-    return if edge_based
-        Rect2d(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j])
-    else
-        _pixelated_image_bbox(
-            minimum(xs) .. maximum(xs), minimum(ys) .. maximum(ys),
-            img, i, j, edge_based
-        )
-    end
+function pixel_indicator_bbox(plot::Image, i::Integer, j::Integer)
+    p00, _, p11, _ = plot.positions_transformed[]
+    cells = image_dims_to_xy(plot.transpose[], size(plot.image[])...)
+    cell_widths = Vec2d(p11[1] - p00[1], p11[2] - p00[2]) ./ cells
+    cell = image_dims_to_xy(plot.transpose[], i, j)
+    corner = Point2d(p00[1], p00[2]) .+ cell_widths .* (cell .- 1)
+    return Rect2d(min.(corner, corner .+ cell_widths), abs.(cell_widths))
 end

@@ -208,5 +208,5 @@ Makie.connect!(graph, :objectid)
 Makie.connect!(graph, :depth)
 
 update_theme!(GLMakie = (screen_render_graph = graph,))
-image(rotr90(Makie.loadasset("cow.png")))
+image(Makie.loadasset("cow.png"))
 ```

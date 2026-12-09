@@ -868,11 +868,15 @@ function add_panel!(topscene, ax, dim1, dim2, dim3, limits, min3)
         )
     end
 
-    plane_offset = lift(limits, min3) do lims, mi3
+    # We translate the panel along dim3 to keep it in the background. If that
+    # axis gets reversed, we need to flip the translation target too.
+    flip = ax.attributes[(:xreversed, :yreversed, :zreversed)[dim3]]
+
+    plane_offset = lift(limits, min3, flip) do lims, mi3, flip
         mi = minimum(lims)
         ma = maximum(lims)
 
-        mi3 ? mi[dim3] : ma[dim3]
+        xor(mi3, flip) ? mi[dim3] : ma[dim3]
     end
 
     plane = Symbol((:x, :y, :z)[dim1], (:x, :y, :z)[dim2])
@@ -1162,16 +1166,7 @@ zlims!(ax::Axis3, zlims::Interval) = zlims!(ax, endpoints(zlims))
 
 function xlims!(ax::Axis3, xlims)
     xlims = map(x -> convert_dim_value(ax, 1, x), xlims)
-    if length(xlims) != 2
-        error("Invalid xlims length of $(length(xlims)), must be 2.")
-    elseif xlims[1] == xlims[2] && xlims[1] !== nothing
-        error("Can't set x limits to the same value $(xlims[1]).")
-    elseif all(x -> x isa Real, xlims) && xlims[1] > xlims[2]
-        xlims = reverse(xlims)
-        ax.xreversed[] = true
-    else
-        ax.xreversed[] = false
-    end
+    validate_user_lims(xlims, "x")
     mlims = convert_limit_attribute(ax.limits[])
 
     ax.limits = (xlims, mlims[2], mlims[3])
@@ -1181,16 +1176,7 @@ end
 
 function ylims!(ax::Axis3, ylims)
     ylims = map(x -> convert_dim_value(ax, 2, x), ylims)
-    if length(ylims) != 2
-        error("Invalid ylims length of $(length(ylims)), must be 2.")
-    elseif ylims[1] == ylims[2] && ylims[1] !== nothing
-        error("Can't set y limits to the same value $(ylims[1]).")
-    elseif all(x -> x isa Real, ylims) && ylims[1] > ylims[2]
-        ylims = reverse(ylims)
-        ax.yreversed[] = true
-    else
-        ax.yreversed[] = false
-    end
+    validate_user_lims(ylims, "y")
     mlims = convert_limit_attribute(ax.limits[])
 
     ax.limits = (mlims[1], ylims, mlims[3])
@@ -1200,16 +1186,7 @@ end
 
 function zlims!(ax::Axis3, zlims)
     zlims = map(x -> convert_dim_value(ax, 3, x), zlims)
-    if length(zlims) != 2
-        error("Invalid zlims length of $(length(zlims)), must be 2.")
-    elseif zlims[1] == zlims[2] && zlims[1] !== nothing
-        error("Can't set z limits to the same value $(zlims[1]).")
-    elseif all(x -> x isa Real, zlims) && zlims[1] > zlims[2]
-        zlims = reverse(zlims)
-        ax.zreversed[] = true
-    else
-        ax.zreversed[] = false
-    end
+    validate_user_lims(zlims, "z")
     mlims = convert_limit_attribute(ax.limits[])
 
     ax.limits = (mlims[1], mlims[2], zlims)

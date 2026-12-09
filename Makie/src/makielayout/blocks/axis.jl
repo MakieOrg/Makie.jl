@@ -782,87 +782,81 @@ function adjustlimits(limits, autolimitaspect, viewport, xautolimitmargin, yauto
     return BBox(xlims[1], xlims[2], ylims[1], ylims[2])
 end
 
-function prepare_user_lims(ax, _lims, idx)
-    dim = ("x", "y")[idx]
-    lims = map(x -> convert_dim_value(ax, idx, x), _convert_single_limit(_lims))
-    reversed = false
+function validate_user_lims(lims, dim)
     if length(lims) != 2
         error("Invalid $(dim)lims length of $(length(lims)), must be 2.")
     elseif lims[1] == lims[2] && lims[1] !== nothing
         error("Can't set $dim limits to the same value $(lims[1]).")
     elseif all(x -> x isa Real, lims) && lims[1] > lims[2]
-        lims = reverse(lims)
-        reversed = true
+        throw(ArgumentError("$dim limits must be ascending, got $lims. Set `$(dim)reversed = true` on the axis to reverse its direction."))
     end
-    return lims, reversed
+    return
 end
 
-function update_xlims_locally!(ax, xlims, xreversed)
+function prepare_user_lims(ax, _lims, idx)
+    lims = map(x -> convert_dim_value(ax, idx, x), _convert_single_limit(_lims))
+    validate_user_lims(lims, ("x", "y")[idx])
+    return lims
+end
+
+function update_xlims_locally!(ax, xlims)
     # update xlims if they changed, keep ylims
     update!(
         ax,
         limits = (xlims, ax.limits[][2]),
         _limit_update_rule = (:force, :deny),
-        xreversed = xreversed
     )
     return
 end
 
-function update_ylims_locally!(ax, ylims, yreversed)
+function update_ylims_locally!(ax, ylims)
     # update ylims if they changed, keep xlims
     update!(
         ax,
         limits = (ax.limits[][1], ylims),
         _limit_update_rule = (:deny, :force),
-        yreversed = yreversed
     )
     return
 end
 
 function xlims!(ax::Axis, _xlims)
-    xlims, reversed = prepare_user_lims(ax, _xlims, 1)
-    update_xlims_locally!(ax, xlims, reversed)
+    xlims = prepare_user_lims(ax, _xlims, 1)
+    update_xlims_locally!(ax, xlims)
 
     for link in ax.xaxislinks
         link === ax && continue
-        update_xlims_locally!(link, xlims, reversed)
+        update_xlims_locally!(link, xlims)
     end
 
     return
 end
 
 function ylims!(ax::Axis, _ylims)
-    ylims, reversed = prepare_user_lims(ax, _ylims, 2)
-    update_ylims_locally!(ax, ylims, reversed)
+    ylims = prepare_user_lims(ax, _ylims, 2)
+    update_ylims_locally!(ax, ylims)
 
     for link in ax.yaxislinks
         link === ax && continue
-        update_ylims_locally!(link, ylims, reversed)
+        update_ylims_locally!(link, ylims)
     end
 
     return
 end
 
 function _limits!(ax, lims)
-    xlims, xreversed = prepare_user_lims(ax, lims[1], 1)
-    ylims, yreversed = prepare_user_lims(ax, lims[2], 2)
+    xlims = prepare_user_lims(ax, lims[1], 1)
+    ylims = prepare_user_lims(ax, lims[2], 2)
 
-    # update xlims if they changed, keep ylims
-    update!(
-        ax,
-        limits = (xlims, ylims),
-        xreversed = xreversed,
-        yreversed = yreversed
-    )
+    update!(ax, limits = (xlims, ylims))
 
     for link in ax.xaxislinks
         link === ax && continue
-        update_xlims_locally!(link, xlims, xreversed)
+        update_xlims_locally!(link, xlims)
     end
 
     for link in ax.yaxislinks
         link === ax && continue
-        update_ylims_locally!(link, ylims, yreversed)
+        update_ylims_locally!(link, ylims)
     end
 
     return
@@ -1287,9 +1281,9 @@ ylims!(ax::Axis, ylims::Interval) = ylims!(ax, endpoints(ylims))
     xlims!(ax, low..high)
 
 Set the x-axis limits of axis `ax` to `low` and `high` or a tuple
-`xlims = (low,high)`. If the limits are ordered high-low, the axis orientation
-will be reversed. If a limit is `nothing` it will be determined automatically
-from the plots in the axis.
+`xlims = (low,high)`. The limits must be ascending, set `xreversed = true`
+on the axis to reverse its direction. If a limit is `nothing` it will be
+determined automatically from the plots in the axis.
 """
 Makie.xlims!(ax, low, high) = Makie.xlims!(ax, (low, high))
 """
@@ -1299,9 +1293,9 @@ Makie.xlims!(ax, low, high) = Makie.xlims!(ax, (low, high))
     ylims!(ax, low..high)
 
 Set the y-axis limits of axis `ax` to `low` and `high` or a tuple
-`ylims = (low,high)`. If the limits are ordered high-low, the axis orientation
-will be reversed. If a limit is `nothing` it will be determined automatically
-from the plots in the axis.
+`ylims = (low,high)`. The limits must be ascending, set `yreversed = true`
+on the axis to reverse its direction. If a limit is `nothing` it will be
+determined automatically from the plots in the axis.
 """
 Makie.ylims!(ax, low, high) = Makie.ylims!(ax, (low, high))
 """
@@ -1311,9 +1305,9 @@ Makie.ylims!(ax, low, high) = Makie.ylims!(ax, (low, high))
     zlims!(ax, low..high)
 
 Set the z-axis limits of axis `ax` to `low` and `high` or a tuple
-`zlims = (low,high)`. If the limits are ordered high-low, the axis orientation
-will be reversed. If a limit is `nothing` it will be determined automatically
-from the plots in the axis.
+`zlims = (low,high)`. The limits must be ascending, set `zreversed = true`
+on the axis to reverse its direction. If a limit is `nothing` it will be
+determined automatically from the plots in the axis.
 """
 Makie.zlims!(ax, low, high) = Makie.zlims!(ax, (low, high))
 
@@ -1321,27 +1315,30 @@ Makie.zlims!(ax, low, high) = Makie.zlims!(ax, (low, high))
     xlims!(low, high)
     xlims!(; low = nothing, high = nothing)
 
-Set the x-axis limits of the current axis to `low` and `high`. If the limits
-are ordered high-low, this reverses the axis orientation. A limit set to
-`nothing` will be determined automatically from the plots in the axis.
+Set the x-axis limits of the current axis to `low` and `high`. The limits
+must be ascending, set `xreversed = true` on the axis to reverse its
+direction. A limit set to `nothing` will be determined automatically from the
+plots in the axis.
 """
 Makie.xlims!(low, high) = Makie.xlims!(current_axis(), low, high)
 """
     ylims!(low, high)
     ylims!(; low = nothing, high = nothing)
 
-Set the y-axis limits of the current axis to `low` and `high`. If the limits
-are ordered high-low, this reverses the axis orientation. A limit set to
-`nothing` will be determined automatically from the plots in the axis.
+Set the y-axis limits of the current axis to `low` and `high`. The limits
+must be ascending, set `yreversed = true` on the axis to reverse its
+direction. A limit set to `nothing` will be determined automatically from the
+plots in the axis.
 """
 Makie.ylims!(low, high) = Makie.ylims!(current_axis(), low, high)
 """
     zlims!(low, high)
     zlims!(; low = nothing, high = nothing)
 
-Set the z-axis limits of the current axis to `low` and `high`. If the limits
-are ordered high-low, this reverses the axis orientation. A limit set to
-`nothing` will be determined automatically from the plots in the axis.
+Set the z-axis limits of the current axis to `low` and `high`. The limits
+must be ascending, set `zreversed = true` on the axis to reverse its
+direction. A limit set to `nothing` will be determined automatically from the
+plots in the axis.
 """
 Makie.zlims!(low, high) = Makie.zlims!(current_axis(), low, high)
 
@@ -1371,7 +1368,7 @@ Makie.zlims!(ax = current_axis(); low = nothing, high = nothing) = Makie.zlims!(
     limits!(ax::Axis, xlims, ylims)
 
 Set the axis limits to `xlims` and `ylims`.
-If limits are ordered high-low, this reverses the axis orientation.
+The limits must be ascending, use `xreversed` and `yreversed` to reverse the axis directions.
 """
 function limits!(ax::Axis, xlims, ylims)
     return _limits!(ax, (xlims, ylims))
@@ -1381,7 +1378,7 @@ end
     limits!(ax::Axis, x1, x2, y1, y2)
 
 Set the axis x-limits to `x1` and `x2` and the y-limits to `y1` and `y2`.
-If limits are ordered high-low, this reverses the axis orientation.
+The limits must be ascending, use `xreversed` and `yreversed` to reverse the axis directions.
 """
 function limits!(ax::Axis, x1, x2, y1, y2)
     return _limits!(ax, ((x1, x2), (y1, y2)))
@@ -1391,7 +1388,7 @@ end
     limits!(ax::Axis, rect::Rect2)
 
 Set the axis limits to `rect`.
-If limits are ordered high-low, this reverses the axis orientation.
+The limits must be ascending, use `xreversed` and `yreversed` to reverse the axis directions.
 """
 function limits!(ax::Axis, rect::Rect2)
     xmin, ymin = minimum(rect)

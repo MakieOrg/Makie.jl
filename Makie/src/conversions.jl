@@ -2,10 +2,10 @@
 #                               Type Conversions                               #
 ################################################################################
 
-function convert_arguments(CT::ConversionTrait, args...)
+function convert_arguments(CT::ConversionTrait, args...; kw...)
     expanded = expand_dimensions(CT, args...)
     if !isnothing(expanded)
-        return convert_arguments(CT, expanded...)
+        return convert_arguments(CT, expanded...; kw...)
     end
     return args
 end
@@ -435,13 +435,64 @@ function convert_arguments(
     return (EndPoints{Tx}(xe[1] - xstep, xe[2] + xstep), EndPoints{Ty}(ye[1] - ystep, ye[2] + ystep), el32convert(z))
 end
 
-# Note: used by dim_converts to normalize xs, ys, so no eltype on RangeLike
+# `transpose` reaches backends as `nothing` when the user didn't set it
+# (convert kwargs from `used_attributes` don't carry the recipe default).
+image_is_transposed(::Nothing) = true
+image_is_transposed(transpose::Bool) = transpose
+image_is_transposed(transpose) = throw(ArgumentError("`transpose` must be a Bool, got $(repr(transpose))"))
+
+"""
+    Makie.image_dims_to_xy(transpose, a, b) -> (x_value, y_value)
+
+Reorders the values `a` and `b` belonging to the first and second array dim of
+an image into x/y order, given the image's `transpose` attribute. By default
+the first dim runs along y, with `transpose = false` it runs along x. The
+mapping is its own inverse, so it also turns x/y values into array dim order.
+"""
+function image_dims_to_xy(transpose, a, b)
+    return image_is_transposed(transpose) ? (b, a) : (a, b)
+end
+
+"""
+    Makie.image_transpose_uv_transform(transpose) -> Mat3f
+
+The uv transform a shader-based backend composes with the user `uv_transform`
+so the texture of an image with the given `transpose` attribute is sampled
+with its first array dim along y by default and along x with `transpose = false`.
+"""
+function image_transpose_uv_transform(transpose)
+    return image_is_transposed(transpose) ? Mat3f(0, 1, 0, 1, 0, 0, 0, 0, 1) : Mat3f(I)
+end
+
+function convert_arguments(
+        ::ImageLike, data::AbstractMatrix{<:Union{Real, Colorant}};
+        transpose = nothing, kw...
+    )
+    nx_cells, ny_cells = image_dims_to_xy(transpose, size(data)...)
+    x = (0.5f0, Float32(nx_cells) + 0.5f0)
+    y = (0.5f0, Float32(ny_cells) + 0.5f0)
+    return convert_arguments(ImageLike(), x, y, data; transpose, kw...)
+end
+
 function convert_arguments(
         ::ImageLike, xs::RangeLike, ys::RangeLike,
-        data::AbstractMatrix{<:Union{Real, Colorant}}
+        data::AbstractMatrix{<:Union{Real, Colorant}};
+        transpose = nothing, kw...
     )
+    image_is_transposed(transpose)
     x = to_endpoints(xs, "x", ImageLike)
     y = to_endpoints(ys, "y", ImageLike)
+    return (x, y, el32convert(data))
+end
+
+# Fixed point on (::EndPoints, ::EndPoints, ::AbstractMatrix); el32convert is
+# identity-preserving on Float32-typed inputs, so the convert trampoline sees
+# `trait_converted === args` and stops recursing.
+function convert_arguments(
+        ::ImageLike, x::EndPoints, y::EndPoints,
+        data::AbstractMatrix{<:Union{Real, Colorant}};
+        kw...
+    )
     return (x, y, el32convert(data))
 end
 
@@ -1087,7 +1138,7 @@ to_3d_offset(x::AbstractVector) = to_3d_offset.(x)
 convert_attribute(::Automatic, ::key"uv_transform", ::key"meshscatter") = Mat{2, 3, Float32}(0, 1, -1, 0, 1, 0)
 convert_attribute(::Automatic, ::key"uv_transform", ::key"mesh") = Mat{2, 3, Float32}(0, 1, -1, 0, 1, 0)
 convert_attribute(::Automatic, ::key"uv_transform", ::key"surface") = Mat{2, 3, Float32}(1, 0, 0, -1, 0, 1)
-convert_attribute(::Automatic, ::key"uv_transform", ::key"image") = Mat{2, 3, Float32}(1, 0, 0, -1, 0, 1)
+convert_attribute(::Automatic, ::key"uv_transform", ::key"image") = Mat{2, 3, Float32}(1, 0, 0, 1, 0, 0)
 
 # Careful: Mat <: AbstractArray, which should be handled by other methods
 convert_attribute(x::Array, k::key"uv_transform") = convert_attribute.(x, Ref(k))

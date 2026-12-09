@@ -12,6 +12,18 @@ Colorbar(f[1, 2], p)
 f
 ```
 
+### Heatmap or image
+
+`heatmap` follows the convention of the rest of Makie: the first matrix index
+runs along x and the second along y, on a normal axis with y pointing up and
+no fixed aspect. It suits values on a grid that you want to read, often with
+few cells and sometimes with the values written into them. Rows and columns
+may be irregularly spaced.
+
+To look at pictures, use [`image`](@ref) instead. By default it shows matrices
+as loaded by `FileIO.load` upright and with square pixels. Its documentation
+compares both in more detail.
+
 ### Two vectors and a matrix
 
 In this example, `x` and `y` specify the points around which the heatmap cells are placed.

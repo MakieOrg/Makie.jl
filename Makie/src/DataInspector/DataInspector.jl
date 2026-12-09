@@ -500,8 +500,9 @@ end
 function get_tooltip_position(element::PlotElement{<:Image})
     plot = get_plot(element)
     p00, _, p11, _ = plot.positions_transformed[]
-    x = dimensional_element_getindex((p00[1], p11[1]), element, 1)
-    y = dimensional_element_getindex((p00[2], p11[2]), element, 2)
+    xdim, ydim = Makie.image_dims_to_xy(plot.transpose[], 1, 2)
+    x = dimensional_element_getindex((p00[1], p11[1]), element, xdim)
+    y = dimensional_element_getindex((p00[2], p11[2]), element, ydim)
     return Point2f(x, y)
 end
 
@@ -835,16 +836,9 @@ function update_indicator!(di::DataInspector, element::PlotElement{<:Union{Image
         update!(indicator; arg1 = p3d, color = color, visible = true)
         return indicator
     else
-        # TODO: Should this be a function?
         i, j = Tuple(accessor(element).index)
 
-        plot = get_plot(element)
-        if !haskey(plot, :x_transformed)
-            add_computation!(plot.attributes, parent_scene(plot), Val(:heatmap_transform))
-        end
-        bbox = _pixelated_image_bbox(
-            plot.x_transformed[], plot.y_transformed[], plot.image[], i, j, plot isa Heatmap
-        )
+        bbox = pixel_indicator_bbox(get_plot(element), i, j)
         ps = to_ndim.(Point3d, convert_arguments(Lines, bbox)[1], 0)
         indicator = get_indicator_plot(di, Lines)
         update!(indicator, arg1 = ps, visible = true)
