@@ -118,8 +118,8 @@ end
 
     colors = [RGBf(1, 0, 0), RGBf(0, 0, 1)]
     f, ax, p = errorbars(errorbar_args...; color = colors, whiskerwidth = 1)
-    @test p.whiskercolors[] isa Vector{RGBAf}
-    @test p.whiskercolors[] == repeat(RGBAf.(colors), inner = 2)
+    @test p.whiskercolors[] isa Vector{RGBf}
+    @test p.whiskercolors[] == repeat(colors, inner = 2)
 end
 
 @testset "adaptive colorrange one end" begin
