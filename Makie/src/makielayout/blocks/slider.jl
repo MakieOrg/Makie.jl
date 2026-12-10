@@ -43,7 +43,7 @@ function initialize_block!(sl::Slider)
     # the fraction on the slider corresponding to the selected_index
     # this is only used after dragging
     sliderfraction = lift(topscene, selected_index, sliderrange) do i, r
-        (i - 1) / (length(r) - 1)
+        fraction_at_index(r, i)
     end
 
     dragging = Observable(false)
@@ -130,7 +130,7 @@ function initialize_block!(sl::Slider)
 
         newindex = closest_fractionindex(sliderrange[], fraction)
         if sl.snap[]
-            fraction = (newindex - 1) / (length(sliderrange[]) - 1)
+            fraction = fraction_at_index(sliderrange[], newindex)
         end
         displayed_sliderfraction[] = fraction
 
@@ -190,6 +190,8 @@ function valueindex(sliderrange, value)
     end
     return nothing
 end
+
+fraction_at_index(sliderrange, index) = length(sliderrange) == 1 ? 0.0 : (index - 1) / (length(sliderrange) - 1)
 
 function closest_fractionindex(sliderrange, fraction)
     n = length(sliderrange)

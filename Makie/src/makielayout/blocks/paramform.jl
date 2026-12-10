@@ -76,8 +76,13 @@ widget_for(gridpos, ::Type, c::OneOf, default, width) =
     Menu(gridpos; options = c.options, default = default, width = width)
 
 function widget_for(gridpos, ::Type{<:Real}, c::Between, default, width)
-    step = (c.hi - c.lo) / 100
-    return Slider(gridpos; range = c.lo:step:c.hi, startvalue = default, width = width)
+    return Slider(gridpos; range = range(c.lo, c.hi; length = 101), startvalue = default, width = width)
+end
+
+function widget_for(gridpos, ::Type{<:Integer}, c::Between, default, width)
+    values = ceil(c.lo):floor(c.hi)
+    isempty(values) && throw(ArgumentError("constraint $c contains no integer values"))
+    return Slider(gridpos; range = values, startvalue = default, width = width)
 end
 
 function widget_for(gridpos, ::Type, c::FilePath, default, width)

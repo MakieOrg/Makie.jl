@@ -1178,6 +1178,16 @@ end
     @test pf.values[].x == 2.5
 end
 
+@testset "ParamForm integer sliders use integer ticks" begin
+    f = Figure()
+    pf = ParamForm(f[1, 1], (iterations = (50, Between(1, 200)), fixed = (3, Between(2.5, 3.5))))
+    @test pf.values[] === (iterations = 50, fixed = 3)
+    @test all(isinteger, pf.widgets[:iterations].range[])
+    set_close_to!(pf.widgets[:iterations], 123)
+    @test pf.values[].iterations === 123
+    @test Makie.fraction_at_index(pf.widgets[:fixed].range[], 1) == 0
+end
+
 @testset "No user plots in empty axis" begin
     for T in subtypes(Makie.AbstractAxis)
         f = Figure()
