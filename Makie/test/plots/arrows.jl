@@ -113,12 +113,12 @@ end
 
     f, a, p = arrows2d(
         points, directions,
-        color = :black, shaftcolor = Cycled(1), tipcolor = Cycled(2)
+        color = :black, tailcolor = Cycled(3), shaftcolor = Cycled(1), tipcolor = Cycled(2)
     )
-    @test p.resolved_tailcolor[] == :black
+    @test p.resolved_tailcolor[] == cpalette[3]
     @test p.resolved_shaftcolor[] == cpalette[1]
     @test p.resolved_tipcolor[] == cpalette[2]
-    @test p.calculated_tailcolor[] == to_color(:black)
+    @test p.calculated_tailcolor[] == cpalette[3]
     @test p.calculated_shaftcolor[] == cpalette[1]
     @test p.calculated_tipcolor[] == cpalette[2]
 
