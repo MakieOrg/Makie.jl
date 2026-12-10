@@ -109,13 +109,18 @@ widget_for(gridpos, T::Type, constraint, default, width) =
 Fallback widget: a [`Toggle`](@ref) for `Bool` fields, otherwise a
 [`Textbox`](@ref) pre-filled with `string(default)`. The textbox's `validator`
 rejects input that would fail [`try_field_value`](@ref), so invalid values can
-never be committed at the widget level.
+never be committed at the widget level. A valid edit is committed when the box
+loses focus (`submit_on_defocus`), so `values` matches what the form shows when
+it is read after a click elsewhere.
 """
 scalar_widget(gridpos, ::Type{Bool}, constraint, default, width) =
     Toggle(gridpos; active = default)
 
 function scalar_widget(gridpos, ::Type{T}, constraint, default, width) where {T}
-    tb = Textbox(gridpos; stored_string = string(default), placeholder = string(default), width = width)
+    tb = Textbox(
+        gridpos; stored_string = string(default), placeholder = string(default), width = width,
+        submit_on_defocus = true
+    )
     tb.validator[] = s -> try_field_value(tb, s, T, constraint) !== nothing
     return tb
 end
@@ -123,9 +128,10 @@ end
 """
     widget_value_node(widget::Union{Menu, Slider, Toggle, Textbox})
 
-Return the reactive compute node for the widget's current value. Read it with
-`node[]`, or pass it to `on` to subscribe to changes. For a textbox the node
-contains the committed string. `ParamForm` separately parses and validates it.
+Return the reactive compute node (or, for a `Menu`, the `selection` Observable) for
+the widget's current value. Read it with `node[]`, or pass it to `on` to subscribe to
+changes. For a textbox the node contains the committed string. `ParamForm`
+separately parses and validates it.
 """
 widget_value_node(m::Menu) = m.selection
 widget_value_node(s::Slider) = s.value

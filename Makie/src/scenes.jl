@@ -99,7 +99,8 @@ mutable struct Scene <: AbstractScene
     # Attributes
     backgroundcolor::Observable{RGBAf}
     visible::Observable{Bool}
-    deregister_callbacks::Vector{Observables.ObserverFunction}
+    # Owns the listeners `on(f, scene, obs)` and friends register; emptied by `empty!(scene)`
+    lifetime::Observables.ObservableLifetime
     compute::ComputeGraph
 
     conversions::DimConversions
@@ -130,7 +131,7 @@ mutable struct Scene <: AbstractScene
             backgroundcolor::Observable{RGBAf},
             visible::Observable{Bool},
             lights::Vector;
-            deregister_callbacks = Observables.ObserverFunction[]
+            lifetime = Observables.ObservableLifetime()
         )
         replace_computed_with_obs!(theme)
         scene = new(
@@ -151,7 +152,7 @@ mutable struct Scene <: AbstractScene
             render_graph,
             backgroundcolor,
             visible,
-            deregister_callbacks,
+            lifetime,
             ComputeGraph(),
             DimConversions(),
             false,
@@ -232,46 +233,11 @@ end
 
 isclosed(scene::Scene) = scene.isclosed
 
-# on & map versions that deregister when scene closes!
-function Observables.on(
-        @nospecialize(f), @nospecialize(scene::Union{Plot, Scene}),
-        @nospecialize(observable::Union{Observable, Computed});
-        update = false, priority = 0
-    )
-    to_deregister = on(f, observable; update = update, priority = priority)::Observables.ObserverFunction
-    push!(scene.deregister_callbacks::Vector{Observables.ObserverFunction}, to_deregister)
-    return to_deregister
-end
-
-function Observables.onany(@nospecialize(f), @nospecialize(scene::Union{Plot, Scene}), @nospecialize(observables...); update = false, priority = 0)
-    to_deregister = onany(f, observables...; priority = priority, update = update)
-    append!(scene.deregister_callbacks::Vector{Observables.ObserverFunction}, to_deregister)
-    return to_deregister
-end
-
-@inline function Base.map!(
-        f, @nospecialize(scene::Union{Plot, Scene}), result::AbstractObservable, os...;
-        update::Bool = true, priority = 0
-    )
-    # note: the @inline prevents de-specialization due to the splatting
-    observables = map(x -> x isa Computed ? ComputePipeline.get_observable!(x) : x, os)
-    callback = Observables.MapCallback(f, result, observables)
-    for o in observables
-        o isa AbstractObservable && on(callback, scene, o, priority = priority)
-    end
-    update && callback(nothing)
-    return result
-end
-
-@inline function Base.map(
-        f::F, @nospecialize(scene::Union{Plot, Scene}), arg1::Union{Computed, AbstractObservable}, args...;
-        ignore_equal_values = false, priority = 0
-    ) where {F}
-    # note: the @inline prevents de-specialization due to the splatting
-    obs = Observable(f(arg1[], map(Observables.to_value, args)...); ignore_equal_values = ignore_equal_values)
-    map!(f, scene, obs, arg1, args...; update = false, priority = priority)
-    return obs
-end
+# `on(f, scene, obs)`, `onany`, `map!` and `map` with a scene or plot as owner register
+# their listeners with its lifetime, released by `empty!(scene)` and `free(plot)`
+Observables.lifetime(x::Union{Scene, Plot}) = x.lifetime
+Observables.@lifetime_owner Scene
+Observables.@lifetime_owner Plot
 
 get_scene(scene::Scene) = scene
 get_scene(plot::AbstractPlot) = parent_scene(plot)
@@ -320,7 +286,7 @@ function Scene(;
         visible = Observable(true),
         lights = automatic,
         theme = Attributes(),
-        deregister_callbacks = Observables.ObserverFunction[],
+        lifetime = Observables.ObservableLifetime(),
         theme_kw...
     )
 
@@ -399,7 +365,7 @@ function Scene(;
         zindex, cam, camera_controls,
         transformation, plots, m_theme,
         children, current_screens, render_graph, bg, visible, _lights;
-        deregister_callbacks = deregister_callbacks
+        lifetime = lifetime
     )
     camera isa Function && camera(scene)
 
@@ -414,7 +380,7 @@ function Scene(;
 
     # track ObserverFunctions that we are not tracking with on/map(f, scene, inputs...)
     # TODO: Do we need to track more?
-    append!(scene.deregister_callbacks::Vector{Observables.ObserverFunction}, bg.inputs)
+    append!(scene.lifetime, bg.inputs)
 
     return scene
 end
@@ -435,13 +401,12 @@ function Scene(
         camera_controls = EmptyCamera()
     end
     child_px_area = viewport isa Observable ? viewport : Observable(Rect2i(0, 0, 0, 0); ignore_equal_values = true)
-    deregister_callbacks = Observables.ObserverFunction[]
+    lifetime = Observables.ObservableLifetime()
     _visible = Observable(true)
     if visible isa Union{Computed, Observable}
-        listener = on(visible; update = true) do v
+        on(lifetime, visible; update = true) do v
             _visible[] = v
         end
-        push!(deregister_callbacks, listener)
     elseif visible isa Bool
         _visible[] = visible
     else
@@ -458,12 +423,9 @@ function Scene(
         transformation = transformation,
         current_screens = copy(parent.current_screens),
         theme = theme(parent),
-        deregister_callbacks = deregister_callbacks,
+        lifetime = lifetime,
         kw...
     )
-    # if !isnothing(listener)
-    #     push!(child.deregister_callbacks, listener)
-    # end
     if isnothing(viewport)
         map!(identity, child, child_px_area, parent.viewport)
     elseif viewport isa Rect2
@@ -659,10 +621,7 @@ function Base.empty!(scene::Scene; reset_theme = true)
     for fieldname in (:rotation, :translation, :scale, :transform_func, :model)
         Observables.clear(getfield(scene.transformation, fieldname))
     end
-    for obsfunc in scene.deregister_callbacks
-        Observables.off(obsfunc)
-    end
-    empty!(scene.deregister_callbacks)
+    empty!(scene.lifetime)
 
     return nothing
 end
@@ -695,13 +654,10 @@ end
 
 # Note: can be called from scene finalizer
 function free(plot::AbstractPlot)
-    for f in plot.deregister_callbacks
-        Observables.off(f)
-    end
+    close(plot.lifetime)
     foreach(free, plot.plots)
     empty!(plot.attributes)
     # empty!(plot.plots)
-    empty!(plot.deregister_callbacks)
     free(plot.transformation)
     return
 end
@@ -772,7 +728,7 @@ function move_to!(plot::Plot, scene::Scene)
 
     if is_space_compatible(plot, scene)
         obsfunc = connect!(transformation(scene), transformation(plot))
-        append!(plot.deregister_callbacks, obsfunc)
+        append!(plot.lifetime, obsfunc)
     end
     for screen in root(scene).current_screens
         if supports_move_to(screen)

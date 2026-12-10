@@ -37,6 +37,8 @@ function initialize_block!(sl::Slider)
     # this is the index of the selected value in the slider's range
     selected_index = Observable(1)
     setfield!(sl, :selected_index, selected_index)
+    user_value = Observable{Any}(nothing)
+    setfield!(sl, :user_value, user_value)
 
     # the fraction on the slider corresponding to the selected_index
     # this is only used after dragging
@@ -107,6 +109,14 @@ function initialize_block!(sl::Slider)
 
     mouseevents = addmouseevents!(topscene, sl.layoutobservables.computedbbox)
 
+    function user_change!(f)
+        previous = sl.value[]
+        f()
+        current = sl.value[]
+        isequal(previous, current) || (user_value[] = current)
+        return nothing
+    end
+
     onmouseleftdrag(mouseevents) do event
         dragging[] = true
         dif = event.px - event.prev_px
@@ -125,14 +135,14 @@ function initialize_block!(sl::Slider)
         displayed_sliderfraction[] = fraction
 
         if selected_index[] != newindex
-            selected_index[] = newindex
+            user_change!(() -> (selected_index[] = newindex))
         end
 
         return Consume(true)
     end
 
     onmouseleftdragstop(mouseevents) do event
-        dragging[] = false
+        user_change!(() -> (dragging[] = false))
         # adjust slider to closest legal value
         sliderfraction[] = sliderfraction[]
         linecolors[] = [sl.color_active_dimmed[], sl.color_inactive[]]
@@ -143,13 +153,16 @@ function initialize_block!(sl::Slider)
         pos = event.px
         dim = sl.horizontal[] ? 1 : 2
         frac = (pos[dim] - endpoints[][1][dim]) / (endpoints[][2][dim] - endpoints[][1][dim])
-        selected_index[] = closest_fractionindex(sliderrange[], frac)
+        user_change!(() -> (selected_index[] = closest_fractionindex(sliderrange[], frac)))
         # linecolors[] = [color_active[], color_inactive[]]
         return Consume(true)
     end
 
     onmouseleftdoubleclick(mouseevents) do event
-        selected_index[] = closest_index(sliderrange[], sl.startvalue[] === automatic ? zero(eltype(sliderrange[])) : sl.startvalue[])
+        user_change!() do
+            startvalue = sl.startvalue[] === automatic ? zero(eltype(sliderrange[])) : sl.startvalue[]
+            selected_index[] = closest_index(sliderrange[], startvalue)
+        end
         return Consume(true)
     end
 

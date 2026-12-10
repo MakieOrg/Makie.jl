@@ -634,7 +634,7 @@ function plot!(plot::EditableText)
 
     parent = parent_scene(plot)
     push!(
-        plot.deregister_callbacks, on(events(parent).tick) do tick
+        plot.lifetime, on(events(parent).tick) do tick
             cursor_visible_obs[] = if !plot.focused[]
                 false
             else
@@ -649,7 +649,7 @@ function plot!(plot::EditableText)
     # deliver ticks on their own schedule, so a snapshot taken between a focus
     # change and the next tick would show a stale caret state
     push!(
-        plot.deregister_callbacks, on(plot.focused) do f
+        plot.lifetime, on(plot.focused) do f
             if f
                 last_edit_time[] = events(parent).tick[].time
             end
@@ -718,7 +718,7 @@ function attach_editabletext_events!(
     end
 
     push!(
-        plot.deregister_callbacks, on(events(parent).mousebutton, priority = 60) do event
+        plot.lifetime, on(events(parent).mousebutton, priority = 60) do event
             event.button == Mouse.left || return Consume(false)
 
             if event.action == Mouse.press
@@ -790,7 +790,7 @@ function attach_editabletext_events!(
     )
 
     push!(
-        plot.deregister_callbacks, on(events(parent).mouseposition, priority = 60) do _
+        plot.lifetime, on(events(parent).mouseposition, priority = 60) do _
             anchor = drag_anchor[]
             anchor === nothing && return Consume(false)
             receives_events(parent) || return Consume(false)
@@ -819,11 +819,11 @@ function attach_editabletext_events!(
         _commit_edit!(plot, new_text, new_cursors, parent, last_edit_time)
         return Consume(true)
     end
-    push!(plot.deregister_callbacks, on(paste_text!, events(parent).paste, priority = 60))
+    push!(plot.lifetime, on(paste_text!, events(parent).paste, priority = 60))
 
     # Unicode character input — type a character.
     push!(
-        plot.deregister_callbacks, on(events(parent).unicode_input, priority = 60) do char
+        plot.lifetime, on(events(parent).unicode_input, priority = 60) do char
             (plot.focused[] && receives_events(parent)) || return Consume(false)
             char == '\0' && return Consume(false)
             plot.input_filter[](char) || return Consume(true)  # filtered out, but consume so other listeners don't double-handle
@@ -835,7 +835,7 @@ function attach_editabletext_events!(
 
     # Keyboard.
     push!(
-        plot.deregister_callbacks, on(events(parent).keyboardbutton, priority = 60) do event
+        plot.lifetime, on(events(parent).keyboardbutton, priority = 60) do event
             (plot.focused[] && receives_events(parent)) || return Consume(false)
             event.action == Keyboard.release && return Consume(false)
 

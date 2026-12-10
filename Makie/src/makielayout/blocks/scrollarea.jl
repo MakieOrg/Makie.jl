@@ -40,6 +40,7 @@ end
 
 function initialize_block!(sa::ScrollArea)
     blockscene = sa.blockscene
+    sa.rebuild = nothing
 
     content_area = lift(round_to_IRect2D, blockscene, sa.layoutobservables.computedbbox)
 
@@ -219,6 +220,12 @@ function initialize_block!(sa::ScrollArea)
 end
 
 content_scene(sa::ScrollArea) = sa.scene
+
+function free(sa::ScrollArea)
+    isnothing(sa.rebuild) || close(sa.rebuild.lifetime)
+    sa.rebuild = nothing
+    return nothing
+end
 
 # Recurse into the area's layout so blocks placed inside get their pre-display
 # updates (auto axis limits etc.).

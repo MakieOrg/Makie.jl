@@ -1,0 +1,72 @@
+@testset "Reusing ScrollArea and Modal content" begin
+    fig = Figure(size = (500, 300))
+    modal = Modal(fig; min_size = (300, 160))
+    source = Observable(0)
+    calls = Int[]
+    buttons = Dict{Symbol, Button}()
+
+    function build!(names, value)
+        replace_content!(modal; reuse = true) do content
+            for (row, name) in enumerate(names)
+                button = Button(content[row, 1]; key = name, label = String(name))
+                buttons[name] = button
+                on(_ -> push!(calls, value), content, button.clicks)
+            end
+            on(_ -> push!(calls, value), content, source)
+        end
+    end
+
+    build!([:a, :b], 1)
+    a, b = buttons[:a], buttons[:b]
+    source[] = 1
+    @test calls == [1]
+    build!([:b, :a], 2)
+    @test buttons[:a] === a
+    @test buttons[:b] === b
+    @test content(modal[1, 1]) === b
+    @test content(modal[2, 1]) === a
+    @test length(source.listeners) == 1
+    a.clicks[] += 1
+    @test calls == [1, 2]
+
+    build!([:b], 3)
+    @test b.parent !== nothing
+    @test a.parent === nothing
+    @test length(source.listeners) == 1
+    delete!(modal)
+    @test isempty(source.listeners)
+end
+
+@testset "Raw scene specification" begin
+    spec = Makie.SpecApi.Scene(; plots = [Makie.SpecApi.Scatter(Point2f[(0, 0), (1, 1)])])
+    scene = Scene(spec; size = (320, 180))
+    @test size(scene) == (320, 180)
+    @test !isempty(scene.plots)
+end
+
+@testset "Editable content state and reactive inputs" begin
+    fig = Figure(size = (500, 300))
+    area = ScrollArea(fig[1, 1])
+    old_label = Observable("old")
+    new_label = Observable("new")
+    replace_content!(area) do content
+        Textbox(content[1, 1]; key = :text, multiline = true)
+        Button(content[2, 1]; key = :button, label = old_label)
+    end
+    textbox, button = content(area[1, 1]), content(area[2, 1])
+    Makie.set!(textbox, "first line\nsecond line")
+    replace_content!(area) do content
+        Textbox(content[2, 1]; key = :text, multiline = true)
+        Button(content[1, 1]; key = :button, label = new_label)
+    end
+    @test content(area[2, 1]) === textbox
+    @test textbox.stored_string[] == "first line\nsecond line"
+    @test textbox.editor.multiline[]
+    changed = content(area[1, 1])
+    @test changed !== button
+    @test changed.label[] == "new"
+    old_label[] = "stale"
+    @test changed.label[] == "new"
+    new_label[] = "current"
+    @test changed.label[] == "current"
+end

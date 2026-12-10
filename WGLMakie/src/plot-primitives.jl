@@ -457,14 +457,13 @@ function watch_glyphs!(session::Bonito.Session, plot::Union{Makie.Glyphs, Scatte
     updater = plot.attributes[:wgl_update_obs][]
     lock(Bonito.deletion_lock(session)) do
         Bonito.isclosed(session) && return
-        any(listener -> listener.observable === updater, session.deregister_callbacks) && return
+        any(listener -> listener.observable === updater, session.lifetime.listeners) && return
         # Owned by the session showing the plot, so closing it releases the plot.
         # The priority makes new glyphs reach the browser before the update using them.
-        listener = on(updater; priority = 1) do update
+        on(session, updater; priority = 1) do update
             any(value -> first(value) === :glyph_data, update.data) && sync_glyphs!(session, plot)
             return
         end
-        push!(session.deregister_callbacks, listener)
     end
     return
 end

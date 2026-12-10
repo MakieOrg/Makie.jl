@@ -9,6 +9,10 @@ end
 
 Base.convert(::Type{T}, c::Computed) where {T <: Observable} = get_observable!(c)
 
+# Listeners owned by an `ObservableLifetime` (`on(f, owner, node)` and friends) subscribe
+# to the node's Observable
+Observables.to_observable(c::Computed) = get_observable!(c)
+
 # This generates all the functions below, as strings, and appends them to this file.
 
 # They are needed to catch cases where functions like `onany` are called with N

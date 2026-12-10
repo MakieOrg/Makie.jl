@@ -147,6 +147,7 @@ function initialize_block!(m::Modal)
 end
 
 content_scene(m::Modal) = content_scene(m.content)
+free(m::Modal) = free(m.content)
 
 
 # `delete_layoutable!(::GridLayout)` only detaches the grid from its parent,
@@ -162,10 +163,13 @@ function delete_content!(grid::GridLayout)
 end
 
 """
-    replace_content!(f, m::Modal)
+    replace_content!(f, m::Modal; reuse = false)
 
 Clear the modal's content and rebuild it by calling `f(content)`, then
 resize the modal to the new content.
+
+With `reuse = true`, use the keyed rebuild and callback lifetime described by
+[`replace_content!(f, area::ScrollArea)`](@ref).
 
 Deleting blocks leaves their rows and columns behind, so rebuilding
 content in place accumulates empty tracks that push the remaining content
@@ -180,8 +184,13 @@ replace_content!(modal) do sf
 end
 ```
 """
-function replace_content!(f, m::Modal)
+function replace_content!(f, m::Modal; reuse = false)
     sf = m.content
+    if reuse
+        replace_content!(f, sf)
+        return m
+    end
+    free(sf)
     layout = sf.layout
     for c in copy(contents(layout))
         delete_content!(c)

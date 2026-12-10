@@ -140,6 +140,36 @@ end
     @test to_color(selectionpoly.color[]) == to_color(:red)
 end
 
+@testset "Menu options with values that can't be deepcopied" begin
+    # Option values are handed back as-is: a Module can't be deepcopied, and a mutable
+    # value must arrive as the user's object, not a copy
+    fig = Figure()
+    d = Dict(:x => 1)
+    m = Menu(fig[1, 1], options = [("base", Base), ("core", Core), ("dict", d)])
+    seen = Any[]
+    on(s -> push!(seen, s), m.selection)
+    m.i_selected = 2
+    @test m.selection[] === Core
+    @test seen == [Core]
+    m.i_selected = 3
+    @test m.selection[] === d
+    @test last(seen) === d
+end
+
+@testset "clear! resets an emptied GridLayout" begin
+    # A rebuilt layout must not inherit the sizes of the rows and columns it had
+    fig = Figure()
+    gl = GridLayout(fig[1, 1])
+    Label(gl[1, 1], "a")
+    Label(gl[2, 1], "b")
+    rowsize!(gl, 2, Auto(false))
+    colsize!(gl, 1, Fixed(80))
+    Makie.clear!(gl)
+    @test isempty(gl.content)
+    @test gl.rowsizes == [Auto()]
+    @test gl.colsizes == [Auto()]
+end
+
 @testset "Generic Block functionality" begin
     for T in subtypes(Makie.Block)
         T === Makie.AbstractAxis && continue
@@ -1121,6 +1151,31 @@ end
     @test isnothing(Makie.set!(tb, "hi"))
     @test_throws ErrorException Makie.set!(tb, "there")
     @test isnothing(Makie.unsafe_set!(tb, "there"))
+end
+
+@testset "Textbox submit_on_defocus" begin
+    # Type into the box and defocus without submitting, as a click elsewhere does
+    function type_and_defocus(text; kwargs...)
+        f = Figure()
+        tb = Textbox(f[1, 1]; stored_string = "1.0", kwargs...)
+        Makie.focus!(tb)
+        tb.editor.arg1 = text
+        Makie.defocus!(tb)
+        return tb.stored_string[]
+    end
+    @test type_and_defocus("2.5") == "1.0"
+    @test type_and_defocus("2.5"; submit_on_defocus = true) == "2.5"
+    @test type_and_defocus("x"; submit_on_defocus = true, validator = s -> tryparse(Float64, s) !== nothing) == "1.0"
+end
+
+@testset "ParamForm reads a typed value after defocus" begin
+    f = Figure()
+    pf = ParamForm(f[1, 1], (x = (1.0, nothing),))
+    tb = pf.widgets[:x]
+    Makie.focus!(tb)
+    tb.editor.arg1 = "2.5"
+    Makie.defocus!(tb)
+    @test pf.values[].x == 2.5
 end
 
 @testset "No user plots in empty axis" begin

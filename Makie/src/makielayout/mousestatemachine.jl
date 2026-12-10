@@ -47,10 +47,10 @@ Fields:
 - `type`: MouseEventType
 - `t`: Time of the event
 - `data`: Mouse position in data coordinates
-- `px`: Mouse position in px relative to scene origin
+- `px`: Mouse position in pixels, relative to the scene for plot handlers and to the window for bounding-box handlers
 - `prev_t`: Time of previous event
 - `prev_data`: Previous mouse position in data coordinates
-- `prev_px`: Previous mouse position in data coordinates
+- `prev_px`: Previous mouse position in the same pixel coordinates as `px`
 """
 struct MouseEvent
     type::MouseEventType
@@ -193,7 +193,7 @@ function to_click_event(b::Mouse.Button)
     return error("No recognized mouse button $b")
 end
 
-function _addmouseevents!(scene, is_mouse_over_relevant_area, global_mouseposition_px, priority)
+function _addmouseevents!(scene, is_mouse_over_relevant_area, position_px, priority)
     Mouse = Makie.Mouse
     dblclick_max_interval = 0.2
 
@@ -202,8 +202,8 @@ function _addmouseevents!(scene, is_mouse_over_relevant_area, global_mousepositi
     )
     # initialize state variables
     last_mouseevent = Ref{Mouse.Action}(Mouse.release)
-    prev_px = Ref(Point2f(global_mouseposition_px(scene)))
-    prev_data = Ref(to_world(scene, prev_px[]))
+    prev_px = Ref(Point2f(position_px(scene)))
+    prev_data = Ref(mouseposition(scene))
     mouse_downed_inside = Ref(false)
     mouse_downed_button = Ref{Optional{Mouse.Button}}(nothing)
     drag_ongoing = Ref(false)
@@ -220,7 +220,7 @@ function _addmouseevents!(scene, is_mouse_over_relevant_area, global_mousepositi
         consumed = false
         t = 1.0e-9 * time_ns()
         data = mouseposition(scene)
-        px = mouseposition_px(scene)
+        px = Point2f(position_px(scene))
         mouse_inside = is_mouse_over_relevant_area()
 
         # last_mouseevent can only be up or down

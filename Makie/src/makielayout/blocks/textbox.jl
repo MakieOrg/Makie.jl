@@ -82,7 +82,7 @@ function initialize_block!(tbox::Textbox)
         font = tbox.font,
         fontsize = tbox.fontsize,
         cursor_color = tbox.cursorcolor,
-        multiline = false,
+        multiline = tbox.multiline,
         manage_focus = false,            # Textbox drives focus (see below)
         input_filter = c -> is_allowed(c, tbox.restriction[]),
         on_submit = (text) -> begin
@@ -171,6 +171,17 @@ function initialize_block!(tbox::Textbox)
                     defocus!(tbox)
                 end
             end
+        end
+        return Consume(false)
+    end
+
+    # ── Submit on defocus ────────────────────────────────────────────────────
+    # Runs after any reset (`reset_on_defocus` restores the stored text before
+    # defocusing), so a reset edit is never stored
+    on(topscene, tbox.focused) do focused
+        if !focused && tbox.submit_on_defocus[] && displayed_is_valid[]
+            text = et.text[]
+            text == something(tbox.stored_string[], "") || (tbox.stored_string[] = text)
         end
         return Consume(false)
     end

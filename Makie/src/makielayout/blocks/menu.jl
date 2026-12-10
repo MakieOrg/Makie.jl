@@ -66,6 +66,7 @@ const MENU_ZINDEX = 200_000
 block_kwargs(::Type{Menu}) = Set([:default])
 function initialize_block!(m::Menu; default = 1)
     blockscene = m.blockscene
+    m.selection = Observable{Any}(nothing)
 
     search_text = Observable("")
 
@@ -126,7 +127,12 @@ function initialize_block!(m::Menu; default = 1)
         translate!(menuscene, t[1], new_y, t[3])
     end
 
-    optionstrings_all = lift(o -> optionlabel.(o), blockscene, m.options; ignore_equal_values = true)
+    # The options carry arbitrary user values, handed back as-is through `selection`.
+    # Their observable must not deepcopy them: deepcopy fails for some values (a
+    # `Module`) and would give listeners copies instead of the user's objects. Nothing
+    # writes the options back from it, so the deepcopy loop guard isn't needed.
+    options = ComputePipeline.get_observable!(m.options; use_deepcopy = false)
+    optionstrings_all = lift(o -> optionlabel.(o), blockscene, options; ignore_equal_values = true)
 
     filtered_indices = lift(blockscene, optionstrings_all, search_text, m.filter; ignore_equal_values = true) do strings, query, filter_fn
         isempty(query) ? collect(eachindex(strings)) : findall(s -> filter_fn(query, s)::Bool, strings)
@@ -421,7 +427,7 @@ function initialize_block!(m::Menu; default = 1)
         end
     end
 
-    on(blockscene, m.options) do options
+    on(blockscene, options) do options
         # Make sure i_selected is on a valid index when the contentgrid updates
         old_selection = m.selection[]
         old_selected_text = selected_text[]

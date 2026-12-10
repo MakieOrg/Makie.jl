@@ -156,6 +156,17 @@ end
     @test t.active[] == 1                         # first tab on empty becomes active
 end
 
+@testset "Tabs follow the theme's colors" begin
+    colors = Makie.derive_colors(accent = :crimson, background = :black)
+    with_theme(colors = colors) do
+        t = Tabs(Figure()[1, 1], ["a", "b"])
+        @test to_color(t.tabcolor_active[]) == to_color(colors.background)
+        @test to_color(t.labelcolor_active[]) == to_color(colors.text)
+        @test to_color(t.labelcolor_inactive[]) == to_color(colors.text_muted)
+        @test to_color(t.separator_color[]) == to_color(colors.border)
+    end
+end
+
 @testset "Input outside an ancestor viewport" begin
     root = Scene(size = (400, 400))
     parent = Scene(root; viewport = Rect2i(50, 50, 200, 200))

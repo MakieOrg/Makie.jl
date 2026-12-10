@@ -84,6 +84,31 @@ struct BlockSpec
     end
 end
 
+"""
+    SpecApi.Scene(; plots = PlotSpec[], kwargs...)
+
+Describe a root scene with its plots and scene keywords, such as `camera` or
+`backgroundcolor`. Realize it with `Scene(spec)`.
+"""
+struct SceneSpec
+    kwargs::Dict{Symbol, Any}
+    plots::Vector{PlotSpec}
+end
+
+SceneSpec(; plots = PlotSpec[], kwargs...) = SceneSpec(to_dict(kwargs), plots)
+Base.show(io::IO, ::SceneSpec) = print(io, "S.Scene()")
+
+"""
+    Scene(spec::SceneSpec; kwargs...)
+
+Build the scene and its plots. Explicit keywords override the spec's defaults.
+"""
+function Scene(spec::SceneSpec; kwargs...)
+    scene = Scene(; spec.kwargs..., kwargs...)
+    plotlist!(scene, spec.plots)
+    return scene
+end
+
 const GridLayoutPosition = Tuple{UnitRange{Int}, UnitRange{Int}, Side}
 
 struct GridLayoutSpec
@@ -454,6 +479,7 @@ const SpecApi = _SpecApi()
 
 function Base.getproperty(::_SpecApi, field::Symbol)
     field === :GridLayout && return GridLayoutSpec
+    field === :Scene && return SceneSpec
     # TODO, we wanted to track all recipe names in a set
     # in MakieCore via the recipe macro, but due to precompilation & caching
     # It seems impossible to merge the recipes from all modules

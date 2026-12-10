@@ -966,6 +966,13 @@ function clear!(gl::GridLayout)
         end
     end
     GridLayoutBase.trim!(gl)
+    # `trim!` keeps one row and column with whatever size they had; reset them so an
+    # emptied layout is rebuilt like a new one instead of inheriting, e.g., the
+    # `Auto(false)` of a filler row
+    if isempty(gl.content)
+        rowsize!(gl, 1, Auto())
+        colsize!(gl, 1, Auto())
+    end
     return nothing
 end
 
@@ -1065,11 +1072,16 @@ attribute_examples(::Type{T}, attr::Symbol) where {T <: Union{Block, Plot}} = ge
 # "tuple or vector" so lets not return a KeySet
 Base.propertynames(::Type{T}) where {T <: Block} = collect(root_keys(documented_attributes(T)))
 
-function ComputePipeline.register_computation!(f, b::Block, inputs::Vector, outputs::Vector{Symbol})
+# `on(f, block, obs)`, `onany`, `map!` and `map` with a block as owner register their
+# listeners with its blockscene's lifetime, released when the block is deleted
+Observables.lifetime(b::Block) = Observables.lifetime(b.blockscene)
+Observables.@lifetime_owner Block
+
+Base.@nospecializeinfer function ComputePipeline.register_computation!(@nospecialize(f), b::Block, inputs::Vector, outputs::Vector{Symbol})
     return register_computation!(f, b.attributes, inputs, outputs)
 end
 
-function Base.map!(f, b::Block, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), b::Block, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
     return map!(f, b.attributes, inputs, outputs)
 end
 
@@ -1085,6 +1097,6 @@ function ComputePipeline.update!(b::Block, args...; kwargs...)
     return ComputePipeline.update!(b.attributes, args...; kwargs...)
 end
 
-function Base.map!(f, b::Block, inputs::Union{Vector{Symbol}, Vector{Computed}, Symbol, Computed}, outputs::Union{Vector{Symbol}, Symbol})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), b::Block, inputs::Union{Vector{Symbol}, Vector{Computed}, Symbol, Computed}, outputs::Union{Vector{Symbol}, Symbol})
     return map!(f, b.attributes, inputs, outputs)
 end
