@@ -29,7 +29,7 @@ hover = `accent_subtle`, active/checked/focused = `accent`.
 ## Deriving a scheme from a few colours
 
 In practice, you don't set all nine roles by hand. The helper
-[`derive_colors`](@ref) takes three inputs — an accent colour, a
+[`Makie.derive_colors`](@ref) takes three inputs — an accent colour, a
 "contrast pole" gray, and the background — and computes the full nine-role
 scheme so every neutral and accent step is consistent with your choices.
 

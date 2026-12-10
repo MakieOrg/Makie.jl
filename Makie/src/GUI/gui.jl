@@ -3,63 +3,24 @@ using ImageClipboard
 include("file-dialogue.jl")
 include("hovermenu.jl")
 
-# GUIState is defined in scenes.jl before Figure
-
-"""
-    create_gui_legend!(fig::Figure, ax, plot::AbstractPlot, options::Dict{Symbol,Any})
-
-Create a legend for the plot if it has labeled elements.
-
-## Options (in Dict)
-- `position`: Position - either Symbol (`:rt`, `:lt`, etc) for overlay or `[row, col]` for grid (default: `:rt`)
-- `margin`: Margin around the legend for overlay positioning (default: `(6, 6, 6, 6)`) - only valid with Symbol position
-- `unique`: Only show unique labels (default: `false`)
-- `merge`: Merge plots with the same label (default: `false`)
-- `title`: Legend title (default: `nothing`)
-- Any other options are passed to `Legend`
-
-Returns the Legend object or `nothing` if no labeled plots exist.
-"""
-function create_gui_legend!(fig::Figure, ax, plot::AbstractPlot, options::Dict{Symbol, Any})
-    position = get(options, :position, :rt)
-
-    # Check if there are any labeled plots
-    unique_labels = get(options, :unique, false)
-    merge_labels = get(options, :merge, false)
-    plots, labels = Makie.get_labeled_plots(ax; unique = unique_labels, merge = merge_labels)
+function create_gui_legend!(fig::Figure, ax; position = :rt, title = nothing, unique = false, merge = false, kwargs...)
+    plots, _ = get_labeled_plots(ax; unique, merge)
     isempty(plots) && return nothing
-
-    # Validate margin usage
-    if haskey(options, :margin) && !(position isa Symbol)
-        error("`margin` is only valid for overlay positioning (Symbol like :rt). For grid positions, use padding on the layout instead.")
-    end
-
     if position isa Symbol
-        return Legend(ax; options...)
+        return Legend(ax; position, title, unique, merge, kwargs...)
     else
-        legend_options = copy(options)
-        delete!(legend_options, :position)
-        title = pop!(legend_options, :title, nothing)
-        return Legend(fig[position...], ax, title; legend_options...)
+        return Legend(gui_grid_position(fig, position, kwargs), ax, title; unique, merge, kwargs...)
     end
 end
 
-"""
-    create_gui_colorbar!(fig::Figure, ax, plot::AbstractPlot, options::Dict{Symbol,Any})
+function gui_grid_position(fig::Figure, position, kwargs)
+    haskey(kwargs, :margin) && error(
+        "`margin` is only valid for overlay positioning (Symbol like :rt). For grid positions, use padding on the layout instead."
+    )
+    return fig[position...]
+end
 
-Create a colorbar for the plot if it has a colormap.
-
-## Options (in Dict)
-- `position`: Position - either Symbol (`:rt`, `:lt`, etc) for overlay or `[row, col]` for grid (default: `[1, 2]`)
-- `margin`: Margin around the colorbar for overlay positioning (default: `(6, 6, 6, 6)`) - only valid with Symbol position
-- Any other options are passed to `Colorbar`
-
-Returns the Colorbar object or `nothing` if no colormap exists.
-"""
-function create_gui_colorbar!(fig::Figure, ax, plot::AbstractPlot, options::Dict{Symbol, Any})
-    position = get(options, :position, [1, 2])
-    options = filter(((name, _),) -> name != :position, options)
-
+function create_gui_colorbar!(fig::Figure, ax, plot::AbstractPlot; position = (1, 2), kwargs...)
     cmap = try
         extract_colormap(plot)
     catch err
@@ -70,15 +31,10 @@ function create_gui_colorbar!(fig::Figure, ax, plot::AbstractPlot, options::Dict
     colors = to_value(get(cmap, :dim_converted, get(cmap, :color, nothing)))
     colors isa Union{AbstractArray{<:Colorant}, Colorant, ShaderAbstractions.Sampler, AbstractPattern} && return nothing
 
-    # Validate margin usage
-    if haskey(options, :margin) && !(position isa Symbol)
-        error("`margin` is only valid for overlay positioning (Symbol like :rt). For grid positions, use padding on the layout instead.")
-    end
-    # Use Colorbar(ax, plot; position=...) for overlay, Colorbar(fig[pos...], plot; ...) for grid
     if position isa Symbol
-        return Colorbar(ax, plot; position = position, options...)
+        return Colorbar(ax, plot; position, kwargs...)
     else
-        return Colorbar(fig[position...], plot; options...)
+        return Colorbar(gui_grid_position(fig, position, kwargs), plot; kwargs...)
     end
 end
 
@@ -151,22 +107,17 @@ end
 function add_gui!(fig::Figure, ax::Union{AbstractAxis, Nothing}, plot::Union{AbstractPlot, Nothing})
     gui_state = fig.gui_state
 
-    # Add HoverMenu block if enabled and not already added
     if !isnothing(gui_state.hovermenu_options) && isnothing(gui_state.hovermenu)
-        # Create HoverMenu block with user options
-        opts = copy(gui_state.hovermenu_options)
-        opts[:target_axis] = ax
-        gui_state.hovermenu = HoverMenu(fig[:, :]; opts...)
+        gui_state.hovermenu = HoverMenu(fig[:, :]; gui_state.hovermenu_options..., target_axis = ax)
     end
 
-    # Add legend if enabled, not already added, and we have a plot
-    if !isnothing(gui_state.legend_options) && isnothing(gui_state.legend) && !isnothing(plot) && ax !== nothing
-        gui_state.legend = create_gui_legend!(fig, ax, plot, gui_state.legend_options)
+    isnothing(ax) && return
+    isnothing(plot) && return
+    if !isnothing(gui_state.legend_options) && isnothing(gui_state.legend)
+        gui_state.legend = create_gui_legend!(fig, ax; gui_state.legend_options...)
     end
-
-    # Add colorbar if enabled, not already added, and we have a plot
-    if !isnothing(gui_state.colorbar_options) && isnothing(gui_state.colorbar) && !isnothing(plot) && ax !== nothing
-        gui_state.colorbar = create_gui_colorbar!(fig, ax, plot, gui_state.colorbar_options)
+    if !isnothing(gui_state.colorbar_options) && isnothing(gui_state.colorbar)
+        gui_state.colorbar = create_gui_colorbar!(fig, ax, plot; gui_state.colorbar_options...)
     end
 
     return nothing

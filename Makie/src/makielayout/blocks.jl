@@ -950,20 +950,15 @@ end
     clear!(x)
 
 Remove GUI content. A Makie `Block` is deleted from its figure; a `GridLayout`
-is cleared recursively (blocks and nested layouts removed). `nothing` is
-ignored. Replaces ad-hoc `hasmethod` reflection with plain dispatch.
+is cleared recursively, removing its blocks and nested layouts. Other objects
+are ignored.
 """
 clear!(block::Block) = delete!(block)
 
 function clear!(gl::GridLayout)
-    for gc in reverse(copy(gl.content))
-        obj = gc.content
-        if obj isa GridLayout
-            clear!(obj)
-            GridLayoutBase.remove_from_gridlayout!(gc)
-        else
-            clear!(obj)
-        end
+    for gc in Iterators.reverse(copy(gl.content))
+        clear!(gc.content)
+        gc.content isa GridLayout && GridLayoutBase.remove_from_gridlayout!(gc)
     end
     GridLayoutBase.trim!(gl)
     # `trim!` keeps one row and column with whatever size they had; reset them so an
@@ -976,7 +971,6 @@ function clear!(gl::GridLayout)
     return nothing
 end
 
-clear!(::Nothing) = nothing
 clear!(::Any) = nothing
 
 function unhide!(block::Block)

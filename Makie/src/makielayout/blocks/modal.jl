@@ -177,9 +177,9 @@ around. This removes the old content, trims those tracks, and refreshes
 the size that `width`/`height = Auto()` depends on.
 
 ```julia
-replace_content!(modal) do sf
+replace_content!(modal) do content
     for (i, name) in enumerate(names)
-        Button(sf.layout[i, 1]; label = name)
+        Button(content[i, 1]; label = name)
     end
 end
 ```

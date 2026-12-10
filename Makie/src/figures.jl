@@ -146,20 +146,13 @@ Normalize GUI options (gui/hovermenu, legend, colorbar) to a consistent format.
 - `true` returns empty Dict (enabled with defaults)
 - NamedTuple/Attributes/Dict are converted to Dict{Symbol,Any}
 """
+normalize_gui_option(::Nothing, name::Symbol) = nothing
+normalize_gui_option(enabled::Bool, name::Symbol) = enabled ? Dict{Symbol, Any}() : nothing
+normalize_gui_option(value::Union{NamedTuple, Dict}, name::Symbol) = Dict{Symbol, Any}(pairs(value))
+normalize_gui_option(value::Attributes, name::Symbol) =
+    Dict{Symbol, Any}(k => to_value(v) for (k, v) in value)
 function normalize_gui_option(value, name::Symbol)
-    if value === false || isnothing(value)
-        return nothing
-    elseif value === true
-        return Dict{Symbol, Any}()
-    elseif value isa NamedTuple
-        return Dict{Symbol, Any}(pairs(value))
-    elseif value isa Attributes
-        return Dict{Symbol, Any}(k => to_value(v) for (k, v) in value)
-    elseif value isa Dict
-        return Dict{Symbol, Any}(value)
-    else
-        error("Invalid `$name` option: expected Bool, NamedTuple, Attributes, or Dict, got $(typeof(value))")
-    end
+    error("Invalid `$name` option: expected Bool, NamedTuple, Attributes, or Dict, got $(typeof(value))")
 end
 
 """
@@ -172,7 +165,7 @@ function get_gui_options(kwargs_dict::Dict{Symbol, Any}, figure_theme::Attribute
     kwarg_opt = pop!(kwargs_dict, name, nothing)
     theme_opt = haskey(figure_theme, name) ? to_value(figure_theme[name]) : nothing
     opt = !isnothing(kwarg_opt) ? kwarg_opt : theme_opt
-    return isnothing(opt) ? nothing : normalize_gui_option(opt, name)
+    return normalize_gui_option(opt, name)
 end
 
 function Figure(; kwargs...)

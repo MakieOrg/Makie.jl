@@ -395,12 +395,11 @@ end
 
 @testset "Auto colorbar only skips missing colormaps" begin
     f, ax, p = colorbarfailurefixture(1:4)
-    options = Dict{Symbol, Any}()
     @test_throws Makie.MissingColormapError Makie.extract_colormap(p)
-    @test isnothing(Makie.create_gui_colorbar!(f, ax, p, options))
+    @test isnothing(Makie.create_gui_colorbar!(f, ax, p))
 
     p.fail_extraction = true
-    @test_throws "Unexpected colormap extraction failure" Makie.create_gui_colorbar!(f, ax, p, options)
+    @test_throws "Unexpected colormap extraction failure" Makie.create_gui_colorbar!(f, ax, p)
 end
 
 @testset "ParamForm values" begin
@@ -457,6 +456,9 @@ end
     @test p.rect_colors[][2] == Makie.to_color(:red)
     Makie.update!(t.attributes.cell; color = :blue)
     @test p.rect_colors[][2] == Makie.to_color(:blue)
+    Makie.update!(t.attributes.cell; color = fill(:red, 1, 1), textcolor = fill(:green, 1, 1))
+    @test p.rect_colors[][2:3] == [Makie.to_color(:red), Makie.to_color(p.cell.color_even[])]
+    @test p.text_colors[][2:3] == Makie.to_color.([:green, :black])
     bbox = p.bbox[]
     x = minimum(bbox)[1] + 4
     y = maximum(bbox)[2]

@@ -1,8 +1,3 @@
-################################################################################
-# TABLE PLOT RECIPE
-################################################################################
-# A recipe that renders tabular data efficiently with one scatter, one text, and one linesegments plot
-
 """
 Draws tabular data as cells with a header row. This is the plot behind the
 `Table` block, which adds sorting, selection and scrolling.
@@ -46,6 +41,11 @@ end
 
 function convert_arguments(::Type{<:TablePlot}, data::Dict{Symbol})
     return (Dict{Symbol, Any}(data),)
+end
+
+table_cell_color(color, row, col, fallback) = color
+function table_cell_color(colors::AbstractMatrix, row, col, fallback)
+    return checkbounds(Bool, colors, row, col) ? to_color(colors[row, col]) : fallback
 end
 
 function plot!(plot::TablePlot)
@@ -196,7 +196,7 @@ function plot!(plot::TablePlot)
 
         # Cells - use col_keys to access data consistently
         for row in 1:vr
-            actual_row = row + offset <= length(perm) ? perm[row + offset] : row + offset
+            actual_row = get(perm, row + offset, row + offset)
             rh = rhv[row]
             y_cell_top = row_y[row]  # top of this row
             for col in 1:nc
@@ -250,36 +250,24 @@ function plot!(plot::TablePlot)
 
         fill!(@view(colors[1:nc]), to_color(hdr_c))
 
-        use_matrix = cell_c isa AbstractMatrix
-        uniform_color = cell_c === automatic || use_matrix ? nothing : to_color(cell_c)
+        cell_colors = cell_c isa Union{Automatic, AbstractMatrix} ? cell_c : to_color(cell_c)
         even_color, odd_color = to_color(even_c), to_color(odd_c)
         hover_color, selected_color = to_color(hover_c), to_color(sel_c)
         sel_cell_row, sel_cell_col = selected_cell
         hov_cell_row, hov_cell_col = hovered_cell
 
         for row in 1:vr
-            actual_row = row + offset <= length(perm) ? perm[row + offset] : row + offset
+            actual_row = get(perm, row + offset, row + offset)
+            alternating_color = iseven(row) ? even_color : odd_color
+            row_color = cell_colors === automatic || isnothing(cell_colors) ? alternating_color : cell_colors
             for col in 1:nc
                 idx = nc + (row - 1) * nc + col
-                # Priority: cell selection > row selection > cell hover > row hover > matrix color > alternating
-                colors[idx] = if sel_cell_row == actual_row && sel_cell_col == col
-                    # Cell-level selection (highest priority)
+                colors[idx] = if actual_row == selected_row || (actual_row == sel_cell_row && col == sel_cell_col)
                     selected_color
-                elseif actual_row == selected_row
-                    # Row-level selection
-                    selected_color
-                elseif hov_cell_row == row && hov_cell_col == col
-                    # Cell-level hover
+                elseif row == hovered_row || (row == hov_cell_row && col == hov_cell_col)
                     hover_color
-                elseif row == hovered_row
-                    # Row-level hover
-                    hover_color
-                elseif use_matrix && actual_row <= size(cell_c, 1) && col <= size(cell_c, 2)
-                    to_color(cell_c[actual_row, col])
-                elseif uniform_color !== nothing
-                    uniform_color
                 else
-                    iseven(row) ? even_color : odd_color
+                    table_cell_color(row_color, actual_row, col, alternating_color)
                 end
             end
         end
@@ -304,20 +292,15 @@ function plot!(plot::TablePlot)
             colors[i], sizes[i] = hdr_c, hdr_fs
         end
 
-        # Check if cell_textcolor is a matrix
-        use_matrix = cell_tc isa AbstractMatrix
-        default_cell_c = use_matrix ? to_color(:black) : to_color(cell_tc)
+        cell_colors = cell_tc isa AbstractMatrix ? cell_tc : to_color(cell_tc)
+        default_cell_c = RGBAf(0, 0, 0, 1)
 
         for row in 1:vr
-            actual_row = row + offset <= length(perm) ? perm[row + offset] : row + offset
+            actual_row = get(perm, row + offset, row + offset)
             for col in 1:nc
                 idx = nc + (row - 1) * nc + col
                 sizes[idx] = cell_fs
-                if use_matrix && actual_row <= size(cell_tc, 1) && col <= size(cell_tc, 2)
-                    colors[idx] = to_color(cell_tc[actual_row, col])
-                else
-                    colors[idx] = default_cell_c
-                end
+                colors[idx] = table_cell_color(cell_colors, actual_row, col, default_cell_c)
             end
         end
         (colors, sizes)
@@ -371,9 +354,6 @@ end
 
 ################################################################################
 # HELPER FUNCTIONS FOR INTERACTION
-################################################################################
-# These work with the plot's ComputeGraph
-
 function table_row_at_position(p::TablePlot, mp::Point2f)
     attr = p.attributes
     bbox = attr[:bbox][]
@@ -415,8 +395,7 @@ function get_actual_row(p::TablePlot, visual_row::Int)
     attr = p.attributes
     perm = attr[:sort_perm][]
     offset = attr[:scroll_offset][]
-    idx = visual_row + offset
-    return idx <= length(perm) ? perm[idx] : 0
+    return get(perm, visual_row + offset, 0)
 end
 
 # Get row data as NamedTuple

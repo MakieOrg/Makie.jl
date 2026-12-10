@@ -30,7 +30,7 @@ Base.show(io::IO, c::OneOf) = print(io, "OneOf(", c.options, ")")
     FilePath(; extension = nothing)
 
 Constraint for a string-valued field that holds a file path. `ParamForm` renders
-it as a text entry with a "…" browse button backed by [`choose_file_dialogue`](@ref).
+it as a text entry with a "…" button that opens the native file picker.
 Pass `extension` (e.g. `"csv,tsv"`) to filter the native file picker.
 """
 struct FilePath
@@ -60,7 +60,7 @@ convert_form_input(spec::NamedTuple) =
     [(; field = k, type = typeof(v[1]), default = v[1], constraint = v[2]) for (k, v) in pairs(spec)]
 
 """
-    widget_for(gridpos, T::Type, constraint, default, width) -> AbstractBlock
+    widget_for(gridpos, T::Type, constraint, default, width) -> Block
 
 Create the input widget for a field of declared type `T` with the given
 constraint, seeded with `default` and sized to `width` pixels. Dispatches
@@ -93,12 +93,12 @@ function widget_for(gridpos, ::Type, c::FilePath, default, width)
         placeholder = default_str, width = width - 30
     )
     # Textbox editing is disabled; the browse button is the only write path.
-    on(tb.focused) do focused
+    on(tb, tb.focused) do focused
         focused && defocus!(tb)
     end
     btn = Button(sub[1, 2]; label = "…")
     colgap!(sub, 5)
-    on(btn.clicks) do _
+    on(btn, btn.clicks) do _
         path = choose_file_dialogue(c.extension)
         isnothing(path) || set!(tb, path)
     end
@@ -109,7 +109,7 @@ widget_for(gridpos, T::Type, constraint, default, width) =
     scalar_widget(gridpos, T, constraint, default, width)
 
 """
-    scalar_widget(gridpos, T::Type, constraint, default, width) -> AbstractBlock
+    scalar_widget(gridpos, T::Type, constraint, default, width) -> Block
 
 Fallback widget: a [`Toggle`](@ref) for `Bool` fields, otherwise a
 [`Textbox`](@ref) pre-filled with `string(default)`. The textbox's `validator`

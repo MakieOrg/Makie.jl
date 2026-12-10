@@ -5,15 +5,16 @@ Find the visible scene that has `captures_mouse = true`, covers `mp` and renders
 last. Scenes render in tree order: a parent before its children, and siblings in
 the order of `scene.children` (sorted by `zindex`).
 """
-function find_topmost_cover(scene::Scene, mp)::Union{Nothing, Scene}
+find_topmost_cover(scene::Scene, mp) = find_topmost_cover(scene, Vec(mp))
+
+function find_topmost_cover(scene::Scene, mp::Vec)
     scene.visible[] || return nothing
-    (Vec(mp) in scene.viewport[]) || return nothing
-    best::Union{Nothing, Scene} = scene.captures_mouse ? scene : nothing
-    for child in scene.children
-        cand = find_topmost_cover(child, mp)
-        isnothing(cand) || (best = cand)
+    mp in scene.viewport[] || return nothing
+    for child in Iterators.reverse(scene.children)
+        cover = find_topmost_cover(child, mp)
+        isnothing(cover) || return cover
     end
-    return best
+    return scene.captures_mouse ? scene : nothing
 end
 
 function is_ancestor_or_equal(ancestor::Scene, scene::Scene)
