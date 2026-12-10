@@ -39,7 +39,15 @@ function _toggle_all_legend_visibilities_synchronized!(entry_groups)
     return
 end
 
+function validate_legend_orientation(orientation)
+    if !(orientation in (:horizontal, :vertical))
+        throw(ArgumentError("Invalid Legend orientation $(repr(orientation)). Valid values are `:horizontal` and `:vertical`."))
+    end
+    return orientation
+end
+
 function initialize_block!(leg::Legend; entrygroups)
+    validate_legend_orientation(leg.orientation[])
     entry_groups = convert(Observable{Vector{Tuple{Any, Vector{LegendEntry}}}}, entrygroups)
     blockscene = leg.blockscene
 
@@ -92,6 +100,7 @@ function initialize_block!(leg::Legend; entrygroups)
     entryhalfshades = [Box[]]
 
     relayout = () -> begin
+        validate_legend_orientation(leg.orientation[])
         manipulating_grid[] = true
 
         rowcol(n) = ((n - 1) ÷ leg.nbanks[] + 1, (n - 1) % leg.nbanks[] + 1)
