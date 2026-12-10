@@ -522,6 +522,45 @@ end
     @test sym_auto == sym_explicit
 end
 
+@testset "SymlogTicks with a linear threshold below 1" begin
+    # #5931: decades between the threshold and 10¹ used to get no ticks.
+    automatic = Makie.automatic
+    cases = [
+        (Makie.Symlog10(1.0e-4), -0.5, 0.5) => (
+            [-0.1, -1.0e-4, 0.0, 1.0e-4, 0.1],
+            ["−10−1", "−10−4", "0", "10−4", "10−1"],
+        ),
+        (Makie.Symlog10(1.0e-3), -50.0, 50.0) => (
+            [-10.0, -1.0e-3, 0.0, 1.0e-3, 10.0],
+            ["−101", "−10−3", "0", "10−3", "101"],
+        ),
+        (Makie.Symlog10(1.0e-2), -0.5, 0.5) => (
+            [-0.1, -0.01, 0.0, 0.01, 0.1],
+            ["−10−1", "−10−2", "0", "10−2", "10−1"],
+        ),
+        (Makie.Symlog10(1.0), -100.0, 100.0) => (
+            [-100.0, -1.0, 0.0, 1.0, 100.0],
+            ["−102", "−100", "0", "100", "102"],
+        ),
+        (Makie.Symlog10(1.0e-3), 0.0, 1.0) => (
+            [0.0, 0.001, 0.01, 0.1, 1.0],
+            ["0", "10−3", "10−2", "10−1", "100"],
+        ),
+        (Makie.Symlog10(1.0e-4), 1.0e-3, 1.0) => (
+            [0.001, 0.01, 0.1, 1.0],
+            ["10−3", "10−2", "10−1", "100"],
+        ),
+    ]
+    for ((scale, lo, hi), (expected_ticks, expected_labels)) in cases
+        ticks, labels = Makie.get_ticks(SymlogTicks(), scale, automatic, lo, hi)
+        @test ticks ≈ expected_ticks
+        @test string.(labels) == expected_labels
+    end
+    # A threshold of 10 or more keeps the existing ticks
+    ticks, _ = Makie.get_ticks(SymlogTicks(), Makie.Symlog10(10.0), automatic, -100.0, 100.0)
+    @test ticks == [-100.0, -10.0, 0.0, 10.0, 100.0]
+end
+
 @testset "Custom formatter applied to pseudolog10/Symlog10 ticks" begin
     automatic = Makie.automatic
     formatter = vs -> [string(Int(v)) for v in vs]

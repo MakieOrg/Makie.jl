@@ -696,17 +696,26 @@ function get_ticks(t::PseudologTicks, scale::typeof(pseudolog10), formatter, vmi
     return ticks, labels
 end
 
-# `kmin_pos` / `kmin_neg` are the smallest |k| considered a meaningful decade per side —
-# 0 for pseudolog10, `ceil(log10(U))` / `ceil(log10(|L|))` for Symlog10 (so its linear
-# region doesn't get decade ticks).
-function _decade_auto_tickvalues(vmin, vmax, n_ideal; kmin_pos = 0, kmin_neg = 0)
-    kmax_pos = vmax >= 10.0^kmin_pos ? floor(Int, log10(vmax)) : -1
-    kmax_neg = vmin <= -10.0^kmin_neg ? floor(Int, log10(-vmin)) : -1
+# `kmin_pos` / `kmin_neg` are the smallest exponent k considered a meaningful decade per
+# side — 0 for pseudolog10, `ceil(log10(U))` / `ceil(log10(|L|))` for Symlog10 (so its linear
+# region doesn't get decade ticks). For Symlog10 these can be negative when the linear
+# threshold is below 1, and `from_kmin = true` then starts the zero-anchored ticks at the
+# threshold decade.
+function _decade_auto_tickvalues(vmin, vmax, n_ideal; kmin_pos = 0, kmin_neg = 0, from_kmin = false)
+    # `kmin - 1` marks a side without any visible decade.
+    kmax_pos = vmax >= 10.0^kmin_pos ? floor(Int, log10(vmax)) : kmin_pos - 1
+    kmax_neg = vmin <= -10.0^kmin_neg ? floor(Int, log10(-vmin)) : kmin_neg - 1
 
     ticks = if vmin <= 0 <= vmax
-        # Zero is the inner-most tick. ±1 (|k| = 0) would crowd it visually for pseudolog10,
-        # so the smallest decade we ever consider in a zero-anchored window is |k| = 1.
-        _decade_select_anchored_zero(n_ideal, max(kmin_pos, 1), max(kmin_neg, 1), kmax_pos, kmax_neg)
+        if from_kmin
+            # Symlog10 with a linear threshold below 10¹: the linear region already keeps
+            # the decades away from zero, so start at the threshold decade.
+            _decade_select_anchored_kmin(n_ideal, kmin_pos, kmin_neg, kmax_pos, kmax_neg)
+        else
+            # Zero is the inner-most tick. ±1 (|k| = 0) would crowd it visually for pseudolog10,
+            # so the smallest decade we ever consider in a zero-anchored window is |k| = 1.
+            _decade_select_anchored_zero(n_ideal, max(kmin_pos, 1), max(kmin_neg, 1), kmax_pos, kmax_neg)
+        end
     elseif vmin > 0
         _decade_select_single_sided(vmin, vmax, n_ideal, kmin_pos, kmax_pos, +1)
     else
@@ -754,6 +763,45 @@ function _decade_select_anchored_zero(n_ideal, kmin_pos, kmin_neg, kmax_pos, kma
     return ticks
 end
 
+# Zero-anchored, starting at the smallest decade: ticks at `0` and `±10^k` for
+# `k = k0, k0 + s, k0 + 2s, …` with `k0 = min(kmin_pos, kmin_neg)`, each side limited to
+# `kmin_* ≤ k ≤ kmax_*`. Used for Symlog10 when a linear threshold is below 10¹, where
+# multiples of the stride (as in `_decade_select_anchored_zero`) would skip every decade
+# with k ≤ 0. Same stride choice as `_decade_select_anchored_zero`.
+function _decade_select_anchored_kmin(n_ideal, kmin_pos, kmin_neg, kmax_pos, kmax_neg)
+    has_pos = kmax_pos >= kmin_pos
+    has_neg = kmax_neg >= kmin_neg
+    has_pos || has_neg || return nothing
+    k0 = min(has_pos ? kmin_pos : typemax(Int), has_neg ? kmin_neg : typemax(Int))
+    max_extreme = max(has_pos ? kmax_pos : k0, has_neg ? kmax_neg : k0)
+
+    on_pos(k) = kmin_pos <= k <= kmax_pos
+    on_neg(k) = kmin_neg <= k <= kmax_neg
+
+    best_s, best_count, best_reach, best_dist = 0, -1, typemin(Int), typemax(Int)
+    for s in 1:max(1, max_extreme - k0)
+        count, reach = 1, typemin(Int)
+        for k in k0:s:max_extreme
+            on_pos(k) && (count += 1; reach = max(reach, k))
+            on_neg(k) && (count += 1; reach = max(reach, k))
+        end
+        d = abs(count - n_ideal)
+        if d < best_dist ||
+                (d == best_dist && reach > best_reach) ||
+                (d == best_dist && reach == best_reach && count > best_count)
+            best_s, best_count, best_reach, best_dist = s, count, reach, d
+        end
+    end
+
+    ticks = Float64[0.0]
+    for k in k0:best_s:max_extreme
+        on_pos(k) && push!(ticks, exp10(k))
+        on_neg(k) && push!(ticks, -exp10(k))
+    end
+    sort!(ticks)
+    return ticks
+end
+
 # Single-sided: ticks at `sign_factor * 10^(kmin + i*s)` for `i = 0, 1, …` while
 # `kmin + i*s ≤ kmax`. The outermost tick may stop short of `kmax` if `s` doesn't divide
 # `span = kmax - kmin` exactly. Caller passes magnitudes (`vmin ≤ vmax`, both > 0) and the
@@ -784,7 +832,8 @@ function _decade_label(t)
     iszero(t) && return rich("0")
     k = round(Int, log10(abs(t)))
     prefix = t < 0 ? MINUS_SIGN : ""
-    return rich(prefix, "10", superscript(string(k), offset = Vec2f(0.1f0, 0.0f0)))
+    exponent = k < 0 ? MINUS_SIGN * string(-k) : string(k)
+    return rich(prefix, "10", superscript(exponent, offset = Vec2f(0.1f0, 0.0f0)))
 end
 
 get_ticks(::Automatic, scale::Symlog10, formatter, vmin, vmax) =
@@ -796,9 +845,12 @@ function get_ticks(t::SymlogTicks, scale::Symlog10, formatter, vmin, vmax)
         return get_ticks(automatic, identity, formatter, vmin, vmax)
     end
 
-    kmin_pos = max(0, ceil(Int, log10(U)))
-    kmin_neg = max(0, ceil(Int, log10(-L)))
-    ticks = _decade_auto_tickvalues(vmin, vmax, t.n_ideal; kmin_pos = kmin_pos, kmin_neg = kmin_neg)
+    kmin_pos = ceil(Int, log10(U))
+    kmin_neg = ceil(Int, log10(-L))
+    ticks = _decade_auto_tickvalues(
+        vmin, vmax, t.n_ideal; kmin_pos = kmin_pos, kmin_neg = kmin_neg,
+        from_kmin = min(kmin_pos, kmin_neg) < 1
+    )
     ticks === nothing && return get_ticks(automatic, identity, formatter, vmin, vmax)
     labels = formatter isa Automatic ?
         [_decade_label(t) for t in ticks] :
