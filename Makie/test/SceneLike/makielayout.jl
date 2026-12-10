@@ -90,6 +90,27 @@ end
     @test m.selection[] == "Banana"
 end
 
+@testset "Searchable Menu sizes to the selected label after a click" begin
+    fig = Figure()
+    m = Menu(fig[1, 1], options = ["Apple", "Apricot", "Banana"], searchable = true)
+    Makie.update_state_before_display!(fig)
+    initial_width, initial_height = m.layoutobservables.autosize[]
+
+    m.is_open[] = true
+    e = events(fig)
+    option = m.menuscene.plots[1].converted[][1][2]
+    center = minimum(option) + widths(option) / 2 + minimum(viewport(m.menuscene)[])
+    e.mouseposition[] = Tuple(Point2d(center))
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+
+    @test !m.is_open[]
+    @test m.selection[] == "Apricot"
+    selected_width, selected_height = m.layoutobservables.autosize[]
+    @test selected_width > initial_width
+    @test selected_height ≈ initial_height
+end
+
 @testset "Menu option text colors" begin
     fig = Figure()
     m = Menu(fig[1, 1], options = ["a", "b", "c"], default = "b", textcolor_hover = :red)

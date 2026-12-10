@@ -241,14 +241,15 @@ function initialize_block!(m::Menu; default = 1)
     )
     translate!(placeholder_text, 0, 0, 1)
 
-    # Size the menu to the label's glyphs only: the caret and selection
-    # children are drawn in pixel space and would stretch a combined bbox.
+    # Size from the laid-out label, independently of its position, and keep
+    # the last size while the editor displays a search query.
     label_plot = only(p for p in selectiontext.plots if p isa Text)
-    onany(blockscene, selected_text, m.fontsize, m.textpadding) do _, _, (l, r, b, t)
-        bb = boundingbox(label_plot, :pixel)
+    label_bounds = fast_string_boundingboxes_obs(label_plot)
+    onany(blockscene, label_bounds, m.is_open, m.textpadding; update = true) do bounds, open, (l, r, b, t)
+        open && m.searchable[] && return
+        bb = only(bounds)
         m.layoutobservables.autosize[] = width(bb) + l + r, height(bb) + b + t
     end
-    notify(selected_text)
 
     on(blockscene, m.layoutobservables.computedbbox) do cbb
         selectionarea[] = Rect2d(origin(cbb), widths(cbb))
