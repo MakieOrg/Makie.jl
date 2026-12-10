@@ -169,9 +169,9 @@ function initialize_block!(m::Menu; default = 1)
     displayed_string = Observable("")
     selection_focused = Observable(false)
 
-    # Sync displayed text to current selection when closed
+    # Show and size to the selection until the search editor takes focus.
     on(blockscene, selected_text; update = true) do st
-        if !m.is_open[]
+        if !selection_focused[]
             displayed_string[] = st
         end
     end
@@ -180,21 +180,19 @@ function initialize_block!(m::Menu; default = 1)
     on(blockscene, m.is_open) do open
         if open
             if m.searchable[]
-                displayed_string[] = "" # Clear text so we start fresh with filtering
                 selection_focused[] = true
+                displayed_string[] = "" # Clear text so we start fresh with filtering
             end
         else
-            if m.searchable[]
-                selection_focused[] = false
-                search_text[] = ""
-            end
+            selection_focused[] && (search_text[] = "")
             displayed_string[] = selected_text[]
+            selection_focused[] = false
         end
     end
 
     # Pipe user keystrokes into search query
     on(blockscene, displayed_string) do s
-        if m.is_open[] && m.searchable[]
+        if selection_focused[] && m.is_open[] && m.searchable[]
             search_text[] = s
         end
     end
@@ -229,8 +227,8 @@ function initialize_block!(m::Menu; default = 1)
     end
 
     # A nice in-place placeholder for the search query
-    placeholder_visible = lift(blockscene, m.is_open, displayed_string) do open, s
-        return open && m.searchable[] && isempty(s)
+    placeholder_visible = lift(blockscene, selection_focused, displayed_string) do focused, s
+        return focused && isempty(s)
     end
 
     placeholder_text = text!(
@@ -245,8 +243,8 @@ function initialize_block!(m::Menu; default = 1)
     # the last size while the editor displays a search query.
     label_plot = only(p for p in selectiontext.plots if p isa Text)
     label_bounds = fast_string_boundingboxes_obs(label_plot)
-    onany(blockscene, label_bounds, m.is_open, m.textpadding; update = true) do bounds, open, (l, r, b, t)
-        open && m.searchable[] && return
+    onany(blockscene, label_bounds, selection_focused, m.textpadding; update = true) do bounds, focused, (l, r, b, t)
+        focused && return
         bb = only(bounds)
         m.layoutobservables.autosize[] = width(bb) + l + r, height(bb) + b + t
     end

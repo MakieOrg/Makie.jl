@@ -111,6 +111,42 @@ end
     @test selected_height ≈ initial_height
 end
 
+@testset "Menu constructed open" begin
+    function open_menu(searchable, initially_open)
+        fig = Figure(size = (360, 260))
+        menu = Menu(
+            fig[1, 1]; options = ["Apple", "Apricot", "Banana"],
+            default = "Apricot", searchable, is_open = initially_open
+        )
+        Box(fig[2, 1])
+        initially_open || (menu.is_open[] = true)
+        Makie.update_state_before_display!(fig)
+        return fig, menu
+    end
+
+    @testset for searchable in (false, true)
+        fig, menu = open_menu(searchable, true)
+        _, opened_after = open_menu(searchable, false)
+        @test menu.selection[] == "Apricot"
+        @test menu.layoutobservables.autosize[] == opened_after.layoutobservables.autosize[]
+        @test height(menu.layoutobservables.computedbbox[]) ≈ height(opened_after.layoutobservables.computedbbox[])
+
+        editor = only(plot for plot in menu.blockscene.plots if plot isa Makie.EditableText)
+        if searchable
+            @test isempty(editor.text[])
+            events(fig).unicode_input[] = 'b'
+            @test editor.text[] == "b"
+            events(fig).keyboardbutton[] = Makie.KeyEvent(Keyboard.enter, Keyboard.press)
+            @test menu.selection[] == "Banana"
+            @test !menu.is_open[]
+        else
+            @test editor.text[] == "Apricot"
+            menu.i_selected[] = 1
+            @test editor.text[] == "Apple"
+        end
+    end
+end
+
 @testset "Menu option text colors" begin
     fig = Figure()
     m = Menu(fig[1, 1], options = ["a", "b", "c"], default = "b", textcolor_hover = :red)
