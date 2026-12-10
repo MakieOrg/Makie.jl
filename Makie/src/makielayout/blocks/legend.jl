@@ -991,12 +991,13 @@ end
         fig_or_scene,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector;
+        titles::AbstractVector = fill(nothing, length(contentgroups));
         kwargs...)
 
 Create a multi-group legend from `contentgroups`, `labelgroups` and `titles`.
 Each group from `contentgroups` and `labelgroups` is associated with one title
-from `titles` (a title can be `nothing` to hide it).
+from `titles` (a title can be `nothing` to hide it). If `titles` is omitted,
+none of the groups has a title.
 
 Within each group, each content element is associated with one label. A content
 element can be an `AbstractPlot`, an array of `AbstractPlots`, a `LegendElement`,
@@ -1006,7 +1007,7 @@ function Legend(
         fig_or_scene,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector;
+        titles::AbstractVector = fill(nothing, length(contentgroups));
         bbox = nothing, kwargs...
     )
 
