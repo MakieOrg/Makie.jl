@@ -107,21 +107,30 @@ _arrows_arg_size(pos::AbstractArray, ::Function) = size(pos)
 _arrows_arg_size(x::RealVector, y::RealVector, ::Function) = (length(x), length(y))
 _arrows_arg_size(x::RealVector, y::RealVector, z::RealVector, ::Function) = (length(x), length(y), length(z))
 
+function _resolve_arrow_cycled(color, palettes, cycle)
+    if color isa Cycled
+        cycle = cycle isa Cycle ? cycle : Cycle([:color])
+        return get_cycle_attribute(palettes, :color, color.i, cycle)
+    end
+    return color
+end
+
 function register_arrow_color_flattening!(plot)
     map!(args -> Ref{Tuple}(_arrows_arg_size(args)), plot, :args, :arg_size)
 
     for colorname in (:tipcolor, :shaftcolor, :tailcolor)
         map!(
-            plot, [colorname, :color, :arg_size], Symbol(:resolved_, colorname)
-        ) do component_color, fallback, arg_size
+            plot, [colorname, :color, :arg_size, :palettes, :cycle], Symbol(:resolved_, colorname)
+        ) do component_color, fallback, arg_size, palettes, cycle
             color = default_automatic(component_color, fallback)
+            color = _resolve_arrow_cycled(color, palettes, cycle)
             if length(arg_size) > 1 && !isa(color, ShaderAbstractions.Sampler) &&
                     isa(color, AbstractArray) && size(color) == arg_size
-                return vec(color)
+                return Ref{Any}(vec(color))
             else
                 # This continues to allow 2D textures if as long as the texture
                 # does not match the size of x/y/z/u/v/w
-                return color
+                return Ref{Any}(color)
             end
         end
     end
