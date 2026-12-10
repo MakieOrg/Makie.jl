@@ -317,18 +317,50 @@ lerp(a::T, b::T, val::AbstractFloat) where {T} = a .+ val * (b .- a)
 lerp(a::RGBAf, b::RGBAf, val::AbstractFloat) = a .+ val * (b .- a)
 lerp(a::Colorant, b::Colorant, val::AbstractFloat) = lerp(RGBAf(a), RGBAf(b), val)
 
-# Perceptually-uniform interpolation between two colors via Oklab, so equal
-# values of `t` produce equal perceived steps even when one pole is a saturated
-# accent or a non-neutral gray.
-function lerp_oklab(a::Colorant, b::Colorant, t::Real)
-    oa = convert(Colors.Oklab, a)
-    ob = convert(Colors.Oklab, b)
-    m = Colors.Oklab(
-        (1 - t) * oa.l + t * ob.l,
-        (1 - t) * oa.a + t * ob.a,
-        (1 - t) * oa.b + t * ob.b,
+# Colors added Oklab conversions in 0.13. Older releases can still convert to
+# and from XYZ, so use the Oklab transform on those versions.
+# https://bottosson.github.io/posts/oklab/#converting-from-xyz-to-oklab
+@static if pkgversion(Colors) < v"0.13"
+    const XYZ_TO_OKLMS = Mat3d(
+        [
+            0.8189330101 0.3618667424 -0.1288597137
+            0.0329845436 0.9293118715 0.0361456387
+            0.0482003018 0.2643662691 0.6338517070
+        ]
     )
-    return RGBf(convert(Colors.RGB, m))
+    const OKLMS_TO_OKLAB = Mat3d(
+        [
+            0.2104542553 0.7936177850 -0.0040720468
+            1.9779984951 -2.4285922050 0.4505937099
+            0.0259040371 0.7827717662 -0.8086757660
+        ]
+    )
+    const OKLMS_TO_XYZ = inv(XYZ_TO_OKLMS)
+    const OKLAB_TO_OKLMS = inv(OKLMS_TO_OKLAB)
+
+    function oklab_coordinates(color::Colorant)
+        xyz = convert(Colors.XYZ{Float64}, color)
+        return OKLMS_TO_OKLAB * cbrt.(XYZ_TO_OKLMS * Vec3d(xyz.x, xyz.y, xyz.z))
+    end
+
+    function lerp_oklab(a::Colorant, b::Colorant, t::Real)
+        mixed = (1 - t) * oklab_coordinates(a) + t * oklab_coordinates(b)
+        lms = OKLAB_TO_OKLMS * mixed
+        xyz = OKLMS_TO_XYZ * lms .^ 3
+        return RGBf(convert(Colors.RGB, Colors.XYZ(xyz...)))
+    end
+else
+    # Interpolate perceptually even steps, including for saturated accents.
+    function lerp_oklab(a::Colorant, b::Colorant, t::Real)
+        oa = convert(Colors.Oklab, a)
+        ob = convert(Colors.Oklab, b)
+        m = Colors.Oklab(
+            (1 - t) * oa.l + t * ob.l,
+            (1 - t) * oa.a + t * ob.a,
+            (1 - t) * oa.b + t * ob.b,
+        )
+        return RGBf(convert(Colors.RGB, m))
+    end
 end
 
 function merged_get!(defaults::Function, key, scene, input::Vector{Any})

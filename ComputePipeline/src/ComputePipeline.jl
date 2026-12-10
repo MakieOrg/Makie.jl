@@ -1196,7 +1196,7 @@ end
 function is_same(old::Array, new::Array)
     # same pointer means memory aliased (which does not require old === new)
     # and same memory means we can't compare before and after => assume not same.
-    # All empty arrays of a type share one pointer, but an empty array that isn't
+    # Distinct empty arrays of a type can share one pointer, but an empty array that isn't
     # the same object can't have been mutated into `new`.
     old === new && return false
     is_distinct = isempty(old) || pointer(old) !== pointer(new)

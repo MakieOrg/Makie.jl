@@ -710,9 +710,16 @@ end
 end
 
 @testset "is_same with empty arrays" begin
-    # All empty arrays of a type share one pointer, which must not count as aliasing
-    @test pointer(Int[]) == pointer(Int[])
     @test ComputePipeline.is_same(Int[], Int[])
+    # Distinct empty arrays can share a pointer. Construct that case explicitly
+    # so the test is independent of Julia's allocation strategy for empty arrays.
+    backing = [0]
+    GC.@preserve backing begin
+        a = unsafe_wrap(Array, pointer(backing), 0)
+        b = unsafe_wrap(Array, pointer(backing), 0)
+        @test pointer(a) == pointer(b)
+        @test ComputePipeline.is_same(a, b)
+    end
     v = Int[]
     @test !ComputePipeline.is_same(v, v)
 

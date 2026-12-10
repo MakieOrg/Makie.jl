@@ -44,6 +44,31 @@ end
     @test !isempty(scene.plots)
 end
 
+@testset "A failed rebuild releases subscriptions and can be retried" begin
+    fig = Figure(size = (500, 300))
+    area = ScrollArea(fig[1, 1])
+    source = Observable(0)
+    calls = Ref(0)
+    function build!(fail)
+        replace_content!(area) do content
+            button = Button(content[1, 1]; key = :button, label = "Retry")
+            on(_ -> calls[] += 1, content, source)
+            on(_ -> calls[] += 1, content, button.clicks)
+            fail && error("interrupted rebuild")
+        end
+    end
+
+    @test_throws ErrorException build!(true)
+    @test isempty(source.listeners)
+    build!(false)
+    @test length(source.listeners) == 1
+    source[] += 1
+    content(area[1, 1]).clicks[] += 1
+    @test calls[] == 2
+    delete!(area)
+    @test isempty(source.listeners)
+end
+
 @testset "Editable content state and reactive inputs" begin
     fig = Figure(size = (500, 300))
     area = ScrollArea(fig[1, 1])
