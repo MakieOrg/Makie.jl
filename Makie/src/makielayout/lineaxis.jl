@@ -702,9 +702,13 @@ end
 # threshold is below 1, and `from_kmin = true` then starts the zero-anchored ticks at the
 # threshold decade.
 function _decade_auto_tickvalues(vmin, vmax, n_ideal; kmin_pos = 0, kmin_neg = 0, from_kmin = false)
-    # `kmin - 1` marks a side without any visible decade.
-    kmax_pos = vmax >= 10.0^kmin_pos ? floor(Int, log10(vmax)) : kmin_pos - 1
-    kmax_neg = vmin <= -10.0^kmin_neg ? floor(Int, log10(-vmin)) : kmin_neg - 1
+    # A side without any visible decade gets `kmax < kmin`. `-1` does that for the
+    # zero-anchored selection, which only checks `k <= kmax` and never goes below 1; with
+    # `from_kmin`, exponents can be negative, so use `kmin - 1` there.
+    none_pos = from_kmin ? kmin_pos - 1 : -1
+    none_neg = from_kmin ? kmin_neg - 1 : -1
+    kmax_pos = vmax >= 10.0^kmin_pos ? floor(Int, log10(vmax)) : none_pos
+    kmax_neg = vmin <= -10.0^kmin_neg ? floor(Int, log10(-vmin)) : none_neg
 
     ticks = if vmin <= 0 <= vmax
         if from_kmin

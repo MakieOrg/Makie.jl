@@ -559,6 +559,10 @@ end
     # A threshold of 10 or more keeps the existing ticks
     ticks, _ = Makie.get_ticks(SymlogTicks(), Makie.Symlog10(10.0), automatic, -100.0, 100.0)
     @test ticks == [-100.0, -10.0, 0.0, 10.0, 100.0]
+    # and so does an asymmetric one, without decades on the side whose window ends inside
+    # its linear region
+    ticks, _ = Makie.get_ticks(SymlogTicks(), Makie.Symlog10(-1.0e4, 10.0), automatic, -2000.0, 4.0e5)
+    @test ticks == [0.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0]
 end
 
 @testset "Custom formatter applied to pseudolog10/Symlog10 ticks" begin
