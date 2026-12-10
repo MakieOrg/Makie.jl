@@ -29,8 +29,6 @@ jobs:
           using Pkg;
           pkg"registry up"
           Pkg.update()
-          include(abspath("tooling/ci_lifetime_dependencies.jl"))
-          install_ci_lifetime_dependencies()
           # dev mono repo versions
           pkg"dev ./ComputePipeline ./Makie ./RPRMakie ./ReferenceTests"
       - name: Run the tests

@@ -38,8 +38,6 @@ jobs:
           # dev mono repo versions
           pkg"registry up"
           Pkg.update()
-          include(abspath("tooling/ci_lifetime_dependencies.jl"))
-          install_ci_lifetime_dependencies()
           pkg"dev ./Makie ./GLMakie ./ReferenceTests ./ComputePipeline"
       - name: Run the tests
         id: referencetests
