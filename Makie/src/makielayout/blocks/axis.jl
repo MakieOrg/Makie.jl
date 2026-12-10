@@ -173,7 +173,7 @@ function initialize_block!(ax::Axis; palette = nothing)
         validate_limits_for_scales(lims, ax.xscale[], ax.yscale[])
     end
 
-    scenearea = sceneareanode!(ax.layoutobservables.computedbbox, finallimits, ax.aspect)
+    scenearea = sceneareanode!(ax.layoutobservables.computedbbox, finallimits, ax.aspect, ax.xscale, ax.yscale)
 
     scene = Scene(blockscene, viewport = scenearea, visible = false)
     # Hide to block updates, will be unhidden! in constructor who calls this!
@@ -376,37 +376,19 @@ function initialize_block!(ax::Axis; palette = nothing)
     ax.yaxis = yaxis
 
     xoppositelinepoints = lift(
-        blockscene, scene.viewport, ax.spinewidth, ax.xaxisposition;
+        blockscene, scene.viewport, ax.xaxisposition;
         ignore_equal_values = true
-    ) do r, sw, xaxpos
-        if xaxpos === :top
-            y = bottom(r)
-            p1 = Point2f(left(r) - 0.5sw, y)
-            p2 = Point2f(right(r) + 0.5sw, y)
-            return [p1, p2]
-        else
-            y = top(r)
-            p1 = Point2f(left(r) - 0.5sw, y)
-            p2 = Point2f(right(r) + 0.5sw, y)
-            return [p1, p2]
-        end
+    ) do r, xaxpos
+        y = xaxpos === :top ? bottom(r) : top(r)
+        return [Point2f(left(r), y), Point2f(right(r), y)]
     end
 
     yoppositelinepoints = lift(
-        blockscene, scene.viewport, ax.spinewidth, ax.yaxisposition;
+        blockscene, scene.viewport, ax.yaxisposition;
         ignore_equal_values = true
-    ) do r, sw, yaxpos
-        if yaxpos === :right
-            x = left(r)
-            p1 = Point2f(x, bottom(r) - 0.5sw)
-            p2 = Point2f(x, top(r) + 0.5sw)
-            return [p1, p2]
-        else
-            x = right(r)
-            p1 = Point2f(x, bottom(r) - 0.5sw)
-            p2 = Point2f(x, top(r) + 0.5sw)
-            return [p1, p2]
-        end
+    ) do r, yaxpos
+        x = yaxpos === :right ? left(r) : right(r)
+        return [Point2f(x, bottom(r)), Point2f(x, top(r))]
     end
 
     xticksmirrored = lift(
@@ -449,7 +431,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     xoppositeline = linesegments!(
         blockscene, xoppositelinepoints, linewidth = ax.spinewidth,
         visible = xoppositespinevisible, color = xoppositespinecolor, inspectable = false,
-        linestyle = nothing
+        linestyle = nothing, linecap = :square
     )
     elements[:xoppositeline] = xoppositeline
     translate!(xoppositeline, 0, 0, 20)
@@ -457,7 +439,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     yoppositeline = linesegments!(
         blockscene, yoppositelinepoints, linewidth = ax.spinewidth,
         visible = yoppositespinevisible, color = yoppositespinecolor, inspectable = false,
-        linestyle = nothing
+        linestyle = nothing, linecap = :square
     )
     elements[:yoppositeline] = yoppositeline
     translate!(yoppositeline, 0, 0, 20)
@@ -603,18 +585,18 @@ function mirror_ticks(tickpositions, ticksize, tickalign, viewport, side, axispo
         opp = axisposition === :left ? right(a) : left(a)
         sign = axisposition === :left ? 1 : -1
     end
-    d = ticksize * sign
+    # same geometry as the primary ticks, see `tick_extents`; outward is `+sign` here
+    outer, inner = tick_extents(tickalign, ticksize, spinewidth)
     points = Vector{Point2f}(undef, 2 * length(tickpositions))
-    spineoffset = sign * (0.5 * spinewidth)
     if side === :x
         for (i, (x, _)) in enumerate(tickpositions)
-            points[2i - 1] = Point2f(x, opp - d * tickalign + spineoffset)
-            points[2i] = Point2f(x, opp + d - d * tickalign + spineoffset)
+            points[2i - 1] = Point2f(x, opp - sign * inner)
+            points[2i] = Point2f(x, opp + sign * outer)
         end
     else
         for (i, (_, y)) in enumerate(tickpositions)
-            points[2i - 1] = Point2f(opp - d * tickalign + spineoffset, y)
-            points[2i] = Point2f(opp + d - d * tickalign + spineoffset, y)
+            points[2i - 1] = Point2f(opp - sign * inner, y)
+            points[2i] = Point2f(opp + sign * outer, y)
         end
     end
     return points
@@ -772,6 +754,17 @@ end
 
 limitunion(lims1, lims2) = (min(lims1..., lims2...), max(lims1..., lims2...))
 
+# Keep scaled limits inside the image of the interval the scale is defined on,
+# so that the margins can't push them out of its domain (e.g. below 0 for `sqrt`)
+function clamp_to_scaled_interval(lims_scaled, scale)
+    interval = defined_interval(scale)
+    lo, hi = lims_scaled
+    left, right = leftendpoint(interval), rightendpoint(interval)
+    isfinite(left) && (lo = max(lo, scale(left)))
+    isfinite(right) && (hi = min(hi, scale(right)))
+    return (lo, hi)
+end
+
 function expandlimits(lims, margin_low, margin_high, scale)
     # expand limits so that the margins are applied at the current axis scale
     limsordered = (min(lims[1], lims[2]), max(lims[1], lims[2]))
@@ -781,7 +774,10 @@ function expandlimits(lims, margin_low, margin_high, scale)
     d_low_scaled = w_scaled * margin_low
     d_high_scaled = w_scaled * margin_high
     inverse = Makie.inverse_transform(scale)
-    lims = inverse.((lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled))
+    lims_scaled = clamp_to_scaled_interval(
+        (lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled), scale
+    )
+    lims = inverse.(lims_scaled)
 
     # guard against singular limits from something like a vline or hline
     if lims[2] - lims[1] ≈ 0
@@ -974,9 +970,11 @@ function adjustlimits!(la)
 
     xlims = (left(target), right(target))
     ylims = (bottom(target), top(target))
+    xscale, yscale = la.xscale[], la.yscale[]
 
+    # issue #5909: aspect ratios and expansions are computed in scaled (e.g. log10) coordinates
     size_aspect = width(area) / height(area)
-    data_aspect = (xlims[2] - xlims[1]) / (ylims[2] - ylims[1])
+    data_aspect = scaled_width(xscale, xlims...) / scaled_width(yscale, ylims...)
 
     aspect_ratio = data_aspect / size_aspect
 
@@ -992,7 +990,7 @@ function adjustlimits!(la)
             (la.xautolimitmargin[] ./ marginsum)
         end
 
-        xlims = expandlimits(xlims, ((correction_factor - 1) .* ratios)..., identity) # don't use scale here?
+        xlims = expandlimits(xlims, ((correction_factor - 1) .* ratios)..., xscale)
     elseif correction_factor < 1
         # need to go taller
 
@@ -1002,7 +1000,7 @@ function adjustlimits!(la)
         else
             (la.yautolimitmargin[] ./ marginsum)
         end
-        ylims = expandlimits(ylims, (((1 / correction_factor) - 1) .* ratios)..., identity) # don't use scale here?
+        ylims = expandlimits(ylims, (((1 / correction_factor) - 1) .* ratios)..., yscale)
     end
 
     bbox = BBox(xlims[1], xlims[2], ylims[1], ylims[2])
@@ -1051,33 +1049,31 @@ linkyaxes!(axes::Vector{Axis}) = linkaxes!(:y, axes)
 linkyaxes!(a::Axis, others...) = linkaxes!(:y, [a, others...])
 
 """
-Keeps the ticklabelspace static for a short duration and then resets it to its previous
-value. If that value is Makie.automatic, the reset will trigger new
-protrusions for the axis and the layout will adjust. This is so the layout doesn't
-immediately readjust during interaction, which would let the whole layout jitter around.
+Keeps the ticklabelspace static until no interaction has happened for `reset.delay`
+seconds of tick time and then resets it to its previous value. If that value is
+Makie.automatic, the reset will trigger new protrusions for the axis and the layout
+will adjust. This is so the layout doesn't immediately readjust during interaction,
+which would let the whole layout jitter around.
 """
-function timed_ticklabelspace_reset(
-        ax::Axis, reset_timer::Ref,
-        prev_xticklabelspace::Ref, prev_yticklabelspace::Ref, threshold_sec::Real
-    )
+function freeze_ticklabelspace_until_idle!(ax::Axis, reset::TicklabelspaceReset)
+    reset.idle_time = 0.0
+    isnothing(reset.tick_listener) || return
 
-    if !isnothing(reset_timer[])
-        close(reset_timer[])
-    else
-        prev_xticklabelspace[] = ax.xticklabelspace[]
-        prev_yticklabelspace[] = ax.yticklabelspace[]
+    reset.prev_xticklabelspace = ax.xticklabelspace[]
+    reset.prev_yticklabelspace = ax.yticklabelspace[]
+    ax.xticklabelspace = Float64(ax.xaxis.attributes.actual_ticklabelspace[])
+    ax.yticklabelspace = Float64(ax.yaxis.attributes.actual_ticklabelspace[])
 
-        ax.xticklabelspace = Float64(ax.xaxis.attributes.actual_ticklabelspace[])
-        ax.yticklabelspace = Float64(ax.yaxis.attributes.actual_ticklabelspace[])
+    reset.tick_listener = on(events(ax.scene).tick) do tick
+        reset.idle_time += tick.delta_time
+        reset.idle_time >= reset.delay || return
+        Observables.off(reset.tick_listener)
+        reset.tick_listener = nothing
+        ax.xticklabelspace = reset.prev_xticklabelspace
+        ax.yticklabelspace = reset.prev_yticklabelspace
+        return
     end
-
-    return reset_timer[] = Timer(threshold_sec) do t
-        reset_timer[] = nothing
-
-        ax.xticklabelspace = prev_xticklabelspace[]
-        ax.yticklabelspace = prev_yticklabelspace[]
-    end
-
+    return
 end
 
 
@@ -1321,7 +1317,7 @@ Set the x-axis limits of the current axis to `low` and `high`. If the limits
 are ordered high-low, this reverses the axis orientation. A limit set to
 `nothing` will be determined automatically from the plots in the axis.
 """
-Makie.xlims!(low::Optional{<:Real}, high::Optional{<:Real}) = Makie.xlims!(current_axis(), low, high)
+Makie.xlims!(low, high) = Makie.xlims!(current_axis(), low, high)
 """
     ylims!(low, high)
     ylims!(; low = nothing, high = nothing)
@@ -1330,7 +1326,7 @@ Set the y-axis limits of the current axis to `low` and `high`. If the limits
 are ordered high-low, this reverses the axis orientation. A limit set to
 `nothing` will be determined automatically from the plots in the axis.
 """
-Makie.ylims!(low::Optional{<:Real}, high::Optional{<:Real}) = Makie.ylims!(current_axis(), low, high)
+Makie.ylims!(low, high) = Makie.ylims!(current_axis(), low, high)
 """
     zlims!(low, high)
     zlims!(; low = nothing, high = nothing)
@@ -1339,7 +1335,7 @@ Set the z-axis limits of the current axis to `low` and `high`. If the limits
 are ordered high-low, this reverses the axis orientation. A limit set to
 `nothing` will be determined automatically from the plots in the axis.
 """
-Makie.zlims!(low::Optional{<:Real}, high::Optional{<:Real}) = Makie.zlims!(current_axis(), low, high)
+Makie.zlims!(low, high) = Makie.zlims!(current_axis(), low, high)
 
 """
     xlims!(ax = current_axis())

@@ -39,7 +39,15 @@ function _toggle_all_legend_visibilities_synchronized!(entry_groups)
     return
 end
 
+function validate_legend_orientation(orientation)
+    if !(orientation in (:horizontal, :vertical))
+        throw(ArgumentError("Invalid Legend orientation $(repr(orientation)). Valid values are `:horizontal` and `:vertical`."))
+    end
+    return orientation
+end
+
 function initialize_block!(leg::Legend; entrygroups)
+    validate_legend_orientation(leg.orientation[])
     entry_groups = convert(Observable{Vector{Tuple{Any, Vector{LegendEntry}}}}, entrygroups)
     blockscene = leg.blockscene
 
@@ -92,6 +100,7 @@ function initialize_block!(leg::Legend; entrygroups)
     entryhalfshades = [Box[]]
 
     relayout = () -> begin
+        validate_legend_orientation(leg.orientation[])
         manipulating_grid[] = true
 
         rowcol(n) = ((n - 1) ÷ leg.nbanks[] + 1, (n - 1) % leg.nbanks[] + 1)
@@ -450,14 +459,24 @@ end
 function legendelement_plots!(scene, element::PolyElement, bbox::Observable{Rect2f}, defaultattrs::Attributes)
     merge!(element.attributes, defaultattrs)
     attrs = element.attributes
-    fracpoints = attrs.polypoints
-    points = lift((bb, fp) -> fractionpoint.(Ref(bb), fp), scene, bbox, fracpoints)
-    pol = poly!(
-        scene, points, strokewidth = attrs.polystrokewidth, color = attrs.polycolor,
-        strokecolor = attrs.polystrokecolor, inspectable = false,
-        colormap = attrs.polycolormap, colorrange = attrs.polycolorrange,
-        linestyle = attrs.linestyle, alpha = attrs.alpha
-    )
+    if haskey(attrs, :poly)
+        pol = poly!(
+            scene, attrs.poly, strokewidth = attrs.polystrokewidth, color = attrs.polycolor,
+            strokecolor = attrs.polystrokecolor, inspectable = false,
+            colormap = attrs.polycolormap, colorrange = attrs.polycolorrange,
+            linestyle = attrs.linestyle, alpha = attrs.alpha
+        )
+        on(bb -> translate!(pol, origin(bb)..., 0), scene, bbox)
+    else
+        fracpoints = attrs.polypoints
+        points = lift((bb, fp) -> fractionpoint.(Ref(bb), fp), scene, bbox, fracpoints)
+        pol = poly!(
+            scene, points, strokewidth = attrs.polystrokewidth, color = attrs.polycolor,
+            strokecolor = attrs.polystrokecolor, inspectable = false,
+            colormap = attrs.polycolormap, colorrange = attrs.polycolorrange,
+            linestyle = attrs.linestyle, alpha = attrs.alpha
+        )
+    end
 
     return [pol]
 end
@@ -958,7 +977,7 @@ function Legend(
     )
 
     scene = get_topscene(fig_or_scene)
-    legend_defaults = block_defaults(:Legend, Dict{Symbol, Any}(kwargs), scene)
+    legend_defaults = block_defaults(:Legend, to_dict(kwargs), scene)
     entry_groups = to_entry_group(Attributes(legend_defaults), contents, labels, title)
     entrygroups = Observable(entry_groups)
     legend_defaults[:entrygroups] = entrygroups
@@ -972,12 +991,13 @@ end
         fig_or_scene,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector;
+        titles::AbstractVector = fill(nothing, length(contentgroups));
         kwargs...)
 
 Create a multi-group legend from `contentgroups`, `labelgroups` and `titles`.
 Each group from `contentgroups` and `labelgroups` is associated with one title
-from `titles` (a title can be `nothing` to hide it).
+from `titles` (a title can be `nothing` to hide it). If `titles` is omitted,
+none of the groups has a title.
 
 Within each group, each content element is associated with one label. A content
 element can be an `AbstractPlot`, an array of `AbstractPlots`, a `LegendElement`,
@@ -987,12 +1007,12 @@ function Legend(
         fig_or_scene,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector;
+        titles::AbstractVector = fill(nothing, length(contentgroups));
         bbox = nothing, kwargs...
     )
 
     scene = get_scene(fig_or_scene)
-    legend_defaults = block_defaults(:Legend, Dict{Symbol, Any}(kwargs), scene)
+    legend_defaults = block_defaults(:Legend, to_dict(kwargs), scene)
     entry_groups = to_entry_group(legend_defaults, contentgroups, labelgroups, titles)
     entrygroups = Observable(entry_groups)
     legend_defaults[:entrygroups] = entrygroups

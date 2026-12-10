@@ -19,29 +19,39 @@ end
     display(screen, scatter(1:4))
     @test length(cache.shader_cache) == 18
     @test length(cache.template_cache) == 18
-    @test length(cache.program_cache) == 11
+    @test length(cache.program_cache) == 10
 
     # No new shaders should be added:
     display(screen, scatter(1:4))
     @test length(cache.shader_cache) == 18
     @test length(cache.template_cache) == 18
-    @test length(cache.program_cache) == 11
+    @test length(cache.program_cache) == 10
     # Same for linesegments
     display(screen, linesegments(1:4))
     @test length(cache.shader_cache) == 18
     @test length(cache.template_cache) == 18
-    @test length(cache.program_cache) == 11
+    @test length(cache.program_cache) == 10
     # heatmap hasn't been compiled so one new program should be added
     display(screen, heatmap([1, 2, 2.5, 3], [1, 2, 2.5, 3], rand(4, 4)))
     @test length(cache.shader_cache) == 20
     @test length(cache.template_cache) == 20
-    @test length(cache.program_cache) == 12
+    @test length(cache.program_cache) == 11
 
     # For second time no new shaders should be added
-    display(screen, heatmap([1, 2, 2.5, 3], [1, 2, 2.5, 3], rand(4, 4)))
+    figure, axis, plot = heatmap([1, 2, 2.5, 3], [1, 2, 2.5, 3], rand(4, 4))
+    display(screen, figure)
     @test length(cache.shader_cache) == 20
     @test length(cache.template_cache) == 20
+    @test length(cache.program_cache) == 11
+
+    # Rectangle selection compiles its program only when first used.
+    zoom = axis.interactions[:rectanglezoom][2]
+    @test !zoom.mesh_initialized
+    Makie.initialize_selection_mesh!(zoom, axis)
     @test length(cache.program_cache) == 12
+    Makie.initialize_selection_mesh!(zoom, axis)
+    @test length(cache.program_cache) == 12
+
 end
 
 @testset "unit tests" begin
@@ -535,4 +545,27 @@ end
     @assert N > 0 "It doesn't make sense to confirm backend render_tick event don't get deleted when there are none"
     empty!(scene)
     @test length(screen.render_tick.listeners) == N
+end
+
+@testset "scroll event coalescing" begin
+    scroll = Observable((0.0, 0.0))
+    received = Tuple{Float64, Float64}[]
+    on(x -> push!(received, x), scroll)
+    updater = GLMakie.ScrollUpdater(scroll, true, (0.0, 0.0))
+
+    # integer offsets keep the macOS trackpad scaling factor at 1.0, so the sums below
+    # hold on every platform
+    updater(nothing, 1.0, 2.0)
+    updater(nothing, 3.0, -5.0)
+    @test received == []
+
+    updater(Makie.RegularRenderTick)
+    @test received == [(4.0, -3.0)]
+
+    updater(Makie.RegularRenderTick)
+    @test received == [(4.0, -3.0)]
+
+    updater(nothing, 0.0, 7.0)
+    updater(Makie.RegularRenderTick)
+    @test received == [(4.0, -3.0), (0.0, 7.0)]
 end

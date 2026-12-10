@@ -1,7 +1,41 @@
 # Changelog
 
-## Unreleased
+## [0.24.17] - 2026-10-30
 
+- Fixed a camera synchronization issue that may cause plots to not update their position on windows. [#5875](https://github.com/MakieOrg/Makie.jl/pull/5875)
+- Added headless OpenGL rendering with GLFW 4 through EGL or OSMesa, including saving figures and obtaining color buffers without a display server. [#5870](https://github.com/MakieOrg/Makie.jl/pull/5870)
+- Fixed monitor queries on headless systems and reject visible screens before allocating resources when no display server is available. [#5870](https://github.com/MakieOrg/Makie.jl/pull/5870)
+- Allow GLMakie to precompile and load without OpenGL drivers, while running the rendering precompile workload when an offscreen context is available. [#5870](https://github.com/MakieOrg/Makie.jl/pull/5870)
+- Preserve initialization errors without retrying from the diagnostic path, and keep invalid arguments and allocation failures visible during precompilation. [#5870](https://github.com/MakieOrg/Makie.jl/pull/5870)
+- Avoid duplicate warnings when reporting OpenGL context failures or skipping the precompile workload on systems without drivers. [#5870](https://github.com/MakieOrg/Makie.jl/pull/5870)
+- Fixed types getting pinned when passing a cycled attributes from one recipe to another. This fixes, for example, `background_color` not being able to update to a new type in `textlabel` because it is pinned to its initial type in `poly`. [#5868](https://github.com/MakieOrg/Makie.jl/pull/5868)
+- Fixed `backgroundcolor` in `Scene` (and `Figure`) not connecting to an Observable input. [#5868](https://github.com/MakieOrg/Makie.jl/pull/5868)
+- Improved Makie.jl precompile time and package image size. [#5867](https://github.com/MakieOrg/Makie.jl/pull/5867)
+- Fixed `BezierPath` erroring when it starts with an `EllipticalArc`. [#5865](https://github.com/MakieOrg/Makie.jl/pull/5865)
+- Fixed `x/y/zlims!` not accepting dim convertible values (Dates, Units, etc.) [#5864](https://github.com/MakieOrg/Makie.jl/pull/5864)
+- Fixed `datashader` erroring with more than seven categories. Colors now cycle through the palette. [#5863](https://github.com/MakieOrg/Makie.jl/pull/5863)
+- Capped FreeType2_jll below 2.15 in CairoMakie to avoid wrongly rendered `Char` markers with 3D rotations. [#5861](https://github.com/MakieOrg/Makie.jl/pull/5861)
+- Fixed `FastPixel` scatter markers not rendering in GLMakie with recent Mesa drivers. [#5861](https://github.com/MakieOrg/Makie.jl/pull/5861)
+- Allowed DocStringExtensions 0.10. [#5849](https://github.com/MakieOrg/Makie.jl/pull/5849)
+- Fixed minimum/maximum minor tick sometimes being cut off in `Axis`. [#5845](https://github.com/MakieOrg/Makie.jl/pull/5845)
+- Fixed empty heatmaps erroring in CairoMakie and GLMakie. (WGLMakie still errors.) [#5845](https://github.com/MakieOrg/Makie.jl/pull/5845)
+- Fixed automatic `series` labels not working anymore. [#5845](https://github.com/MakieOrg/Makie.jl/pull/5845)
+- Added support for `Resampler` in `image` and added `background_visible` attribute to image and heatmap. [#5842](https://github.com/MakieOrg/Makie.jl/pull/5842)
+- Contour labels are now placed at the middle of the visible line or the top of closed loops on screen, with a constant gap around them, and are hidden on lines too short to fit them. Added `labelposition` and `labelpadding` to adjust them. [#5831](https://github.com/MakieOrg/Makie.jl/pull/5831)
+
+## [0.24.16] - 2026-10-12
+
+- Added arrow visualization for `arrows2d` to legends [#5832](https://github.com/MakieOrg/Makie.jl/pull/5832).
+- Fixed `arrows2d` erroring with a single numeric `color` [#5832](https://github.com/MakieOrg/Makie.jl/pull/5832).
+- Added `fillto` support for stacked `barplot`s and made the automatic `fillto` log-scale aware for stacks, so stacked bars no longer disappear under `yscale = log10` [#5784](https://github.com/MakieOrg/Makie.jl/pull/5784).
+- Fixed `PolarAxis` erroring when tick labels switch between plain and rich text, e.g. for large radii [#5836](https://github.com/MakieOrg/Makie.jl/pull/5836).
+- Changed double-click detection and Axis ticklabelspace reset after zooming/panning to use tick time so they behave deterministically in `record` [#5825](https://github.com/MakieOrg/Makie.jl/pull/5825).
+- GLMakie now emits scroll events once per render tick instead of once per event, so scenes with expensive scroll handling (e.g. many linked axes) no longer freeze while scrolling [#5826](https://github.com/MakieOrg/Makie.jl/pull/5826).
+- Fixed contour labels next to `NaN` data being placed differently depending on the Julia version. [#5828](https://github.com/MakieOrg/Makie.jl/pull/5828)
+- Fixed plotlist children (e.g. the parts of `annotation!` arrows) being reused in an address-dependent order, which made the draw order and SVG output differ between identical runs. [#5815](https://github.com/MakieOrg/Makie.jl/pull/5815)
+- Improved `datashader` performance: with 100M points, aggregating and displaying an update went from 47 ms to 26 ms, and per-update allocations from 9.2 MiB to 11 KiB [#5750](https://github.com/MakieOrg/Makie.jl/pull/5750).
+- Fixed `datashader` counting points twice at thread chunk boundaries, and erroring or writing out of bounds for points exactly at the upper axis limits [#5750](https://github.com/MakieOrg/Makie.jl/pull/5750).
+- Fixed error on `NaN` and constant inputs in `Makie.equalize_histogram` [#5750](https://github.com/MakieOrg/Makie.jl/pull/5750).
 - Added `FastInterpolations` as the default `Resampler` interpolation backend for ~2-9x faster resampling; passing an `Interpolations` degree keeps the old behavior [#5706](https://github.com/MakieOrg/Makie.jl/pull/5706).
 - Fixed 2D CairoMakie meshes not anti-aliasing. [#5798](https://github.com/MakieOrg/Makie.jl/pull/5798)
 - Fixed uniformly colored 2D CairoMakie meshes always rasterizing. [#5798](https://github.com/MakieOrg/Makie.jl/pull/5798)
@@ -18,6 +52,10 @@
 - Adjusted `series` to cycle colors sampled from `color` if more are needed. This can be controlled by the new `cycle_color` attribute. By default cycling is enabled with a warning. [#5796](https://github.com/MakieOrg/Makie.jl/pull/5796)
 - Added colormapping to `series`, allowing `color` to be set to values. [#5796](https://github.com/MakieOrg/Makie.jl/pull/5796)
 - Fixed `Linestyle` warning when drawing lines or linesegments with SpecApi. [#5810](https://github.com/MakieOrg/Makie.jl/pull/5810)
+- Fixed NaN data in `contour` and `contour3d` breaking line-masking with contour labels [#5618](https://github.com/MakieOrg/Makie.jl/pull/5818)
+- Fixed hang in Colorbar by not keeping partially automatic colorranges sorted [#5806](https://github.com/MakieOrg/Makie.jl/pull/5806)
+- Fixed empty reduce error in `Makie.canonical_line_order` when NaN appears in the input [#5817](https://github.com/MakieOrg/Makie.jl/pull/5817)
+- Added support for vectorizing `mesh` plots with per-mesh colors and fixed `arrows2d` not rendering correctly with more complex arrow component meshes in CairoMakie. [#5834](https://github.com/MakieOrg/Makie.jl/pull/5834)
 
 ## [0.24.15] - 2026-09-18
 
@@ -1116,7 +1154,9 @@ All other changes are collected [in this PR](https://github.com/MakieOrg/Makie.j
 - Fixed rendering of `heatmap`s with one or more reversed ranges in CairoMakie, as in `heatmap(1:10, 10:-1:1, rand(10, 10))` [#1100](https://github.com/MakieOrg/Makie.jl/pull/1100).
 - Fixed volume slice recipe and added docs for it [#1123](https://github.com/MakieOrg/Makie.jl/pull/1123).
 
-[Unreleased]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.15...HEAD
+[Unreleased]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.17...HEAD
+[0.24.17]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.16...v0.24.17
+[0.24.16]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.15...v0.24.16
 [0.24.15]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.14...v0.24.15
 [0.24.14]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.13...v0.24.14
 [0.24.13]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.12...v0.24.13
