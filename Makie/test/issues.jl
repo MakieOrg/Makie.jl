@@ -149,7 +149,7 @@
 
         events(fig).keyboardbutton[] = Makie.KeyEvent(Keyboard.backspace, Keyboard.press)
         @test length(texts.text[]) == length(texts.color[]) == 3
-end
+    end
 
     @testset "#5744 to_rotation resolution" begin
         v = normalize(Vec3f(0.001, 0, -1))

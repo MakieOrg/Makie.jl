@@ -63,8 +63,10 @@ function initialize_block!(l::Label)
         box = bbox.origin[1]
         boy = bbox.origin[2]
 
-        tx = box + padding[1] + (side === :left ? 0.0 :
-                                 side === :right ? tw : 0.5 * tw)
+        tx = box + padding[1] + (
+            side === :left ? 0.0 :
+                side === :right ? tw : 0.5 * tw
+        )
         ty = boy + padding[3] + 0.5 * th
         # only update if finite to avoid propagating NaNs
         # Which happens for a "" label, which can't be recovered from.

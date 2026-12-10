@@ -57,6 +57,8 @@ makie_dir = @__DIR__
 # Since, package dir is much easier to move then the active project (on windows at least).
 paths = ["Makie", "ComputePipeline", BACKEND]
 
+include(joinpath(makie_dir, "tooling", "ci_lifetime_dependencies.jl"))
+install_ci_lifetime_dependencies(; bonito = BACKEND == "WGLMakie")
 Pkg.develop(map(x -> (; path = joinpath(makie_dir, x)), paths))
 if BACKEND == "WGLMakie"
     # Electron 6 passes `--no-sandbox` itself. Bonito 5 only disables the sandbox through
