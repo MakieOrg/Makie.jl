@@ -17,7 +17,8 @@ jobs:
           - '1.10'
           - '1'
         os:
-          - ubuntu-latest
+          # The Ubuntu 26.04 runner image omitted Ubuntu package indexes.
+          - ubuntu-24.04
         arch:
           - x64
     steps:
