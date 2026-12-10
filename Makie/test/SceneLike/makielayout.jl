@@ -873,6 +873,18 @@ end
     @test_nowarn Legend(f[1, 1], [[]], ["No legend elements"])
 end
 
+@testset "Multi-group legend without titles" begin
+    # issue #3604
+    f = Figure()
+    group_size = [MarkerElement(marker = :circle, markersize = ms) for ms in (5, 10)]
+    group_color = [PolyElement(color = c) for c in (:red, :green, :blue)]
+    leg = Legend(f[1, 1], [group_size, group_color], [["5", "10"], ["red", "green", "blue"]])
+    groups = leg.entrygroups[]
+    @test length(groups) == 2
+    @test all(isnothing(title) for (title, _) in groups)
+    @test length.(last.(groups)) == [2, 3]
+end
+
 @testset "Legend data gathering" begin
     function make_fig(plot_func, args...)
         f = Figure()
