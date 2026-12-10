@@ -45,8 +45,8 @@ Makie.derive_colors(; accent, gray = automatic, background = :white)
 - `background` — the canvas background; its luminance also selects the default
   contrast pole when `gray = automatic`.
 
-With default inputs the function reproduces Makie's traditional Block defaults
-within rounding, so existing figures don't shift.
+Makie's built-in theme keeps the traditional widget fills and borders. Use
+`derive_colors` to generate a custom scheme.
 
 ## Applying a scheme
 

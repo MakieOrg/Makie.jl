@@ -64,6 +64,7 @@ BLOCK_UPDATES = let
         Colorbar => :scale,
         # avoid
         Axis3 => :zoommode, Toggle => :toggleduration,
+        Colorbar => :margin, # keep this fixture at the default zero margin
     ]
     for T in block_types
         attr = Makie.documented_attributes(T)

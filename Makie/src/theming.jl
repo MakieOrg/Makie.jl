@@ -88,7 +88,17 @@ function derive_colors(;
     )
 end
 
-const DEFAULT_COLORS = derive_colors()
+# Keep the shipped widget colors while allowing generated schemes through derive_colors.
+const DEFAULT_COLORS = merge(
+    derive_colors(),
+    (
+        surface = RGBf(0.94, 0.94, 0.94),
+        surface_subtle = RGBf(0.97, 0.97, 0.97),
+        border = RGBf(0.8, 0.8, 0.8),
+        text_muted = RGBf(0.5, 0.5, 0.5),
+        accent_subtle = RGBf((174, 192, 230) ./ 255...),
+    )
+)
 
 const MAKIE_DEFAULT_THEME = Attributes(
     palette = DEFAULT_PALETTES,
