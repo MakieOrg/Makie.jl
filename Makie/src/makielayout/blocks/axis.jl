@@ -173,7 +173,7 @@ function initialize_block!(ax::Axis; palette = nothing)
         validate_limits_for_scales(lims, ax.xscale[], ax.yscale[])
     end
 
-    scenearea = sceneareanode!(ax.layoutobservables.computedbbox, finallimits, ax.aspect)
+    scenearea = sceneareanode!(ax.layoutobservables.computedbbox, finallimits, ax.aspect, ax.xscale, ax.yscale)
 
     scene = Scene(blockscene, viewport = scenearea, visible = false)
     # Hide to block updates, will be unhidden! in constructor who calls this!
@@ -754,6 +754,17 @@ end
 
 limitunion(lims1, lims2) = (min(lims1..., lims2...), max(lims1..., lims2...))
 
+# Keep scaled limits inside the image of the interval the scale is defined on,
+# so that the margins can't push them out of its domain (e.g. below 0 for `sqrt`)
+function clamp_to_scaled_interval(lims_scaled, scale)
+    interval = defined_interval(scale)
+    lo, hi = lims_scaled
+    left, right = leftendpoint(interval), rightendpoint(interval)
+    isfinite(left) && (lo = max(lo, scale(left)))
+    isfinite(right) && (hi = min(hi, scale(right)))
+    return (lo, hi)
+end
+
 function expandlimits(lims, margin_low, margin_high, scale)
     # expand limits so that the margins are applied at the current axis scale
     limsordered = (min(lims[1], lims[2]), max(lims[1], lims[2]))
@@ -763,7 +774,10 @@ function expandlimits(lims, margin_low, margin_high, scale)
     d_low_scaled = w_scaled * margin_low
     d_high_scaled = w_scaled * margin_high
     inverse = Makie.inverse_transform(scale)
-    lims = inverse.((lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled))
+    lims_scaled = clamp_to_scaled_interval(
+        (lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled), scale
+    )
+    lims = inverse.(lims_scaled)
 
     # guard against singular limits from something like a vline or hline
     if lims[2] - lims[1] ≈ 0
@@ -956,9 +970,11 @@ function adjustlimits!(la)
 
     xlims = (left(target), right(target))
     ylims = (bottom(target), top(target))
+    xscale, yscale = la.xscale[], la.yscale[]
 
+    # issue #5909: aspect ratios and expansions are computed in scaled (e.g. log10) coordinates
     size_aspect = width(area) / height(area)
-    data_aspect = (xlims[2] - xlims[1]) / (ylims[2] - ylims[1])
+    data_aspect = scaled_width(xscale, xlims...) / scaled_width(yscale, ylims...)
 
     aspect_ratio = data_aspect / size_aspect
 
@@ -974,7 +990,7 @@ function adjustlimits!(la)
             (la.xautolimitmargin[] ./ marginsum)
         end
 
-        xlims = expandlimits(xlims, ((correction_factor - 1) .* ratios)..., identity) # don't use scale here?
+        xlims = expandlimits(xlims, ((correction_factor - 1) .* ratios)..., xscale)
     elseif correction_factor < 1
         # need to go taller
 
@@ -984,7 +1000,7 @@ function adjustlimits!(la)
         else
             (la.yautolimitmargin[] ./ marginsum)
         end
-        ylims = expandlimits(ylims, (((1 / correction_factor) - 1) .* ratios)..., identity) # don't use scale here?
+        ylims = expandlimits(ylims, (((1 / correction_factor) - 1) .* ratios)..., yscale)
     end
 
     bbox = BBox(xlims[1], xlims[2], ylims[1], ylims[2])
