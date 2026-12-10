@@ -884,7 +884,7 @@ end
     @test_nowarn leg.orientation[] = :horizontal
     @test_throws ArgumentError leg.orientation[] = :invalid
 end
-              
+
 @testset "Multi-group legend without titles" begin
     # issue #3604
     f = Figure()
