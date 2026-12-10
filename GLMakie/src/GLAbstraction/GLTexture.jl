@@ -97,7 +97,7 @@ Makie.@noconstprop function Texture(
     glBindTexture(texturetype, id)
     set_packing_alignment(data)
     numbertype = julia2glenum(eltype(T))
-    glTexImage(texturetype, 0, internalformat, dims..., 0, format, numbertype, data)
+    glTexImage(texturetype, 0, internalformat, max.(1, dims)..., 0, format, numbertype, data)
     mipmap && glGenerateMipmap(texturetype)
     texture = Texture{T, NDim}(
         context, id, texturetype, numbertype, internalformat, format,
@@ -562,7 +562,7 @@ function set_parameters(t::Texture{T, N}, params::TextureParameters = t.paramete
         push!(result, (GL_TEXTURE_WRAP_R, data[:repeat][3]))
     end
     try
-        if GLFW.ExtensionSupported("GL_ARB_texture_filter_anisotropic")
+        if t.context isa GLFW.Window && GLFW.ExtensionSupported("GL_ARB_texture_filter_anisotropic")
             push!(result, (GL_TEXTURE_MAX_ANISOTROPY_EXT, params.anisotropic))
         end
     catch e
