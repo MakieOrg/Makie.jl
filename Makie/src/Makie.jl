@@ -52,6 +52,7 @@ import Isoband
 import PolygonOps
 import GridLayoutBase
 import ImageIO
+import TOML
 import FileIO
 import SparseArrays
 import TriplotBase
@@ -192,6 +193,7 @@ include("conversions.jl")
 
 # uses to_color() from conversions.jl
 include("theming.jl")
+include("theme_config.jl")
 include("themes/theme_ggplot2.jl")
 include("themes/theme_black.jl")
 include("themes/theme_minimal.jl")
@@ -397,6 +399,8 @@ function __init__()
         @warn "The global configuration file is no longer supported." *
             "Please include the file manually with `include(\"$cfg_path\")` before plotting."
     end
+    # Apply the user's config file `makie.toml`, if there is one
+    apply_theme_config()
     # Register atexit for runtime cleanup (when Julia exits normally)
     # Note: This doesn't affect precompilation since __init__ doesn't run during precompile
     atexit(cleanup_globals)
