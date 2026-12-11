@@ -391,7 +391,7 @@ function Scene(
         viewport = nothing,
         clear = false,
         camera = nothing,
-        visible = parent.visible,
+        visible = true,
         camera_controls = parent.camera_controls,
         transformation = Transformation(parent),
         kw...

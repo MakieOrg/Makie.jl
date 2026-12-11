@@ -198,9 +198,6 @@ function replace_content!(f, m::Modal; reuse = false)
     trim!(layout)
     f(sf)
     refresh_contentsize!(sf)
-    # Blocks built by `f` were measured for culling before the layout placed
-    # them, so re-check now that they have their final bboxes.
-    clip_content!(sf)
     return m
 end
 

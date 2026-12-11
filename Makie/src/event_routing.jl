@@ -45,6 +45,20 @@ function receives_events(scene::Scene)
         is_ancestor_or_equal(scene, active)
 end
 
+# A gesture needs to notice a hide even if the scene is shown again before
+# the next pointer event. Own these subscriptions with the gesture's scene.
+function on_scene_hide(f, scene::Scene)
+    ancestor = scene
+    while ancestor !== nothing
+        on(scene, ancestor.visible) do visible
+            visible || f()
+            return
+        end
+        ancestor = parent(ancestor)
+    end
+    return
+end
+
 """
     is_mouseinside(scene; interactive = false) -> Bool
 

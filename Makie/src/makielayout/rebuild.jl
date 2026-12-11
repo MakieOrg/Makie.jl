@@ -154,6 +154,5 @@ function replace_content!(f, area::ScrollArea)
         GridLayoutBase.update!(layout)
     end
     refresh_contentsize!(area)
-    clip_content!(area)
     return area
 end

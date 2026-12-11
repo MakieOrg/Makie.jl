@@ -135,26 +135,23 @@ fig
 ```
 
 
-## Callbacks
+## Interaction events
 
-You can register callbacks for various interactions:
+Subscribe with `on(t, t.row_click)` to tie the listener to the table's lifetime.
 
 ```julia
-# Single click callback
-t.on_row_click[] = (table, row_index, row_data) -> begin
-    println("Clicked row $row_index: $row_data")
-end
-
-# Double click callback
-t.on_row_doubleclick[] = (table, row_index, row_data) -> begin
-    println("Double-clicked row $row_index")
-end
-
-# Sort change callback
-t.on_sort_change[] = (table, column_index, direction) -> begin
-    println("Sorted by column $column_index ($direction)")
+on(t, t.row_click) do click
+    println("Clicked row $(click.row): $(click.data)")
 end
 ```
+
+| Event | Payload |
+|:------|:--------|
+| `row_click`, `row_doubleclick` | `(row, data)` with the row's data as a named tuple |
+| `cell_click`, `cell_rightclick` | `(row, column, value)` with the value of the cell |
+| `sort_change` | `(column, direction)` after sorting by clicking a header |
+
+Row indices refer to the source data, even when the table is sorted or scrolled.
 
 ## Auto-Fit Columns
 

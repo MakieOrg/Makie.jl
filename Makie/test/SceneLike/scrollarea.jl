@@ -9,13 +9,17 @@
     @test sf.contentsize[] == first
 end
 
-@testset "ScrollArea culls offscreen blocks and preserves visibility when hidden" begin
+@testset "ScrollArea keeps child visibility separate from clipping" begin
     f = Figure(size = (400, 400))
     area = ScrollArea(f.scene; bbox = Observable(Rect2f(25, 100, 160, 110)))
     buttons = [Button(area[i, 1]; label = "Row $i", width = 100, height = 30) for i in 1:8]
     Makie.update_state_before_display!(f)
     @test Makie.scene_visible(first(buttons).blockscene)
-    @test !last(buttons).blockscene.visible[]
+    @test last(buttons).blockscene.visible[]
+    e = events(f)
+    center(b) = Tuple(Makie.origin(b) .+ widths(b) ./ 2)
+    e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
+    @test !Makie.is_mouseinside(last(buttons).blockscene; interactive = true)
 
     area.visible = false
     @test first(buttons).blockscene.visible[]
@@ -23,9 +27,37 @@ end
     area.visible = true
     @test Makie.receives_events(first(buttons).blockscene)
 
+    Makie.hide!(first(buttons))
     area.scroll[] = Vec2f(0, area.contentsize[][2])
     @test !first(buttons).blockscene.visible[]
-    @test Makie.scene_visible(last(buttons).blockscene)
+    e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
+    @test Makie.is_mouseinside(last(buttons).blockscene; interactive = true)
+    area.scroll[] = Vec2f(0, 0)
+    @test !first(buttons).blockscene.visible[]
+end
+
+@testset "Hiding an ancestor cancels a ScrollArea scrollbar drag" begin
+    f = Figure(size = (400, 400))
+    parent = Scene(f.scene; camera = campixel!)
+    area = ScrollArea(parent; bbox = Observable(Rect2f(25, 100, 160, 110)))
+    for i in 1:8
+        Button(area[i, 1]; label = "Row $i", width = 100, height = 30)
+    end
+    viewport = area.scene.viewport[]
+    x = maximum(viewport)[1] - area.scrollbar_size[] / 2
+    y = maximum(viewport)[2] - 8
+    e = events(f)
+    e.mouseposition[] = (x, y)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (x, y - 10)
+    before_hide = area.scroll[]
+    @test before_hide[2] > 0
+
+    parent.visible[] = false
+    parent.visible[] = true
+    e.mouseposition[] = (x, y - 30)
+    @test area.scroll[] == before_hide
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
 end
 
 @testset "Escape closes a Modal unless it opts out" begin

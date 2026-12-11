@@ -8,7 +8,7 @@ function gridline_points(offset::Point2f, tickpositions::Vector{Point2f}, origin
 end
 
 function process_axis_event(ax, event)
-    ax.scene.visible[] || return Consume(false)
+    scene_visible(ax.scene) || return Consume(false)
     for (active, interaction) in values(ax.interactions)
         if active
             maybe_consume = process_interaction(interaction, event, ax)
@@ -138,8 +138,8 @@ function initialize_block!(ax::Axis; palette = nothing)
     ax.decoration_scene = decoration_scene
 
     add_input!(ax, :viewport, scene.viewport)
-    # Inherits the block scene's visibility during construction.
-    @assert !scene.visible[]
+    # The enclosing block scene is still hidden during construction.
+    @assert !scene_visible(scene)
     ax.scene = scene
     # transfer conversions from axis to scene if there are any
     # or the other way around

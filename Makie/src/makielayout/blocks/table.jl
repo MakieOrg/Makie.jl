@@ -354,29 +354,19 @@ end
 
 ################################################################################
 # HELPER FUNCTIONS FOR INTERACTION
-function table_row_at_position(p::TablePlot, mp::Point2f)
-    attr = p.attributes
-    bbox = attr[:bbox][]
-    hh = attr.header.height[]
-    y_top = top(bbox)
-
-    mp[2] > y_top - hh && return :header
-
-    y_offset = y_top - hh - mp[2]
-    for (row, height) in enumerate(attr[:row_height_vec][])
+function table_row_at_position(y_top, header_height, row_heights, y)
+    y_offset = y_top - header_height - y
+    y_offset < 0 && return :header
+    for (row, height) in enumerate(row_heights)
         0 <= y_offset < height && return row
         y_offset -= height
     end
     return 0
 end
 
-function table_col_at_position(p::TablePlot, mp::Point2f)
-    attr = p.attributes
-    cw = attr[:col_widths][]
-    isempty(cw) && return 0
-
-    x_offset = mp[1] - left(attr[:bbox][])
-    for (col, width) in enumerate(cw)
+function table_col_at_position(x_left, col_widths, x)
+    x_offset = x - x_left
+    for (col, width) in enumerate(col_widths)
         0 <= x_offset <= width && return col
         x_offset -= width
     end
@@ -511,6 +501,11 @@ end
 
 function initialize_block!(t::Table)
     scene = t.blockscene
+    t.row_click = Observable{Union{Nothing, NamedTuple}}(nothing)
+    t.row_doubleclick = Observable{Union{Nothing, NamedTuple}}(nothing)
+    t.cell_click = Observable{Union{Nothing, NamedTuple}}(nothing)
+    t.cell_rightclick = Observable{Union{Nothing, NamedTuple}}(nothing)
+    t.sort_change = Observable{Union{Nothing, NamedTuple}}(nothing)
 
     # Seed the plot's ComputeGraph straight from the block's attributes: the
     # recipe picks up every key it defines (reactively linked, so later
@@ -559,20 +554,32 @@ function initialize_block!(t::Table)
         attr[:scrollbar_active][] == active || update!(attr; scrollbar_active = active)
         return
     end
+    function cancel_drag!()
+        isnothing(drag[]) && return
+        drag[] = nothing
+        set_scrollbar_active!(false)
+        return
+    end
+    on_scene_hide(cancel_drag!, scene)
 
     function handle_pointer(position, butt)
         mp = Point2f(position)
         geometry = attr[:scrollbar_geometry][]
 
-        # A drag follows the pointer anywhere, until the button is released.
+        # A drag can leave the viewport while its scene still receives input.
         if !isnothing(drag[])
-            if butt === nothing
+            if !receives_events(scene) || (butt === nothing && !ispressed(e, Mouse.left))
+                cancel_drag!()
+            elseif butt === nothing
                 scroll_rows!(dragged_position(geometry, drag[]..., mp))
+                return Consume(true)
             elseif butt.button == Mouse.left && butt.action == Mouse.release
                 drag[] = nothing
-                set_scrollbar_active!(scrollbar_part(geometry, mp) !== :none)
+                set_scrollbar_active!(is_mouseinside(scene; interactive = true) && scrollbar_part(geometry, mp) !== :none)
+                return Consume(true)
+            else
+                return Consume(true)
             end
-            return Consume(true)
         end
 
         if !is_inside_table(plot, mp) || !is_mouseinside(scene; interactive = true)
@@ -598,8 +605,9 @@ function initialize_block!(t::Table)
             return Consume(false)
         end
 
-        row = table_row_at_position(plot, mp)
-        col = table_col_at_position(plot, mp)
+        bbox = attr[:bbox][]
+        row = table_row_at_position(top(bbox), attr.header.height[], attr[:row_height_vec][], mp[2])
+        col = table_col_at_position(left(bbox), attr[:col_widths][], mp[1])
 
         # Update hover state (both row and cell level)
         if row isa Int && row > 0 && col > 0
@@ -623,8 +631,7 @@ function initialize_block!(t::Table)
                     update!(t.attributes; sort_column = col, sort_direction = :ascending)
                 end
 
-                cb = t.on_sort_change[]
-                cb !== nothing && cb(t, col, attr[:sort_direction][])
+                t.sort_change[] = (column = col, direction = attr[:sort_direction][])
                 return Consume(true)
 
             elseif row isa Int && row > 0 && col > 0
@@ -633,22 +640,17 @@ function initialize_block!(t::Table)
 
                 # Double click check (same cell)
                 if current_time - last_click_time[] < 0.3 && last_click_cell[] == (actual_row, col)
-                    cb = t.on_row_doubleclick[]
-                    cb !== nothing && cb(t, actual_row, get_row_data(plot, actual_row))
+                    t.row_doubleclick[] = (row = actual_row, data = get_row_data(plot, actual_row))
                 else
                     # Single click - select row and cell (block inputs -> update
                     # on the block so the selection propagates into the plot)
                     update!(t.attributes; i_selected = actual_row, i_selected_cell = (actual_row, col))
-                    t.selection[] = get_row_data(plot, actual_row)
-                    t.cell_selection[] = get_cell_data(plot, actual_row, col)
-
-                    # Row click callback
-                    cb = t.on_row_click[]
-                    cb !== nothing && cb(t, actual_row, t.selection[])
-
-                    # Cell click callback
-                    cb_cell = t.on_cell_click[]
-                    cb_cell !== nothing && cb_cell(t, actual_row, col, t.cell_selection[])
+                    row_data = get_row_data(plot, actual_row)
+                    cell_value = get_cell_data(plot, actual_row, col)
+                    t.selection[] = row_data
+                    t.cell_selection[] = cell_value
+                    t.row_click[] = (row = actual_row, data = row_data)
+                    t.cell_click[] = (row = actual_row, column = col, value = cell_value)
                 end
 
                 last_click_time[] = current_time
@@ -660,10 +662,7 @@ function initialize_block!(t::Table)
         elseif butt.button == Mouse.right && butt.action == Mouse.press
             if row isa Int && row > 0 && col > 0
                 actual_row = get_actual_row(plot, row)
-                cell_data = get_cell_data(plot, actual_row, col)
-
-                cb = t.on_cell_rightclick[]
-                cb !== nothing && cb(t, actual_row, col, cell_data)
+                t.cell_rightclick[] = (row = actual_row, column = col, value = get_cell_data(plot, actual_row, col))
                 return Consume(true)
             end
         end

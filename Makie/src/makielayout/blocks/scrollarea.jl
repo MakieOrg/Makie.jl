@@ -15,29 +15,6 @@ function refresh_contentsize!(sa::ScrollArea)
     return sa.contentsize[]
 end
 
-"""
-    clip_content!(sa::ScrollArea)
-
-Hide blocks outside the scroll viewport. Call this after replacing the layout
-content, once the new blocks have been positioned.
-"""
-function clip_content!(sa::ScrollArea)
-    sa.visible[] || return
-    vp = sa.scene.viewport[]
-    (widths(vp)[1] <= 0 || widths(vp)[2] <= 0) && return
-    stack = flatten_layout_content(sa.layout)
-    while !isempty(stack)
-        block = pop!(stack)
-        append!(stack, flatten_layout_content(block))
-        bb = block.layoutobservables.computedbbox[]
-        all(isfinite, bb.origin) && all(isfinite, bb.widths) || continue
-        outside = bb.origin[1] + bb.widths[1] < left(vp) || bb.origin[1] > right(vp) ||
-            bb.origin[2] + bb.widths[2] < bottom(vp) || bb.origin[2] > top(vp)
-        outside ? hide!(block) : unhide!(block)
-    end
-    return
-end
-
 function initialize_block!(sa::ScrollArea)
     blockscene = sa.blockscene
     sa.rebuild = nothing
@@ -153,22 +130,9 @@ function initialize_block!(sa::ScrollArea)
     # The bar being dragged, with the pointer's coordinate along it and the
     # scroll position when the drag started.
     drag_state = Ref{Union{Nothing, Tuple{Observable{ScrollbarGeometry}, Float32, Float32}}}(nothing)
-    # If the area becomes invisible mid-drag (e.g. a Tab switch), or the backend
-    # ever drops the mouse-release, the drag must be cleared so the next
-    # mouse-move doesn't keep scrolling.
-    on(blockscene, is_visible) do v
-        v || (drag_state[] = nothing)
+    on_scene_hide(scene) do
+        drag_state[] = nothing
         return
-    end
-    # WGLMakie scissors to each scene's own viewport. Cull blocks entirely
-    # outside the ScrollArea until it clips against ancestor viewports too.
-    onany(blockscene, is_visible, layout_bbox, scene.viewport) do _, _, _
-        clip_content!(sa)
-        return
-    end
-    on(blockscene, blockscene.events.mousebutton) do ev
-        ev.action == Mouse.release && (drag_state[] = nothing)
-        return Consume(false)
     end
     # The part of a shown bar under `pos` (`:thumb`, `:track` or `:none`) and that bar.
     function bar_at(pos)
@@ -184,6 +148,9 @@ function initialize_block!(sa::ScrollArea)
         (sa.scroll[] = bar[].vertical ? Vec2f(sa.scroll[][1], p) : Vec2f(p, sa.scroll[][2]))
 
     on(blockscene, blockscene.events.mouseposition; priority = 60) do pos
+        if !isnothing(drag_state[]) && (!receives_events(scene) || !ispressed(blockscene.events, Mouse.left))
+            drag_state[] = nothing
+        end
         is_visible[] || return Consume(false)
         _, hovered = is_mouseinside(scene; interactive = true) ? bar_at(pos) : (:none, nothing)
         dragged = isnothing(drag_state[]) ? nothing : drag_state[][1]
@@ -198,7 +165,6 @@ function initialize_block!(sa::ScrollArea)
     end
 
     on(blockscene, blockscene.events.mousebutton; priority = 60) do ev
-        is_visible[] || return Consume(false)
         if ev.button == Mouse.left && ev.action == Mouse.press && is_mouseinside(scene; interactive = true)
             pos = blockscene.events.mouseposition[]
             part, bar = bar_at(pos)

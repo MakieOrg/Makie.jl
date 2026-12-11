@@ -252,6 +252,20 @@ pf = ParamForm(fig[1, 1], (gain = (1.0, Between(0.0, 4.0)),),
     end
 end
 
+function add_form_input!(pf, name, widget, value::Computed)
+    return add_input!(pf, name, value)
+end
+
+function add_form_input!(pf, name, widget, value::Observable)
+    add_input!(pf, name, value[])
+    # Keep the Observable bridge with its widget so deleting the row removes it.
+    on(widget, value; priority = typemax(Int) - 1) do new_value
+        update!(pf, name => new_value)
+        return Consume(false)
+    end
+    return pf
+end
+
 """
     build_field!(pf, field, T, constraint, default, row, accessory)
 
@@ -273,7 +287,7 @@ function build_field!(pf::ParamForm, field, ::Type{T}, constraint, default, row,
     w = widget_for(pf.layout[row, 2], T, constraint, default, pf.widgetwidth[])
     pf.widgets[field] = w
     raw = Symbol(field, "__raw")
-    add_input!(pf, raw, widget_value_node(w))
+    add_form_input!(pf, raw, w, widget_value_node(w))
     register_computation!(pf, [raw], [field]) do inputs, _, _
         v = try_field_value(w, inputs[1], T, constraint)
         return v === nothing ? ComputePipeline.skip_update : (v,)
@@ -285,28 +299,15 @@ function build_field!(pf::ParamForm, field, ::Type{T}, constraint, default, row,
     return
 end
 
-function initialize_block!(pf::ParamForm, spec, accessory = nothing)
-    init_layout!(pf)
-    fields = convert_form_input(spec)
-    pf.widgets = Dict{Symbol, Any}()
-    pf.accessories = Dict{Symbol, Any}()
-    row = 1
-    if pf.title[] !== nothing
-        Label(pf[row, 1:2], pf.title[]; font = :bold, halign = :left, color = pf.titlecolor)
-        row += 1
-    end
-    for f in fields
-        build_field!(pf, f.field, f.type, f.constraint, f.default, row, accessory)
-        row += 1
-    end
-    if isempty(fields)
-        add_constant!(pf.attributes, :values, NamedTuple())
-    else
-        register_computation!(pf, [f.field for f in fields], [:values]) do inputs, _, @nospecialize(_)
-            return (inputs,)
-        end
-    end
-    if row == 1
+function add_form_title!(pf)
+    title = pf.title[]
+    isnothing(title) && return 1
+    Label(pf[1, 1:2], title; font = :bold, halign = :left, color = pf.titlecolor)
+    return 2
+end
+
+function size_form_layout!(pf)
+    if isempty(pf.layout.content)
         # Nothing was added: pin the single default cell to zero size so an
         # empty form reports a determinate height instead of an indeterminate
         # flexible row.
@@ -321,6 +322,64 @@ function initialize_block!(pf::ParamForm, spec, accessory = nothing)
         colgap!(pf.layout, pf.colgap[])
     end
     return
+end
+
+function initialize_block!(pf::ParamForm, spec, accessory = nothing)
+    init_layout!(pf)
+    fields = convert_form_input(spec)
+    pf.widgets = Dict{Symbol, Any}()
+    pf.accessories = Dict{Symbol, Any}()
+    row = add_form_title!(pf)
+    for f in fields
+        build_field!(pf, f.field, f.type, f.constraint, f.default, row, accessory)
+        row += 1
+    end
+    register_computation!(pf, Symbol[f.field for f in fields], [:values]) do inputs, _, @nospecialize(_)
+        return (inputs,)
+    end
+    ComputePipeline.set_type!(pf.values, NamedTuple)
+    size_form_layout!(pf)
+    return
+end
+
+function remove_form_node!(graph, key)
+    # Unlink the edge without recursively removing computations in other graphs.
+    node = pop!(graph.outputs, key)
+    delete!(node.parent)
+    observable = pop!(graph.observables, key, nothing)
+    observable === nothing || Observables.clear(observable)
+    delete!(graph.should_deepcopy, key)
+    delete!(graph.obs_to_notify, key)
+    return
+end
+
+"""
+    empty!(pf::ParamForm)
+
+Remove the form's fields, widgets, and accessories. The form stays in its layout
+with its title, and the existing `pf.values` node publishes an empty named tuple.
+"""
+function Base.empty!(pf::ParamForm)
+    isempty(pf.widgets) && return pf
+    fields = collect(keys(pf.widgets))
+    for block in pf.blocks
+        ComputePipeline.disconnect!(block.attributes)
+    end
+    clear!(pf.layout)
+    empty!(pf.widgets)
+    empty!(pf.accessories)
+    add_form_title!(pf)
+    size_form_layout!(pf)
+
+    graph = pf.attributes
+    Base.@lock ComputePipeline.GLOBAL_LOCK begin
+        for field in fields
+            remove_form_node!(graph, field)
+            remove_form_node!(graph, Symbol(field, "__raw"))
+        end
+    end
+    ComputePipeline.modify_edge!(pf.values.parent; inputs = Computed[])
+    return pf
 end
 
 free(pf::ParamForm) = clear!(pf.layout)

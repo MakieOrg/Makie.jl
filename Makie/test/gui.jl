@@ -426,6 +426,42 @@ end
     @test ParamForm(f[2, 1], (;)).values[] == (;)
 end
 
+@testset "Emptying a ParamForm" begin
+    fig = Figure()
+    form = ParamForm(
+        fig[1, 1], (mode = ("fast", OneOf(["fast", "slow"])), enabled = (true, nothing)),
+        (_, pos) -> Button(pos; label = "Reset"); title = "Settings",
+    )
+    menu = form.widgets[:mode]
+    toggle = form.widgets[:enabled]
+    accessory = form.accessories[:mode]
+    values = form.values
+    observed = NamedTuple[]
+    on(form, values) do value
+        push!(observed, value)
+    end
+    @test values[] == (mode = "fast", enabled = true)
+
+    @test empty!(form) === form
+    @test content(fig[1, 1]) === form
+    @test only(contents(form.layout)).text[] == "Settings"
+    @test isempty(form.widgets) && isempty(form.accessories)
+    @test menu.parent === toggle.parent === accessory.parent === nothing
+    @test isempty(form.labelcolor.parent.dependents)
+    @test length(form.titlecolor.parent.dependents) == 1
+    @test !haskey(form.attributes, :mode) && !haskey(form.attributes, :mode__raw)
+    @test !haskey(form.attributes, :enabled) && !haskey(form.attributes, :enabled__raw)
+    @test form.values === values
+    @test values[] == (;)
+    @test observed == [(;)]
+
+    menu.selection[] = "slow"
+    toggle.active = false
+    empty!(form)
+    @test values[] == (;)
+    @test observed == [(;)]
+end
+
 @testset "Spinner follows ticks and releases its listener" begin
     f = Figure()
     spinner = Spinner(f[1, 1]; frames = ["a", "b"], frame_interval = 0.1)
@@ -445,12 +481,18 @@ end
 
 @testset "Table input" begin
     f = Figure()
-    clicked = Int[]
+    clicked = NamedTuple[]
+    cells = NamedTuple[]
+    rightclicks = NamedTuple[]
+    sorts = NamedTuple[]
     t = Table(
         f[1, 1]; data = (n = [3, 1, 2, 4],), row_heights = [20, 40],
         max_visible_rows = 2, cell = (color = :red,),
-        on_row_click = (_, row, _) -> push!(clicked, row),
     )
+    on(click -> push!(clicked, click), t, t.row_click)
+    on(click -> push!(cells, click), t, t.cell_click)
+    on(click -> push!(rightclicks, click), t, t.cell_rightclick)
+    on(sort -> push!(sorts, sort), t, t.sort_change)
     Makie.update_state_before_display!(f)
     p = only(t.blockscene.plots)
     @test p.rect_colors[][2] == Makie.to_color(:red)
@@ -467,14 +509,26 @@ end
     e.mouseposition[] = (x, y - 4)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
     @test t.sort_column[] == 1
+    @test sorts == [(column = 1, direction = :ascending)]
 
     # Moving with the button held must not generate another click.
     e.mouseposition[] = (x, y - p.header.height[] - 55)
     @test isempty(clicked)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
-    @test clicked == [3]
+    @test clicked == [(row = 3, data = (n = 2,))]
+    @test cells == [(row = 3, column = 1, value = 2)]
     @test t.selection[] == (n = 2,)
+
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.right, Mouse.press)
+    @test rightclicks == [(row = 3, column = 1, value = 2)]
+    @test clicked == [(row = 3, data = (n = 2,))]
+    t.sort_direction[] = :descending
+    @test sorts == [(column = 1, direction = :ascending)]
+
+    delete!(t)
+    @test all(isempty ∘ Makie.Observables.listeners, (t.row_click, t.cell_click, t.cell_rightclick, t.sort_change))
 end
 
 @testset "Table scrollbar, wheel steps and scroll_to!" begin
@@ -541,11 +595,9 @@ end
 @testset "Table double clicks follow the tick clock" begin
     f = Figure()
     clicks, doubles = Int[], Int[]
-    t = Table(
-        f[1, 1]; data = (n = [1, 2, 3],),
-        on_row_click = (_, row, _) -> push!(clicks, row),
-        on_row_doubleclick = (_, row, _) -> push!(doubles, row),
-    )
+    t = Table(f[1, 1]; data = (n = [1, 2, 3],))
+    on(click -> push!(clicks, click.row), t, t.row_click)
+    on(click -> push!(doubles, click.row), t, t.row_doubleclick)
     Makie.update_state_before_display!(f)
     p = only(t.blockscene.plots)
     bbox = p.bbox[]
@@ -563,4 +615,5 @@ end
     click_at(1.6)   # a tenth of a second later: a double click
     @test clicks == [1, 1]
     @test doubles == [1]
+    @test t.row_doubleclick[] == (row = 1, data = (n = 1,))
 end

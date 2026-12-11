@@ -1685,6 +1685,11 @@ end
 @Block Table begin
     # The `TablePlot` that draws the cells and holds their geometry.
     plot::Plot
+    row_click::Observable{Union{Nothing, NamedTuple}}
+    row_doubleclick::Observable{Union{Nothing, NamedTuple}}
+    cell_click::Observable{Union{Nothing, NamedTuple}}
+    cell_rightclick::Observable{Union{Nothing, NamedTuple}}
+    sort_change::Observable{Union{Nothing, NamedTuple}}
     @attributes begin
         # Only `width` differs from the block layout mixin defaults; the rest
         # (height, tellwidth, tellheight, halign, valign, alignmode) are added
@@ -1725,17 +1730,6 @@ end
         scroll_speed = 3.0
 
         table_style_attributes()...
-
-        "Callback function `(table, row_index, row_data) -> nothing` called on row click."
-        on_row_click = nothing
-        "Callback function `(table, row_index, row_data) -> nothing` called on row double-click."
-        on_row_doubleclick = nothing
-        "Callback function `(table, column_index, direction) -> nothing` called when sort changes."
-        on_sort_change = nothing
-        "Callback function `(table, row, col, cell_data) -> nothing` called on cell click."
-        on_cell_click = nothing
-        "Callback function `(table, row, col, cell_data) -> nothing` called on cell right-click."
-        on_cell_rightclick = nothing
     end
 end
 

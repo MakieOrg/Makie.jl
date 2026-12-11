@@ -50,7 +50,7 @@ include("docs/polaraxis.jl")
 
 export @Block, Block
 export axislegend, axiscolorbar
-export open!, close!, replace_content!, refresh_contentsize!, clip_content!, scroll_to!
+export open!, close!, replace_content!, refresh_contentsize!, scroll_to!
 export card_accessory, filter_cards!
 export Between, OneOf, FilePath, convert_form_input
 export LegendEntry, MarkerElement, PolyElement, LineElement, LegendElement

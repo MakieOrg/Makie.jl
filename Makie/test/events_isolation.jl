@@ -37,7 +37,7 @@ end
     # invisible on screen while every flag inside it still says `true`.
     root = Scene(size = (400, 400))
     container = Scene(root; viewport = Observable(Makie.Recti(0, 0, 400, 400)), visible = true)
-    child = Scene(container; viewport = Observable(Makie.Recti(100, 100, 200, 200)), visible = Observable(true))
+    child = Scene(container; viewport = Observable(Makie.Recti(100, 100, 200, 200)))
     root.events.mouseposition[] = (200.0, 200.0)
     @test receives_events(child) == true
 
@@ -50,6 +50,42 @@ end
 
     container.visible[] = true
     @test receives_events(child) == true
+
+    child.visible[] = false
+    container.visible[] = false
+    late_child = Scene(container)
+    @test !Makie.scene_visible(late_child)
+    container.visible[] = true
+    @test !child.visible[]
+    @test Makie.scene_visible(late_child)
+
+    visible = Observable(false)
+    bound_child = Scene(container; visible)
+    @test !bound_child.visible[]
+    visible[] = true
+    @test bound_child.visible[]
+end
+
+@testset "Switching tabs cancels a Table scrollbar drag" begin
+    fig = Figure(size = (480, 400))
+    tabs = Tabs(fig[1, 1], ["Table", "Other"])
+    table = Table(tabs[1][1, 1]; data = (n = collect(1:100),), max_visible_rows = 10)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    geometry = table.plot.scrollbar_geometry[]
+    thumb = Makie.thumb_rect(geometry)
+    e.mouseposition[] = Tuple(thumb.origin .+ thumb.widths ./ 2)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    @test table.plot.scrollbar_active[]
+
+    tabs.active[] = 2
+    @test !table.plot.scrollbar_active[]
+    e.mouseposition[] = (thumb.origin[1] + 1, minimum(geometry.track)[2] - 50)
+    @test table.scroll_offset[] == 0
+    tabs.active[] = 1
+    e.mouseposition[] = (thumb.origin[1] + 1, minimum(geometry.track)[2] - 60)
+    @test table.scroll_offset[] == 0
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
 end
 
 @testset "an inactive tab's Axis does not consume scroll" begin

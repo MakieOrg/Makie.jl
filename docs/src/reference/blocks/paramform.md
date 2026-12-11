@@ -59,11 +59,11 @@ on(_ -> open!(modal), settings_button.clicks)
 
 ## Clearing a form
 
-[`Makie.clear!`](@ref) removes all blocks from a `GridLayout` recursively, which is
-useful when rebuilding a form in place:
+`empty!(pf)` removes the form's fields and accessories. The form keeps its place
+and title, and its values update to an empty named tuple `(;)`.
 
 ```julia
-Makie.clear!(pf.layout)  # or delete!(pf) to remove the whole block
+empty!(pf)
 ```
 
 ## Attributes
