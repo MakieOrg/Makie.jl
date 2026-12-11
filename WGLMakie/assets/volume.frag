@@ -418,7 +418,7 @@ void main()
 
     // use front face for depth, see GLMakie
     // TODO: depth calculation for contour, isosurface
-    vec4 frag_coord = projection * view * model * vec4(start, 1.0);
+    vec4 frag_coord = projection * view * uniform_model * vec4(start, 1.0);
     gl_FragDepth = 0.5 * (frag_coord.z / frag_coord.w + depth_shift + 1.0);
 
     fragment_color = color;
