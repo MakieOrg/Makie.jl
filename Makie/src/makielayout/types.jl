@@ -210,12 +210,15 @@ mutable struct RectangleZoom
     to::Union{Nothing, Point2d}
     rectnode::Observable{Rect2d}
     modifier::Any # e.g. Keyboard.left_alt, or some other button that needs to be pressed to start rectangle... Defaults to `true`, which means no modifier needed
+    # The selection rectangle mesh is created lazily on the first drag:
+    # it costs a Scene + mesh plot per Axis but is rarely ever used.
+    mesh_initialized::Bool
 end
 
 function RectangleZoom(callback::Function; restrict_x = false, restrict_y = false, modifier = true)
     return RectangleZoom(
         callback, Observable(false), restrict_x, restrict_y,
-        nothing, nothing, Observable(Rect2d(0, 0, 1, 1)), modifier
+        nothing, nothing, Observable(Rect2d(0, 0, 1, 1)), modifier, false
     )
 end
 
@@ -251,7 +254,7 @@ mutable struct FocusOnCursor
     timeout::Float64
     skip::Int64
 end
-FocusOnCursor(skip, timeout = 0.1) = FocusOnCursor(time(), timeout, skip)
+FocusOnCursor(skip, timeout = 0.1) = FocusOnCursor(1.0e-9 * time_ns(), timeout, skip)
 
 struct ScrollEvent
     x::Float32
@@ -444,10 +447,10 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
         xticksvisible::Bool = true
         "Controls if the ytick marks are visible."
         yticksvisible::Bool = true
-        "The alignment of the xtick marks relative to the axis spine (0 = out, 1 = in)."
-        xtickalign::Float64 = 0.0f0
-        "The alignment of the ytick marks relative to the axis spine (0 = out, 1 = in)."
-        ytickalign::Float64 = 0.0f0
+        "The alignment of the xtick marks relative to the axis spine (0 = out, 1 = in, 0.5 = centered). `:out_spine` and `:in_spine` start the marks at the spine centerline instead."
+        xtickalign = 0.0f0
+        "The alignment of the ytick marks relative to the axis spine (0 = out, 1 = in, 0.5 = centered). `:out_spine` and `:in_spine` start the marks at the spine centerline instead."
+        ytickalign = 0.0f0
         "The width of the xtick marks."
         xtickwidth::Float64 = 1.0f0
         "The width of the ytick marks."
@@ -532,6 +535,8 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
         so that the axis aspect ratio width/height matches that of the data limits.
         For example, if the x limits range from 0 to 300 and the y limits from 100 to 250, `DataAspect()` will result
         in an aspect ratio of `(300 - 0) / (250 - 100) = 2`.
+        The limit widths are measured after applying `xscale` and `yscale`: with `log10` scales,
+        x limits from 1 to 100 and y limits from 1000 to 10000 result in an aspect ratio of `2 / 1 = 2`.
         This can be useful when plotting images, because the image will be displayed unsquished.
 
         `AxisAspect(ratio)` reduces the effective axis size within the available layout space
@@ -649,6 +654,8 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
         the autolimits will also have a ratio of 1 to 2. The setting `autolimitaspect = 1`
         is the complement to `aspect = AxisAspect(1)`, but while `aspect` changes the axis
         size, `autolimitaspect` changes the limits to achieve the desired ratio.
+        The limit ratio is measured after applying `xscale` and `yscale`, so with `log10` scales
+        `autolimitaspect = 1` gives one decade the same length on both axes.
 
         !!! warning
             `autolimitaspect` can introduce cyclical updates which result in stack overflow errors.
@@ -690,8 +697,8 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
         xreversed::Bool = false
         "Controls if minor ticks on the x axis are visible"
         xminorticksvisible::Bool = false
-        "The alignment of x minor ticks on the axis spine"
-        xminortickalign::Float64 = 0.0f0
+        "The alignment of x minor ticks on the axis spine, see `xtickalign`."
+        xminortickalign = 0.0f0
         "The tick size of x minor ticks"
         xminorticksize::Float64 = 3.0f0
         "The tick width of x minor ticks"
@@ -709,8 +716,8 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
         xminorticks = IntervalsBetween(2)
         "Controls if minor ticks on the y axis are visible"
         yminorticksvisible::Bool = false
-        "The alignment of y minor ticks on the axis spine"
-        yminortickalign::Float64 = 0.0f0
+        "The alignment of y minor ticks on the axis spine, see `ytickalign`."
+        yminortickalign = 0.0f0
         "The tick size of y minor ticks"
         yminorticksize::Float64 = 3.0f0
         "The tick width of y minor ticks"
@@ -767,8 +774,11 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
     end
 end
 
-function RectangleZoom(f::Function, ax::Axis; kw...)
-    r = RectangleZoom(f; kw...)
+RectangleZoom(f::Function, ax::Axis; kw...) = RectangleZoom(f; kw...)
+
+function initialize_selection_mesh!(r::RectangleZoom, ax::Axis)
+    r.mesh_initialized && return r
+    r.mesh_initialized = true
     rect_scene = Scene(ax.scene)
     selection_vertices = lift(
         _selection_vertices, rect_scene, Observable(ax.scene), ax.finallimits,
@@ -860,7 +870,7 @@ Colorbar(fig_or_scene, contourf::Makie.Contourf; kwargs...)
         ticklabelspace = Makie.automatic
         "The gap between tick labels and tick marks."
         ticklabelpad = 3.0f0
-        "The alignment of the tick marks relative to the axis spine (0 = out, 1 = in)."
+        "The alignment of the tick marks relative to the axis spine (0 = out, 1 = in, 0.5 = centered). `:out_spine` and `:in_spine` start the marks at the spine centerline instead."
         tickalign = 0.0f0
         "The line width of the tick marks."
         tickwidth = 1.0f0
@@ -928,7 +938,7 @@ Colorbar(fig_or_scene, contourf::Makie.Contourf; kwargs...)
 
         "Controls if minor ticks are visible"
         minorticksvisible = false
-        "The alignment of minor ticks on the axis spine"
+        "The alignment of minor ticks on the axis spine, see `tickalign`."
         minortickalign = 0.0f0
         "The tick size of minor ticks"
         minorticksize = 3.0f0
@@ -2073,11 +2083,11 @@ end
         """
         protrusions = 30
         "The x ticks"
-        xticks = WilkinsonTicks(5; k_min = 3)
+        xticks = automatic
         "The y ticks"
-        yticks = WilkinsonTicks(5; k_min = 3)
+        yticks = automatic
         "The z ticks"
-        zticks = WilkinsonTicks(5; k_min = 3)
+        zticks = automatic
         "The x tick format"
         xtickformat = Makie.automatic
         "The y tick format"
