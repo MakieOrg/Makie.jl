@@ -307,7 +307,7 @@ end
 
     cow = load(Makie.assetpath("cow.png"))
     GLMakie.activate!(screen_render_graph = graph)
-    f, a, p = image(rotr90(cow))
+    f, a, p = image(cow)
 end
 GLMakie.activate!(screen_render_graph = Makie.default_screen_render_graph())
 
@@ -334,7 +334,7 @@ GLMakie.activate!(screen_render_graph = Makie.default_screen_render_graph())
 
     # And they look different too
     scene = Scene(size = (600, 300), camera = campixel!)
-    image!(scene, 0 .. 300, 0 .. 300, img1)
-    image!(scene, 300 .. 600, 0 .. 300, img2)
+    image!(scene, 0 .. 300, 0 .. 300, img1, orientation = (:right, :down))
+    image!(scene, 300 .. 600, 0 .. 300, img2, orientation = (:right, :down))
     scene
 end

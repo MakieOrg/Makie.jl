@@ -21,7 +21,7 @@ Arguments:
     inherited. `fallback` can also be another `Inherit`.
 """
 struct Inherit{N}
-    callback::Any
+    callback::Base.Callable
     keys::NTuple{N, Symbol}
     fallback::Any
 end
@@ -29,11 +29,11 @@ struct NoFallback end
 
 Inherit(keys::Tuple{Vararg{Symbol}}) = Inherit(identity, keys, NoFallback())
 Inherit(keys::Tuple{Vararg{Symbol}}, fallback) = Inherit(identity, keys, fallback)
-Inherit(f, keys::Tuple{Vararg{Symbol}}) = Inherit(f, keys, NoFallback())
+Inherit(f::Base.Callable, keys::Tuple{Vararg{Symbol}}) = Inherit(f, keys, NoFallback())
 
 Inherit(key::Symbol) = Inherit(identity, (key,), NoFallback())
 Inherit(key::Symbol, fallback) = Inherit(identity, (key,), fallback)
-Inherit(f, key::Symbol) = Inherit(f, (key,), NoFallback())
+Inherit(f::Base.Callable, key::Symbol) = Inherit(f, (key,), NoFallback())
 
 # disambiguate
 Inherit(keys::Tuple{Vararg{Symbol}}, fallback::Symbol) = Inherit(identity, keys, fallback)
