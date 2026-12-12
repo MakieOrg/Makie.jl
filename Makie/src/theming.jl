@@ -68,16 +68,9 @@ const MAKIE_DEFAULT_THEME = Attributes(
     legend = Attributes(),
     axis_type = automatic,
     camera = automatic,
-    limits = Observable{Any}(automatic),
-    SSAO = Attributes(
-        # enable = false,
-        bias = 0.025f0,       # z threshold for occlusion
-        radius = 0.5f0,       # range of sample positions (in world space)
-        blur = Int32(2),      # A (2blur+1) by (2blur+1) range is used for blurring
-        # N_samples = 64,       # number of samples (requires shader reload)
-    ),
+    limits = automatic,
     inspectable = true,
-    clip_planes = Observable(Plane3f[]),
+    clip_planes = Plane3f[],
 
     # Vec is equivalent to 36° right/east, 39° up/north from camera position
     # The order here is Vec3f(right of, up from, towards) viewer/camera
@@ -91,6 +84,20 @@ const MAKIE_DEFAULT_THEME = Attributes(
     #     AmbientLight(RGBf(0.55, 0.55, 0.55)),
     #     DirectionalLight(RGBf(0.8, 0.8, 0.8), Vec3f(2/3, 2/3, 1/3))
     # ],
+    render_graph = automatic,
+    oit = true,
+    oit_attributes = Attributes(
+        transparency_weight_scale = 1000.0f0,
+    ),
+    ssao = false,
+    ssao_attributes = Attributes(
+        bias = 0.025f0,
+        radius = 0.5f0,
+        blur = 2,
+        N_samples = 64,
+        lerp_min = 0.1f0,
+        lerp_max = 1.0f0
+    ),
 
     CairoMakie = Attributes(
         px_per_unit = 2.0,
@@ -119,15 +126,10 @@ const MAKIE_DEFAULT_THEME = Attributes(
         monitor = nothing,
         visible = true,
 
-        # Shader constants & Postproccessor
-        oit = true,
+        # Shader constants & Postprocessors
         fxaa = true,
-        ssao = false,
-        render_pipeline = automatic,
-        # This adjusts a factor in the rendering shaders for order independent
-        # transparency. This should be the same for all of them (within one rendering
-        # pipeline) otherwise depth "order" will be broken.
-        transparency_weight_scale = 1000.0f0,
+
+        screen_render_graph = automatic,
         # maximum number of lights with shading = MultiLightShading
         max_lights = 64,
         max_light_parameters = 5 * 64
@@ -155,9 +157,6 @@ const MAKIE_DEFAULT_THEME = Attributes(
 const CURRENT_DEFAULT_THEME = deepcopy(MAKIE_DEFAULT_THEME)
 const THEME_LOCK = Base.ReentrantLock()
 
-value_or_obs_deepcopy(o::Observable{T}) where {T} = Observable{T}(o[])
-value_or_obs_deepcopy(x) = x
-
 """
     merge_theme!(target::Attributes, source::Attributes[; deepcopy_observables = false])
 
@@ -174,30 +173,27 @@ observables are added to `target` as is, and updating them will affect the same
 observable in source. With `deepcopy_observables = false` a new Observable with
 the same content is created, so that this connection is severed.
 """
-function merge_theme!(target::Attributes, source::Attributes; deepcopy_observables = false)
+function merge_theme!(target::Attributes, source::Attributes)
     dict = attributes(target)
     for (key, value) in source
         if haskey(dict, key)
             # merge nested theme
             if dict[key] isa Attributes && value isa Attributes
-                merge_theme!(dict[key], value; deepcopy_observables)
+                merge_theme!(dict[key], value)
             end
         else
             if value isa Attributes
                 # different Attributes object so modifying target doesn't affect source
-                dict[key] = merge_theme!(Attributes(), value; deepcopy_observables)
+                dict[key] = merge_theme!(Attributes(), value)
             else
-                dict[key] = deepcopy_observables ? value_or_obs_deepcopy(value) : value
+                dict[key] = to_value(value)
             end
         end
     end
     return target
 end
 
-function fast_theme_copy(attributes; deepcopy_observables = true)
-    return merge_theme!(Attributes(), attributes; deepcopy_observables)
-end
-
+fast_theme_copy(attributes) = merge_theme!(Attributes(), attributes)
 current_default_theme() = CURRENT_DEFAULT_THEME
 
 """
@@ -212,15 +208,8 @@ function set_theme!(new_theme = Attributes(); kwargs...)
         # Globally defined themes should not be changed by changing anything in
         # a scene.theme, so they should deepcopy Observables. The passed theme
         # might be a globally define done, MAKIE_DEFAULT_THEME is one.
-        # TODO: Should we do `map(identity, obs)` instead of `Observable(obs[])`
-        # so that updates can still pass down? Would `off.(revserse(obs.inputs))`
-        # in empty!(CURRENT_DEFAULT_THEME) be enough to clean this up?
-        resolved_theme = merge_theme!(
-            fast_theme_copy(new_theme, deepcopy_observables = true),
-            MAKIE_DEFAULT_THEME, deepcopy_observables = true
-        )
-        # Observables from kwargs should be reused as is, so updating those
-        # Observables can affect the current theme.
+        # TODO: Should we deepcopy everything?
+        resolved_theme = merge_theme!(fast_theme_copy(new_theme), MAKIE_DEFAULT_THEME)
         resolved_theme = mergeleft!(Theme(kwargs), resolved_theme)
         merge!(CURRENT_DEFAULT_THEME, resolved_theme)
     end

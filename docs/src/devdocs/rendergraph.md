@@ -4,15 +4,15 @@ The `RenderGraph` abstracts the stages GLMakie goes through when rendering.
 It controls the order in which plots are rendered, which post processors are used and how they connect.
 In this section we will explain how the `RenderGraph` works and can be modified.
 Note that this is both an advanced topic and an early implementation.
-The pipeline and especially the default stages may change in the future as we figure out how to best organize them.
+The graph and especially the default stages may change in the future as we figure out how to best organize them.
 
 ## Render Stages
 
-A `RenderStage` is a stage in the render pipeline which represents some action performed during rendering.
+A `RenderStage` is a stage in the render graph which represents some action performed during rendering.
 Typically this is the execution of a post processing shader which takes some inputs and produces some outputs.
 It can also be rendering of plots to some outputs, or something completely CPU side like sorting plots.
 
-As an example, let's say we want to add a color filter like Sepia to the rendering pipeline.
+As an example, let's say we want to add a color filter like Sepia to the rendering graph.
 This filter should run at the end of rendering, taking the rendered image as an input and applying a color transformation to each pixel to produce a new output image.
 A `RenderStage` representing this would look like this:
 
@@ -24,12 +24,12 @@ Makie.RenderStage(
     :Tint,
     inputs = [:color => Makie.BufferFormat(4, N0f8)],
     outputs = [:color => Makie.BufferFormat(4, N0f8)],
-    color_transform = Observable(Makie.Mat3f(
+    color_transform = Makie.Mat3f(
         # sepia filter
         0.393, 0.349, 0.272,
         0.769, 0.686, 0.534,
         0.189, 0.168, 0.131
-    ))
+    )
 )
 ```
 
@@ -57,67 +57,62 @@ For example a `N0f8` may upgrade to `Float16` or an undetermined `magfilter` may
 The `RenderGraph` holds on to multiple stages and tracks the connections between them.
 The stages execute in the order they are added and the connections describe the flow of data between them.
 
-The most basic functional pipeline we can create contains a render and a display stage.
-These stages can be created using some default constructors from Makie:
+GLMakie has two classes of render graphs.
+The first is the screen render graph.
+It handles any task that runs once per frame, regardless of how many scenes there are.
+There is always exactly one of these per `GLMakie.Screen`.
+The other is the scene render graph.
+It handles any task that happens runs per scene, such as scene clearing, plot rendering, oit and ssao.
+There is one of these per `Makie.Scene`.
 
-```@example base_pipeline
+The two graphs are implicitly connected by the `SceneProxyStage`, `InputStage` and `OutputStage`.
+A screen render graph includes one `SceneProxyStage` which acts as a placeholder for the scene render graphs.
+Its inputs and outputs mark the buffers that each scene render graph may connect to.
+The scene render graphs start with an `InputStage` and end with an `OutputStage`.
+These represent the inputs and outputs of the parent `SceneProxyStage` respectively.
+By connecting to the input and output stage, a scene render graph subscribes to the buffers the `SceneProxyStage` makes available.
+
+A minimal scene graph can clear its viewport and render plots in one pass.
+
+```@example base_graph
 using Makie
-render_stage = Makie.PlotRenderStage()
+graph = Makie.RenderGraph()
+input = push!(graph, Makie.InputStage())
+clear = push!(graph, Makie.SceneClearStage())
+render = push!(graph, Makie.PlotRenderStage())
+output = push!(graph, Makie.OutputStage())
+Makie.connect!(graph, input, output)
+Makie.connect!(graph, clear, output)
+Makie.connect!(graph, render, output)
+graph
 ```
 
-```@example base_pipeline
-display_stage = Makie.DisplayStage()
-```
+The `connect!()` function connects buffers of two stages.
+The most verbose version `connect!(graph, stage1, name1, stage2, name2)` connects the output `name1` from `stage1` to the input `name2` in `stage2`.
+For convenience `connect!(graph, stage1, stage2, name)` connects buffers with `name1 = name2 = name` and `connect!(graph, stage1, stage2)` connects all buffers with matching names between the given stages.
 
-To add them to a render pipeline we first create it and then `push!()` the stages to it.
-Then we use `connect!()` to connect them.
+Use `graph[:StageName]` to access a uniquely named stage and edit its `attributes`.
 
-```@example base_pipeline
-pipeline = Makie.RenderGraph()
-push!(pipeline, render_stage)
-push!(pipeline, display_stage)
-Makie.connect!(pipeline, render_stage, display_stage)
-pipeline
-```
+Set `render_graph` in the Makie theme to set the default for each scene, or assign `scene.render_graph` before displaying a scene to override it.
 
-The `connect!()` function has various different methods.
-The one used here connects every output from `render_stage` to every input from `display_stage` with the same name.
-`connect!(pipeline, stage1, stage2, name)` can be used to connect just one output and input with matching name and `connect!(pipeline, stage1, name1, stage2, name2)` can be used to connect differently named outputs and inputs.
-Note as well that `push!(pipeline, stage)` return the `stage` which can simplify the pipeline setup a bit.
-
-To use our pipeline for rendering we need to pass it to the screen in GLMakie.
-This can be done with the `display(fig, render_pipeline = pipeline)` or
-
-```@figure base_pipeline backend=GLMakie
+```@figure base_graph backend=GLMakie
 using GLMakie
-GLMakie.activate!(render_pipeline = pipeline)
-GLMakie.activate!(render_pipeline = pipeline, px_per_unit = 1) # hide
+GLMakie.activate!(px_per_unit = 1) # hide
 
-f,a,p = scatter(Circle(Point2f(0), 1.2))
-mesh!(a, Circle(Point2f(0), 0.9))
-f
-```
-
-To return to the default pipeline we need to switch back to it:
-
-```@figure backend=GLMakie
-GLMakie.activate!(render_pipeline = Makie.default_pipeline())
-GLMakie.activate!(render_pipeline = Makie.default_pipeline(), px_per_unit = 1) # hide
-
-f,a,p = scatter(Circle(Point2f(0), 1.2))
-mesh!(a, Circle(Point2f(0), 0.9))
-f
+with_theme(render_graph = graph) do
+    f, a, p = scatter(Circle(Point2f(0), 1.2))
+    mesh!(a, Circle(Point2f(0), 0.9))
+    f
+end
 ```
 
 ## Backend Implementation of Stages
 
 For GLMakie to be able to use a `RenderStage` it needs to have a backend implementation.
 This implementation includes:
-- A struct inheriting from `GLMakie.GLRenderStage` representing the stage. For post processors this can usually be a `GLMakie.RenderPass` which contains a framebuffer and render object.
-- A `GLMakie.construct` method which sets up the render stage. This can be either:
-  - `GLMakie.construct(::Val{name}, screen, stage)` where `name` is the name of the respective stage.
-  - `GLMakie.construct(::Val{name}, screen, framebuffer, inputs, stage)` where the `framebuffer` includes all the outputs of the stage and `inputs` all the stage inputs.
-- A `GLMakie.run_stage!(screen, _, stage)` method which executes the stage. (`_` is currently unused.)
+- A struct inheriting from `GLMakie.GLRenderStage`. For post processors this can be a `GLMakie.RenderPass` holding a render object.
+- A `GLMakie.construct(::Val{name}, screen, inputs, stage)` method to set up the stage. `inputs` is a `Dict{Symbol, Any}` containing textures matching the inputs of the stage. This dict can be used as a uniform dict for the RenderObject the render stage may need.
+- A `GLMakie.run_stage(screen, framebuffer, scenes, stage, parent)` method to execute it. `parent` is the lowered stage and shares its attribute dictionary with the original stage. The runner binds the output framebuffer and sets glViewport and glScissor before calling it. For a scene render stage, the third argument is a single scene.
 
 Explaining everything that goes into these methods in detail is beyond the scope of section.
 Instead we return to the color tinting example and briefly explain what that implementation would look like.
@@ -125,7 +120,7 @@ Instead we return to the color tinting example and briefly explain what that imp
 ```@figure backend=GLMakie
 using Makie: N0f8
 
-function GLMakie.construct(::Val{:Tint}, screen, framebuffer, inputs, stage)
+function GLMakie.construct(::Val{:Tint}, screen, inputs, stage)
     # Create the shader that applies the color transformation.
     # For the vertex shader we can reuse "fullscreen.vert". It renders two
     # triangles covering the full screen and produces uv coordinates for full-
@@ -163,9 +158,8 @@ function GLMakie.construct(::Val{:Tint}, screen, framebuffer, inputs, stage)
     # as a vertex buffer.
 
     # We need two uniforms here, the color buffer representing the :color input
-    # of the stage and the color transform we have as an attribute. The former
-    # is already part of `inputs`, which can be expanded to include other
-    # uniforms. So we just add the color transform to it:
+    # of the stage and the color transform. The buffer is already in `inputs`,
+    # so we just add the transform:
     inputs[:color_transform] = stage.attributes[:color_transform]
 
     # We then create a RenderObject:
@@ -179,21 +173,12 @@ function GLMakie.construct(::Val{:Tint}, screen, framebuffer, inputs, stage)
     # 3. render(primitive, indices, instances, N_vertices) is called
     # 4. the postrender function runs
 
-    # With the finalized renderobject we create a renderpass. This just holds on
-    # to the framebuffer and render object
-    return GLMakie.RenderPass{:Tint}(framebuffer, robj)
+    return GLMakie.RenderPass{:Tint}(robj)
 end
 
 # This runs as a stage in the render loop for each frame
-function GLMakie.run_stage(screen, _, stage::GLMakie.RenderPass{:Tint})
-    # resize framebuffer to target size
-    resize!(stage.framebuffer, screen.framebuffer_manager.size)
-    # bind all color buffers in the framebuffer (here one color output)
-    GLMakie.set_draw_buffers(stage.framebuffer)
-    # Set the draw region to the full size of the framebuffer
-    wh = size(stage.framebuffer)
-    GLMakie.glViewport(0, 0, wh[1], wh[2])
-    # render the render object
+function GLMakie.run_stage(screen, framebuffer, scenes, stage::GLMakie.RenderPass{:Tint}, parent)
+    stage.robj[:color_transform] = parent.attributes[:color_transform]
     GLMakie.GLAbstraction.render(stage.robj)
     return
 end
@@ -202,31 +187,26 @@ tint_stage = Makie.RenderStage(
     :Tint,
     inputs = [:color => Makie.BufferFormat(4, N0f8)],
     outputs = [:color => Makie.BufferFormat(4, N0f8)],
-    color_transform = Observable(Makie.Mat3f(
+    color_transform = Makie.Mat3f(
         # sepia filter
         0.393, 0.349, 0.272,
         0.769, 0.686, 0.534,
         0.189, 0.168, 0.131
-    ))
+    )
 )
 
-pipeline = Makie.RenderGraph()
-render_stage = push!(pipeline, Makie.PlotRenderStage())
-push!(pipeline, tint_stage)
-display_stage = push!(pipeline, Makie.DisplayStage())
-Makie.connect!(pipeline, render_stage, tint_stage)
-Makie.connect!(pipeline, tint_stage, display_stage)
-Makie.connect!(pipeline, render_stage, display_stage, :objectid)
-Makie.connect!(pipeline, render_stage, display_stage, :depth)
+graph = Makie.RenderGraph()
+clear = push!(graph, Makie.ScreenClearStage())
+scenes = push!(graph, Makie.SceneProxyStage())
+push!(graph, tint_stage)
+display_stage = push!(graph, Makie.DisplayStage())
+Makie.connect!(graph, clear, scenes)
+Makie.connect!(graph, clear, tint_stage, :color)
+Makie.connect!(graph, scenes, tint_stage, :color)
+Makie.connect!(graph, tint_stage, display_stage, :color)
+Makie.connect!(graph, :objectid)
+Makie.connect!(graph, :depth)
 
-GLMakie.activate!(render_pipeline = pipeline)
-GLMakie.activate!(render_pipeline = pipeline, px_per_unit = 1) # hide
-
-f,a,p = image(Makie.loadasset("cow.png"))
-img = colorbuffer(f) # hide
-GLMakie.activate!(render_pipeline = Makie.default_pipeline()) # hide
-GLMakie.closeall() # hide
-scene = Scene() # hide
-image!(scene, -1..1, -1..1, img, orientation = (:up, :right)) # hide
-scene # hide
+update_theme!(GLMakie = (screen_render_graph = graph,))
+image(Makie.loadasset("cow.png"))
 ```

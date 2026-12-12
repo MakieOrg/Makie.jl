@@ -149,7 +149,7 @@ include("RenderObject.jl")
 # freeing
 
 # Note: can be called from scene finalizer, must not error or print unless to Core.stdout
-function free(x::T) where {T}
+function free(@nospecialize(x))
     # don't free if already freed (this should only be set by unsafe_free)
     clean_up_observables(x)
     x.id == 0 && return
@@ -166,7 +166,7 @@ end
 # robj indices could be a Julia type
 free(::Union{Nothing, Number}) = nothing
 
-function clean_up_observables(x::T) where {T}
+function clean_up_observables(@nospecialize(x::T)) where {T}
     return if hasfield(T, :observers)
         foreach(off, x.observers)
         empty!(x.observers)
@@ -176,5 +176,5 @@ end
 unsafe_free(x::GLProgram) = glDeleteProgram(x.id)
 unsafe_free(x::Shader) = glDeleteShader(x.id)
 unsafe_free(x::GLBuffer) = glDeleteBuffers(x.id)
-unsafe_free(x::Texture) = glDeleteTextures(x.id)
+unsafe_free(@nospecialize(x::Texture)) = glDeleteTextures(x.id)
 unsafe_free(x::GLVertexArray) = glDeleteVertexArrays(x.id)

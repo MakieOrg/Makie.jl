@@ -54,17 +54,14 @@ function delete_screen!(scene::Scene, screen::MakieScreen)
     return
 end
 
-function render_pipeline_compat!(target, source, defaults)
-    if haskey(source, :render_pipeline)
-        target[:render_pipeline] = source[:render_pipeline]
-    elseif any(in(keys(source)), (:ssao, :fxaa, :oit)) ||
-            (to_value(defaults[:render_pipeline]) == automatic)
-        ssao = to_value(get(source, :ssao, defaults[:ssao]))
-        fxaa = to_value(get(source, :fxaa, defaults[:fxaa]))
-        oit = to_value(get(source, :oit, defaults[:oit]))
-        target[:render_pipeline] = default_pipeline(; ssao, fxaa, oit)
+function resolve_screen_render_graph!(target, source, defaults)
+    if haskey(source, :screen_render_graph)
+        target[:screen_render_graph] = source[:screen_render_graph]
+    elseif haskey(source, :fxaa) || (defaults[:screen_render_graph] === automatic)
+        fxaa = get(source, :fxaa, defaults[:fxaa])
+        target[:screen_render_graph] = default_screen_render_graph(; fxaa)
     else
-        target[:render_pipeline] = to_value(defaults[:render_pipeline])
+        target[:screen_render_graph] = defaults[:screen_render_graph]
     end
     return
 end
@@ -74,7 +71,7 @@ function set_screen_config!(backend::Module, new_values)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
     bkeys = keys(backend_defaults)
     if key == :GLMakie
-        render_pipeline_compat!(backend_defaults, pairs(new_values), backend_defaults)
+        resolve_screen_render_graph!(backend_defaults, pairs(new_values), backend_defaults)
     end
     for (k, v) in pairs(new_values)
         if !(k in bkeys)
@@ -89,10 +86,10 @@ function merge_screen_config(::Type{Config}, _config::Dict) where {Config}
     backend = parentmodule(Config)
     key = nameof(backend)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
-    # To not deprecate ssao, fxaa, oit:
+    # Resolve the screen render graph from the fxaa setting when needed.
     if key == :GLMakie
         config = Dict{Symbol, Any}(_config)
-        render_pipeline_compat!(config, _config, backend_defaults)
+        resolve_screen_render_graph!(config, _config, backend_defaults)
     else
         config = _config
     end

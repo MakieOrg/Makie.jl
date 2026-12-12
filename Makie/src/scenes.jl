@@ -1,64 +1,10 @@
 """
-    struct SSAO
+    insert_scene!(screen, scene)
 
-Settings for Screen Space Ambient Occlusion.
-
-Screen Space Ambient Occlusion darkens corners and creases. To do this, each
-pixel samples depth values from its surrounding area and compares them to itself.
-The more samples are in front of the pixel, the more occluded it is. The
-occlusion information gets blurred with neighboring pixels before being applied
-to reduce aliasing.
-
-Settings:
-- `radius`: Controls the sample range, in world space units.
-- `bias`: Sets the minimum difference in depth required to treat a sample as
-    "in front". This is needed to differentiate smoothly curved surfaces from
-    corners and creases.
-- `blur`: Sets the range of blurring.
-
-Note: SSAO is only implemented in GLMakie and needs to be explicitly turned on
-with `GLMakie.activate!(ssao = true)`, `display(figure/scene, ssao = true)` or
-by setting the render pipeline to one that includes SSAO.
+Adds a newly created scene to a backend screen. This is not expected to add
+child scenes or plots.
 """
-struct SSAO
-    """
-    Sets the range of SSAO, i.e. how far away a sample point can be from the
-    point whose occlusion is getting calculated. This should be scaled to the
-    scene so that only nearby points are considered.
-    """
-    radius::Observable{Float32}
-
-    """
-    Sets the minimum difference in depth required for a pixel to be occluded.
-    Decreasing this will strengthen the occlusion effect but may also add
-    occlusion to smoothly varying surfaces.
-    """
-    bias::Observable{Float32}
-
-    """
-    Sets the (pixel) range of the blur applied to the occlusion texture to
-    decrease aliasing. Small `blur` will be faster, sharper and more aliased.
-    Large `blur` will be slower and smoother. Typically `blur = 2` is
-    a good compromise.
-    """
-    blur::Observable{Int32}
-end
-
-function Base.show(io::IO, ssao::SSAO)
-    println(io, "SSAO:")
-    println(io, "    radius: ", ssao.radius[])
-    println(io, "    bias:   ", ssao.bias[])
-    println(io, "    blur:   ", ssao.blur[])
-    return
-end
-
-function SSAO(; radius = nothing, bias = nothing, blur = nothing)
-    defaults = theme(nothing, :SSAO)
-    _radius = isnothing(radius) ? defaults.radius[] : radius
-    _bias = isnothing(bias) ? defaults.bias[] : bias
-    _blur = isnothing(blur) ? defaults.blur[] : blur
-    return SSAO(_radius, _bias, _blur)
-end
+insert_scene!(screen, scene) = nothing
 
 """
     Scene TODO document this
@@ -79,8 +25,20 @@ mutable struct Scene <: AbstractScene
     "The current pixel area of the Scene."
     viewport::Observable{Rect2i}
 
-    "Whether the scene should be cleared."
+    """
+    Controls whether a scene clears its viewport to the background color.
+    This will erase content from scenes that are behind this scene.
+    """
     clear::Observable{Bool}
+
+    """
+    Affects the render order of the scene by controlling the position it occupies
+    in `scene.parent.children`. A low z index (relative to sibling scenes) will
+    move the scene to the back (start of parent.children) and a high z index
+    will move it to the front (end of parent.children). Note that this only acts
+    when the Scene is constructed.
+    """
+    const zindex::Int64
 
     "The `Camera` associated with the Scene."
     camera::Camera
@@ -105,7 +63,14 @@ mutable struct Scene <: AbstractScene
 
     theme::Attributes
 
-    "Children of the Scene inherit its transformation."
+    """
+    Vector of child scenes.
+
+    Child scenes render on top of their parent in the order specified by this
+    vector. Child scenes are added to a parent by calling `Scene(parent, ...)`.
+    by `zindex` first and insertion order second. If a parent scene is set to
+    `visible = false`, all child scenes will be hidden.
+    """
     children::Vector{Scene}
 
     """
@@ -113,10 +78,27 @@ mutable struct Scene <: AbstractScene
     """
     current_screens::Vector{MakieScreen}
 
+    """
+    Controls how the scene renders in GLMakie.
+
+    More specifically, this defines the steps taken when a scene is rendered.
+    This includes clearing the rendered image within the scenes viewport, rendering
+    plots and applying post-processing effects.
+
+    The stages and connections in the render graph are considered constant after
+    initialization. If you want to modify them, build a modified render graph
+    outside the scene and create the scene (or modify the theme) with it.
+
+    Some render stages within the graph also carry `attributes`. These can
+    generally be changed at any time and will apply the next time a frame is
+    rendered. This includes, for example, weights of order independent
+    transparency (OIT) and screen space ambient occlusion (SSAO) settings.
+    """
+    const render_graph::RenderGraph
+
     # Attributes
     backgroundcolor::Observable{RGBAf}
     visible::Observable{Bool}
-    ssao::SSAO
     deregister_callbacks::Vector{Observables.ObserverFunction}
     compute::ComputeGraph
 
@@ -130,6 +112,7 @@ mutable struct Scene <: AbstractScene
             events::Events,
             viewport::Observable{Rect2i},
             clear::Observable{Bool},
+            zindex::Int64,
             camera::Camera,
             camera_controls::AbstractCamera,
             transformation::Transformation,
@@ -137,9 +120,9 @@ mutable struct Scene <: AbstractScene
             theme::Attributes,
             children::Vector{Scene},
             current_screens::Vector{MakieScreen},
+            render_graph::RenderGraph,
             backgroundcolor::Observable{RGBAf},
             visible::Observable{Bool},
-            ssao::SSAO,
             lights::Vector;
             deregister_callbacks = Observables.ObserverFunction[]
         )
@@ -149,6 +132,7 @@ mutable struct Scene <: AbstractScene
             events,
             viewport,
             clear,
+            zindex,
             camera,
             camera_controls,
             transformation,
@@ -158,15 +142,16 @@ mutable struct Scene <: AbstractScene
             theme,
             children,
             current_screens,
+            render_graph,
             backgroundcolor,
             visible,
-            ssao,
             deregister_callbacks,
             ComputeGraph(),
             DimConversions(),
             false,
             nothing
         )
+        add_input!(scene.compute, :is3D, is3D(camera_controls))
         add_camera_computation!(scene.compute, scene)
         add_light_computation!(scene.compute, scene, lights)
         add_input!(scene.compute, :transform_func, transformation.transform_func)
@@ -177,6 +162,7 @@ mutable struct Scene <: AbstractScene
                 scene.isclosed = true
             end
         end
+
         # Only finalize the root scene!
         # Children can not go out of scope without their parent being finalized
         if isnothing(parent)
@@ -187,8 +173,33 @@ mutable struct Scene <: AbstractScene
                     @error "Error while freeing scene" exception = (e, catch_backtrace())
                 end
             end
+        else
+            idx = length(parent.children)
+            while idx > 0 && parent.children[idx].zindex > zindex
+                idx -= 1
+            end
+            insert!(parent.children, idx + 1, scene)
         end
+
+        # May require parent to know about this scene
+        for screen in scene.current_screens
+            Base.invokelatest(insert_scene!, screen, scene)
+        end
+
         return scene
+    end
+end
+
+function Base.setproperty!(x::Scene, f::Symbol, v)
+    ty = fieldtype(Scene, f)
+    if ty <: Observable
+        # Yikes, Base calls convert which wraps the type as an Observable and
+        # replaces the existing one instead of updating it.
+        return getfield(x, f)[] = v
+    else
+        # do what Base does
+        val = v isa ty ? v : convert(ty, v)
+        return setfield!(x, f, val)
     end
 end
 
@@ -279,6 +290,7 @@ function Scene(;
         viewport::Union{Observable{Rect2i}, Nothing} = nothing,
         events::Events = Events(),
         clear::Union{Automatic, Observable{Bool}, Bool} = automatic,
+        zindex::Int64 = 0,
         transform_func = identity,
         camera::Union{Function, Camera, Nothing} = nothing,
         camera_controls::AbstractCamera = EmptyCamera(),
@@ -288,7 +300,6 @@ function Scene(;
         current_screens::Vector{MakieScreen} = MakieScreen[],
         parent = nothing,
         visible = Observable(true),
-        ssao = SSAO(),
         lights = automatic,
         theme = Attributes(),
         deregister_callbacks = Observables.ObserverFunction[],
@@ -351,10 +362,25 @@ function Scene(;
     else
         clear = convert(Observable{Bool}, clear)
     end
+
+    render_graph = let
+        x = to_value(m_theme[:render_graph])
+        if x isa RenderGraph
+            x
+        else
+            default_render_graph(;
+                ssao = to_value(m_theme[:ssao]), oit = to_value(m_theme[:oit]),
+                ssao_attributes = to_value(m_theme[:ssao_attributes]),
+                oit_attributes = to_value(m_theme[:oit_attributes]),
+            )
+        end
+    end
+
     scene = Scene(
-        parent, events, scene_viewport, clear, cam, camera_controls,
+        parent, events, scene_viewport, clear,
+        zindex, cam, camera_controls,
         transformation, plots, m_theme,
-        children, current_screens, bg, visible, ssao, _lights;
+        children, current_screens, render_graph, bg, visible, _lights;
         deregister_callbacks = deregister_callbacks
     )
     camera isa Function && camera(scene)
@@ -429,8 +455,6 @@ function Scene(
             error("viewport must be an Observable{Rect2} or a Rect2")
         end
     end
-    push!(parent.children, child)
-    child.parent = parent
     return child
 end
 
@@ -521,18 +545,31 @@ function free(scene::Scene)
     return
 end
 
+function Base.delete!(scene::Scene)
+    empty!(scene)
+    # empty! only removes child scenes from screens, the scene itself must go as well
+    for screen in reverse(scene.current_screens)
+        delete!(screen, scene)
+    end
+    empty!(scene.current_screens)
+    return
+end
+
+# TODO: Shouldn't empty just remove content from the given scene, rather than
+# resetting everything and removing the scene from its parent?
 function Base.empty!(scene::Scene; reset_theme = true)
-    foreach(empty!, copy(scene.children))
+    foreach(delete!, reverse(scene.children))
 
     empty!(scene.onplot[])
     notify(scene.onplot)
 
-    # clear plots of this scene
-    for plot in copy(scene.plots)
+    # clear plots of this scene, newest first so that removing their compute
+    # edges from the scene graph finds them at the end of the dependents
+    for plot in reverse(scene.plots)
         delete!(scene, plot)
     end
 
-    # clear all child scenes
+    # remove this scene from parent
     if !isnothing(scene.parent)
         filter!(x -> x !== scene, scene.parent.children)
     end
@@ -556,6 +593,7 @@ function Base.empty!(scene::Scene; reset_theme = true)
         Observables.off(obsfunc)
     end
     empty!(scene.deregister_callbacks)
+
     return nothing
 end
 
@@ -598,6 +636,12 @@ function free(plot::AbstractPlot)
     return
 end
 
+function disconnect!(plot::AbstractPlot)
+    foreach(disconnect!, Iterators.reverse(plot.plots))
+    ComputePipeline.disconnect!(plot.attributes)
+    return
+end
+
 # Note: can be called from scene finalizer
 function Base.delete!(scene::Scene, plot::AbstractPlot)
     filter!(x -> x !== plot, scene.plots)
@@ -607,10 +651,12 @@ function Base.delete!(scene::Scene, plot::AbstractPlot)
         notify(scene.onplot)
     end
 
-    # Remove references to the plot compute graph from any parent compute graph.
-    # (E.g. the scene compute graph)
-    # This is meant to make the plot graph GC-able.
-    ComputePipeline.disconnect!(plot.attributes)
+    # Disconnect the ComputeGraphs of the plot and all of its children (recursive)
+    # from any other ComputeGraph so that they can be garbage collected. The other
+    # ComputeGraphs could just be this scene (e.g. camera matrices) but could also
+    # include other plots, scenes, blocks, or any other ComputeGraph.
+    # (Not disconnecting children may lead to them not being GC-able.)
+    disconnect!(plot)
 
     # TODO, if we want to delete a subplot of a plot,
     # It won't be in scene.plots directly, but will still be deleted
@@ -685,6 +731,7 @@ cameracontrols(scene::SceneLike) = cameracontrols(scene.parent)
 
 function cameracontrols!(scene::Scene, cam)
     scene.camera_controls = cam
+    scene.compute.is3D = is3D(cam)
     return cam
 end
 cameracontrols!(scene::SceneLike, cam) = cameracontrols!(parent(scene), cam)
@@ -837,4 +884,59 @@ function collect_atomic_plots(scene::Scene, plots = AbstractPlot[]; is_atomic_pl
     collect_atomic_plots(scene.plots, plots; is_atomic_plot = is_atomic_plot)
     collect_atomic_plots(scene.children, plots; is_atomic_plot = is_atomic_plot)
     return plots
+end
+
+"""
+    collect_scenes(scene)
+
+Collects `scene` and all its child scenes in a Vector following back to front
+order.
+"""
+function collect_scenes(scene; skip_invisible = false)
+    return collect_scenes!(push!, Scene[], scene; skip_invisible)
+end
+
+"""
+    collect_scenes!([push_callback = push!], buffer, scene)
+
+Successively calls `push_callback(buffer, s::Scene)` to add `scene` and all
+its child scenes to `buffer` in back to front order.
+"""
+function collect_scenes!(buffer, scene; skip_invisible = false)
+    return collect_scenes!(push!, buffer, scene; skip_invisible)
+end
+
+function collect_scenes!(push_scene_cb!, buffer, scene; skip_invisible = false)
+    # collect scenes in back to front order
+    skip_invisible && !scene.visible[] && return buffer
+    push_scene_cb!(buffer, scene)
+    for child in scene.children
+        collect_scenes!(push_scene_cb!, buffer, child; skip_invisible)
+    end
+    return buffer
+end
+
+"""
+    find_previous_scene(scene)
+
+Returns the scene that should render immediately before `scene` assuming depth
+first ordering.
+"""
+function find_previous_scene(scene::Scene)
+    _parent = parent(scene)
+    idx = findfirst(x -> x === scene, _parent.children)
+    if idx === 1
+        # No sibling that render after the parent and before this scene, so
+        # the parent scene is immediately behind this
+        return _parent
+    else
+        # There exists a sibling that renders before `scene` and after
+        # `scene.parent`. We need to find the last scene that renders in the
+        # sibling tree, i.e.:
+        previous = _parent.children[idx - 1]
+        while !isempty(previous.children)
+            previous = last(previous.children)
+        end
+        return previous
+    end
 end
