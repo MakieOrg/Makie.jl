@@ -93,6 +93,45 @@ end
     @test p.scaled_colorrange[] == Vec2f(0, 1)
 end
 
+@testset "arrows2d with Cycled colors" begin
+    points = [Point2f(0, 0), Point2f(0, 0.5)]
+    directions = [Vec2f(1, 0.2), Vec2f(0.8, -0.1)]
+
+    f, a, p = arrows2d(points, directions, color = Cycled(1))
+    cpalette = a.scene.theme.palette[:color][]
+    @test p.resolved_tailcolor[] == cpalette[1]
+    @test p.resolved_shaftcolor[] == cpalette[1]
+    @test p.resolved_tipcolor[] == cpalette[1]
+    @test p.calculated_tailcolor[] == cpalette[1]
+    @test p.calculated_shaftcolor[] == cpalette[1]
+    @test p.calculated_tipcolor[] == cpalette[1]
+
+    p.color = :red
+    @test p.resolved_shaftcolor[] == :red
+    p.color = Cycled(2)
+    @test p.resolved_shaftcolor[] == cpalette[2]
+
+    f, a, p = arrows2d(
+        points, directions,
+        color = :black, tailcolor = Cycled(3), shaftcolor = Cycled(1), tipcolor = Cycled(2)
+    )
+    @test p.resolved_tailcolor[] == cpalette[3]
+    @test p.resolved_shaftcolor[] == cpalette[1]
+    @test p.resolved_tipcolor[] == cpalette[2]
+    @test p.calculated_tailcolor[] == cpalette[3]
+    @test p.calculated_shaftcolor[] == cpalette[1]
+    @test p.calculated_tipcolor[] == cpalette[2]
+
+    explicit_colors = [:red, :blue]
+    f, a, p = arrows2d(points, directions, color = explicit_colors)
+    @test p.resolved_tailcolor[] == explicit_colors
+    @test p.resolved_shaftcolor[] == explicit_colors
+    @test p.resolved_tipcolor[] == explicit_colors
+    @test p.calculated_tailcolor[] == to_color.(explicit_colors)
+    @test p.calculated_shaftcolor[] == to_color.(explicit_colors)
+    @test p.calculated_tipcolor[] == to_color.(explicit_colors)
+end
+
 @testset "arrows2d legend" begin
     # https://github.com/MakieOrg/Makie.jl/issues/4873 (2D part)
     # https://github.com/MakieOrg/Makie.jl/issues/5780
