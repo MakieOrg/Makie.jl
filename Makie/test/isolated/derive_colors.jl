@@ -27,7 +27,7 @@
         @test blue(c.accent_subtle) ≈ 0.94 atol = 0.02
     end
 
-    @testset "dark background flips gray pole and inverts neutrals" begin
+    @testset "dark background selects white contrast and inverts neutrals" begin
         # Pure-black background is a corner case: Oklab L just above 0 still
         # maps to a very small sRGB value because of sRGB's gamma curve. The
         # ordering should still be background < surface_subtle < surface
@@ -50,9 +50,9 @@
         @test red(c2.text_muted) ≈ 0.44 atol = 0.02
     end
 
-    @testset "explicit gray override biases neutrals toward its hue" begin
+    @testset "explicit contrast color biases neutrals toward its hue" begin
         warm = RGBf(0.5, 0.3, 0.2)
-        c = derive_colors(gray = warm)
+        c = derive_colors(contrast = warm)
         @test c.text == warm
         # The Oklab mix at weight 0.06 pulls slightly off pure neutral toward
         # the warm pole; check that the result is biased correctly (R > G > B).

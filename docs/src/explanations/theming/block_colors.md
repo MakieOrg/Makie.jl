@@ -29,21 +29,20 @@ hover = `accent_subtle`, active/checked/focused = `accent`.
 ## Deriving a scheme from a few colours
 
 In practice, you don't set all nine roles by hand. The helper
-[`Makie.derive_colors`](@ref) takes three inputs — an accent colour, a
-"contrast pole" gray, and the background — and computes the full nine-role
-scheme so every neutral and accent step is consistent with your choices.
+[`Makie.derive_colors`](@ref) builds the full scheme from an accent colour,
+a contrast colour, and a background colour.
 
 ```julia
-Makie.derive_colors(; accent, gray = automatic, background = :white)
+Makie.derive_colors(; accent, contrast = automatic, background = :white)
 ```
 
 - `accent` — the primary accent colour, used for active/checked/focused states.
-- `gray` — the colour that gets mixed with `background` to produce neutrals.
+- `contrast` — the text colour and the colour mixed with `background` to produce neutrals.
   `automatic` picks pure black on light backgrounds and pure white on dark
   ones; pass a tinted near-black (or near-white) to bias every neutral towards
   that hue.
-- `background` — the canvas background; its luminance also selects the default
-  contrast pole when `gray = automatic`.
+- `background` — the canvas background. Its luminance selects the contrast
+  colour when `contrast = automatic`.
 
 Makie's built-in theme keeps the traditional widget fills and borders. Use
 `derive_colors` to generate a custom scheme.
@@ -96,15 +95,14 @@ acc  = RGBf(0.70, 0.36, 0.18)        # terracotta
 with_theme(
     backgroundcolor = bg,
     textcolor = warm,
-    colors = Makie.derive_colors(accent = acc, gray = warm, background = bg),
+    colors = Makie.derive_colors(accent = acc, contrast = warm, background = bg),
 ) do
     widget_showcase()
 end
 ```
 
-Because `gray` is set to a brown-leaning near-black, every derived neutral
-(`surface`, `surface_subtle`, `border`, `text_muted`) is also brown-tinted —
-the whole UI carries the warmth, not just the accent.
+The brown-leaning `contrast` colour tints `surface`, `surface_subtle`, `border`,
+and `text_muted`.
 
 ## A dark, greenish theme
 
@@ -116,15 +114,14 @@ acc   = RGBf(0.40, 0.85, 0.55)       # vibrant green accent
 with_theme(
     backgroundcolor = bg,
     textcolor = light,
-    colors = Makie.derive_colors(accent = acc, gray = light, background = bg),
+    colors = Makie.derive_colors(accent = acc, contrast = light, background = bg),
 ) do
     widget_showcase()
 end
 ```
 
-When the background is dark, `gray = automatic` already picks a near-white
-contrast pole; here we override it to a pale green so the neutral steps pull
-slightly green rather than pure gray.
+On a dark background, `contrast = automatic` picks white. This example uses
+pale green to give the derived neutrals a green tint.
 
 ## Overriding a single role
 

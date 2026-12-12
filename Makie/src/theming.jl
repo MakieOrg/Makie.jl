@@ -35,7 +35,7 @@ _relative_luminance(c) = 0.2126f0 * red(c) + 0.7152f0 * green(c) + 0.0722f0 * bl
 
 """
     derive_colors(; accent = Makie.DEFAULT_ACCENT_COLOR,
-                    gray = automatic,
+                    contrast = automatic,
                     background = :white)
 
 Derive a complete set of UI role colors from a small set of user inputs. The
@@ -44,44 +44,43 @@ from via the theme's nested `colors` block.
 
 Inputs:
 - `accent`: primary accent color used for active, checked, and focused states.
-- `gray`: the "contrast pole" mixed with `background` to produce neutrals.
+- `contrast`: the text color and the color mixed with `background` to produce neutrals.
   `automatic` picks pure black for light backgrounds and pure white for dark
   ones. Pass a tinted color (e.g. a slightly warm dark) to bias all neutrals
   toward that hue.
 - `background`: the canvas background. Its luminance also selects the default
-  contrast pole when `gray = automatic`.
+  color when `contrast = automatic`.
 
 Returns roles: `background`, `surface`, `surface_subtle`, `border`, `text`,
 `text_muted`, `text_on_accent`, `accent`, `accent_subtle`. State conventions
 across Blocks: idle uses `surface`, hover uses `accent_subtle`, and
 active/checked/focused uses `accent`.
 
-Mixing happens in Oklab so equal weights between `background` and `gray`/
+Mixing happens in Oklab so equal weights between `background` and `contrast`/
 `accent` give perceptually-even steps. The weights are picked to give a
 familiar light-mode appearance (≈92% surface, ≈74% border, ≈50% muted text)
-while remaining well-balanced when `gray` or `background` is tinted.
+while remaining well-balanced when `contrast` or `background` is tinted.
 """
 function derive_colors(;
         accent = DEFAULT_ACCENT_COLOR,
-        gray = automatic,
+        contrast = automatic,
         background = :white,
     )
     bg = RGBf(to_color(background))
     a = RGBf(to_color(accent))
     auto_pole = _relative_luminance(bg) >= 0.5f0 ? RGBf(0, 0, 0) : RGBf(1, 1, 1)
-    g = RGBf(to_color(default_automatic(gray, auto_pole)))
+    contrasting_color = RGBf(to_color(default_automatic(contrast, auto_pole)))
 
-    # Text on an accent fill must contrast with the accent itself, not with the
-    # page background — pick by accent luminance regardless of `gray`.
+    # Pick the text color on an accent fill by the accent's luminance.
     text_on_accent = _relative_luminance(a) >= 0.5f0 ? RGBf(0, 0, 0) : RGBf(1, 1, 1)
 
     return (
         background = bg,
-        surface = lerp_oklab(bg, g, 0.06),
-        surface_subtle = lerp_oklab(bg, g, 0.03),
-        border = lerp_oklab(bg, g, 0.2),
-        text = g,
-        text_muted = lerp_oklab(bg, g, 0.4),
+        surface = lerp_oklab(bg, contrasting_color, 0.06),
+        surface_subtle = lerp_oklab(bg, contrasting_color, 0.03),
+        border = lerp_oklab(bg, contrasting_color, 0.2),
+        text = contrasting_color,
+        text_muted = lerp_oklab(bg, contrasting_color, 0.4),
         text_on_accent = text_on_accent,
         accent = a,
         accent_subtle = lerp_oklab(bg, a, 0.45),
