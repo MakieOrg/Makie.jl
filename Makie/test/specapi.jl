@@ -186,6 +186,7 @@ struct UsedAttributesStairs
 end
 
 Makie.used_attributes(::Type{<:Stairs}, h::UsedAttributesStairs) = (:clamp_bincounts,)
+Makie.add_documented_attribute!(Stairs, :clamp_bincounts, false)
 function Makie.convert_arguments(P::Type{<:Stairs}, h::UsedAttributesStairs; clamp_bincounts = false)
     return convert_arguments(P, h.a, h.b)
 end

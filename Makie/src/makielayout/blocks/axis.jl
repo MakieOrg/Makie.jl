@@ -126,9 +126,17 @@ function initialize_block!(ax::Axis; palette = nothing)
     elements = Dict{Symbol, Any}()
     ax.elements = elements
 
+    # Keep images correctly oriented regardless of the initial yreversed setting
+    # by adjusting the theme they inherit they orientation setting from. This
+    # plays together with axis hints which set `yreversed = true` when creating
+    # and Axis through `image(...)`.
+    default_image_orientation = ax.yreversed[]::Bool ? (:down, :right) : (:up, :right)
+
     scene = Scene(
-        ax.blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false
+        ax.blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false,
+        image_orientation = default_image_orientation
     )
+
     bg_scene = Scene(
         ax.blockscene, camera = campixel!, viewport = scene.viewport,
         clear = map(c -> alpha(to_color(c)) == 1, ax.backgroundcolor),
