@@ -62,7 +62,7 @@ end
 @reference_test "image" begin
     fig = Figure()
     image(fig[1, 1], Makie.logo(), axis = (; aspect = DataAspect()))
-    image(fig[1, 2], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
+    image(fig[2, 1], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
     fig
 end
 
