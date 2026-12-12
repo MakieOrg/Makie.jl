@@ -133,7 +133,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     default_image_orientation = ax.yreversed[]::Bool ? (:down, :right) : (:up, :right)
 
     scene = Scene(
-        blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false,
+        ax.blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false,
         image_orientation = default_image_orientation
     )
 
