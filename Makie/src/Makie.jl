@@ -475,7 +475,7 @@ export viewport, plots, cameracontrols, cameracontrols!, camera, events
 export to_world
 
 # picking + interactive use cases + events
-export mouseover, onpick, pick, Events, Keyboard, Mouse, is_mouseinside
+export mouseover, onpick, pick, Events, Keyboard, Mouse, is_mouseinside, is_mouse_target
 export ispressed, Exclusively
 export content_scene, add_tab!, remove_tab!, set_tab!
 export connect_screen

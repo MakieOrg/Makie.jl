@@ -121,7 +121,7 @@ end
 ```
 """
 function addmouseevents!(scene, elements...; priority = 1)
-    is_mouse_over_relevant_area() = is_mouseinside(scene; interactive = true) &&
+    is_mouse_over_relevant_area() = is_mouse_target(scene) &&
         (isempty(elements) || mouseover(scene, elements...))
     return _addmouseevents!(scene, is_mouse_over_relevant_area, Makie.mouseposition_px, priority)
 end
@@ -133,7 +133,7 @@ function addmouseevents!(scene, bbox::Observables.AbstractObservable{<:Rect2}; p
     # bboxes as soon as the blockscene inherits an offset viewport (e.g. for
     # a widget placed inside a ScrollArea/Tabs content scene).
     global_mouseposition_px(scene) = Point2f(events(scene).mouseposition[])
-    is_mouse_over_relevant_area() = global_mouseposition_px(scene) in bbox[] && is_mouseinside(scene; interactive = true)
+    is_mouse_over_relevant_area() = global_mouseposition_px(scene) in bbox[] && is_mouse_target(scene)
     return _addmouseevents!(scene, is_mouse_over_relevant_area, global_mouseposition_px, priority)
 end
 

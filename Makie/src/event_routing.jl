@@ -34,8 +34,8 @@ must be visible. If a visible scene with `captures_mouse = true` covers the mous
 only that scene, its ancestors, and its descendants receive input.
 
 Scenes that share events keep their normal listener priorities. Use
-`is_mouseinside(scene; interactive = true)` to also test the pointer position
-against the scene's clipped viewport.
+[`is_mouse_target`](@ref) to also test the pointer position against the scene's
+clipped viewport.
 """
 function receives_events(scene::Scene)
     scene_visible(scene) || return false
@@ -60,16 +60,27 @@ function on_scene_hide(f, scene::Scene)
 end
 
 """
-    is_mouseinside(scene; interactive = false) -> Bool
+    is_mouseinside(scene; clip = true) -> Bool
 
-Return whether the mouse is inside the scene's viewport. With `interactive = true`,
-also apply ancestor clipping and check whether visibility and event routing
-allow the scene to receive input.
+Return whether the mouse is inside the scene's viewport after clipping it to its
+ancestors. Pass `clip = false` to check the scene's full viewport. Use
+[`is_mouse_target`](@ref) to also test whether the scene can handle mouse input.
 """
-is_mouseinside(x; interactive::Bool = false) = is_mouseinside(get_scene(x); interactive)
-function is_mouseinside(scene::Scene; interactive::Bool = false)
+is_mouseinside(x; clip::Bool = true) = is_mouseinside(get_scene(x); clip)
+function is_mouseinside(scene::Scene; clip::Bool = true)
     position = Vec(scene.events.mouseposition[])
-    interactive || return position in viewport(scene)[]
-    clip = effective_clip(scene)
-    return all(>(0), widths(clip)) && position in clip && receives_events(scene)
+    clip || return position in viewport(scene)[]
+    rect = effective_clip(scene)
+    return all(>(0), widths(rect)) && position in rect
 end
+
+"""
+    is_mouse_target(scene) -> Bool
+
+Return whether the scene can handle mouse input at the current pointer position.
+The pointer must be inside the scene's clipped viewport, the scene and its
+ancestors must be visible, and any scene capturing the mouse must allow input to
+reach it. Multiple scenes can be eligible, including a parent and its child.
+"""
+is_mouse_target(x) = is_mouse_target(get_scene(x))
+is_mouse_target(scene::Scene) = is_mouseinside(scene; clip = true) && receives_events(scene)

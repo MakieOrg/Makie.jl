@@ -315,7 +315,7 @@ function initialize_block!(card::Card)
     on(blockscene, blockscene.events.mousebutton; priority = 55) do ev
         (ev.button === Mouse.left && ev.action === Mouse.press) || return Consume(false)
         card.visible[] || return Consume(false)
-        is_mouseinside(blockscene; interactive = true) || return Consume(false)
+        is_mouse_target(blockscene) || return Consume(false)
         pos = Point2f(blockscene.events.mouseposition[])
         pos in headerrect[] || return Consume(false)
         # The accessory cell belongs to whatever the user put there — a press

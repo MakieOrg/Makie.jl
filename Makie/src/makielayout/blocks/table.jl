@@ -575,14 +575,14 @@ function initialize_block!(t::Table)
                 return Consume(true)
             elseif butt.button == Mouse.left && butt.action == Mouse.release
                 drag[] = nothing
-                set_scrollbar_active!(is_mouseinside(scene; interactive = true) && scrollbar_part(geometry, mp) !== :none)
+                set_scrollbar_active!(is_mouse_target(scene) && scrollbar_part(geometry, mp) !== :none)
                 return Consume(true)
             else
                 return Consume(true)
             end
         end
 
-        if !is_inside_table(plot, mp) || !is_mouseinside(scene; interactive = true)
+        if !is_inside_table(plot, mp) || !is_mouse_target(scene)
             if was_inside[]
                 was_inside[] = false
                 update!(attr; hovered_row = 0, hovered_cell = (0, 0))
@@ -681,7 +681,7 @@ function initialize_block!(t::Table)
     # whole rows. At either end the scroll is left to whatever lies beneath.
     wheel = Ref(0.0)
     on(scene, e.scroll; priority = 62) do (_, y)
-        (is_mouseinside(scene; interactive = true) && is_inside_table(plot, Point2f(e.mouseposition[]))) ||
+        (is_mouse_target(scene) && is_inside_table(plot, Point2f(e.mouseposition[]))) ||
             return Consume(false)
         sign(wheel[]) == -sign(y) && (wheel[] = 0.0)
         wheel[] += t.scroll_speed[] * y

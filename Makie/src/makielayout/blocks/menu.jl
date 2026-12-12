@@ -339,7 +339,7 @@ function initialize_block!(m::Menu; default = 1)
         is_inside_menuscene = false
         consume = false
 
-        if Makie.is_mouseinside(menuscene; interactive = true) # the whole scene containing all options
+        if Makie.is_mouse_target(menuscene) # the whole scene containing all options
             is_inside_menuscene = true
             # Is inside the expanded menu selection (the polys cover the whole
             # selectable area and are in pixel space relative to menuscene)
@@ -364,7 +364,7 @@ function initialize_block!(m::Menu; default = 1)
             # (use position because selectionpoly is in blockscene). Like the
             # other blocks (`addmouseevents!`), only react where the events
             # reach blockscene: a Modal over the menu covers its button.
-            if position in selectionpoly.converted[][1] && is_mouseinside(blockscene; interactive = true)
+            if position in selectionpoly.converted[][1] && is_mouse_target(blockscene)
                 # If over, we either click it to open/close the menu, or we just hover it
                 is_over_button = true
                 was_inside_button[] = true
@@ -414,7 +414,7 @@ function initialize_block!(m::Menu; default = 1)
     end
 
     on(blockscene, menuscene.events.scroll; priority = 61) do (x, y)
-        if is_mouseinside(menuscene; interactive = true)
+        if is_mouse_target(menuscene)
             t = translation(menuscene)[]
             # Hack to differentiate mousewheel and trackpad scrolling
             step = m.scroll_speed[] * y

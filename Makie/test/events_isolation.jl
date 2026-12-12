@@ -15,8 +15,8 @@ using Test
 
     # Isolation is by visibility: only the active tab is visible, and a hidden
     # scene is inert to the event router (`receives_events` short-circuits on
-    # `visible[] == false`). Handlers that guard on `receives_events` /
-    # `is_mouseinside(; interactive = true)` therefore fire only for the active tab.
+    # `visible[] == false`). Handlers that guard on `receives_events` or
+    # `is_mouse_target` therefore fire only for the active tab.
     t.active[] = 1
     @test s1.visible[] == true
     @test s2.visible[] == false
@@ -45,8 +45,8 @@ end
     @test child.visible[] == true                 # own flag untouched
     @test Makie.scene_visible(child) == false     # but hidden through its parent
     @test receives_events(child) == false
-    @test Makie.is_mouseinside(child)
-    @test !Makie.is_mouseinside(child; interactive = true)
+    @test is_mouseinside(child)
+    @test !is_mouse_target(child)
 
     container.visible[] = true
     @test receives_events(child) == true
@@ -209,10 +209,22 @@ end
     child = Scene(parent; viewport = Rect2i(200, 200, 100, 100))
     e = events(root)
     e.mouseposition[] = (275.0, 275.0)
-    @test Makie.is_mouseinside(child)
-    @test !Makie.is_mouseinside(child; interactive = true)
+    @test is_mouseinside(child; clip = false)
+    @test !is_mouseinside(child)
+    @test receives_events(child)
+    @test !is_mouse_target(child)
+
     e.mouseposition[] = (225.0, 225.0)
-    @test Makie.is_mouseinside(child; interactive = true)
+    @test is_mouseinside(child)
+    @test is_mouse_target(child)
+    @test is_mouse_target(parent)
+
+    # Touching viewport edges leave a zero-width intersection.
+    parent.viewport[] = Rect2i(50, 50, 150, 200)
+    e.mouseposition[] = (200.0, 225.0)
+    @test is_mouseinside(child; clip = false)
+    @test !is_mouseinside(child)
+    @test !is_mouse_target(child)
 end
 
 @testset "Modal blocks pointer input without changing containment" begin
@@ -223,12 +235,15 @@ end
     e.mouseposition[] = (20.0, 20.0)
     @test receives_events(sibling)
     open!(modal)
-    @test Makie.is_mouseinside(sibling)
-    @test !Makie.is_mouseinside(sibling; interactive = true)
+    @test is_mouseinside(sibling)
+    @test !is_mouse_target(sibling)
+    @test is_mouse_target(modal.overlay)
+    @test is_mouse_target(f)
     @test !receives_events(sibling)
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
     @test !modal.open[]
     @test receives_events(sibling)
+    @test is_mouse_target(sibling)
 end
 
 @testset "A Modal covers the button of a Menu below it" begin

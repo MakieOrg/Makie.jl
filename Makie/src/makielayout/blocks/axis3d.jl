@@ -263,7 +263,7 @@ function initialize_block!(ax::Axis3)
     setfield!(ax, :keysevents, keysevents)
 
     on(scene, scene.events.scroll) do s
-        if is_mouseinside(scene; interactive = true)
+        if is_mouse_target(scene)
             ax.scrollevents[] = ScrollEvent(s[1], s[2])
             return Consume(true)
         end

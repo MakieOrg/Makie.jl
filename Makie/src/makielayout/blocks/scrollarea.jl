@@ -26,8 +26,7 @@ function initialize_block!(sa::ScrollArea)
     is_visible = lift(identity, blockscene, sa.visible)
 
     # Share the parent's `Events`: the scene-stacking event router
-    # (`receives_events`, honored by `is_mouseinside(; interactive = true)`/`addmouseevents!`) keeps
-    # hidden subtrees inert, so no separate `Events`/event forwarding is needed.
+    # keeps hidden subtrees inert through `is_mouse_target` and `addmouseevents!`.
     scene = Scene(blockscene; camera = campixel!, viewport = content_area, visible = is_visible, clear = false)
     sa.scene = scene
 
@@ -112,11 +111,11 @@ function initialize_block!(sa::ScrollArea)
     # Wheel scrolling runs below the default priority so an inner block (e.g.
     # an Axis zoom-on-scroll handler at priority 0) gets the event first; the
     # area only scrolls when nothing else consumed. Since the events are shared
-    # with the parent, it also checks `is_mouseinside(scene; interactive = true)` so stacked areas
+    # with the parent, it also checks `is_mouse_target(scene)` so stacked areas
     # don't all scroll on every wheel event.
     on(blockscene, scene.events.scroll; priority = -1) do (dx, dy)
         sa.scrollable[] || return Consume(false)
-        is_mouseinside(scene; interactive = true) || return Consume(false)
+        is_mouse_target(scene) || return Consume(false)
         cs = sa.contentsize[]
         ca = scene.viewport[]
         vw, vh = Float32.(widths(ca))
@@ -152,7 +151,7 @@ function initialize_block!(sa::ScrollArea)
             drag_state[] = nothing
         end
         is_visible[] || return Consume(false)
-        _, hovered = is_mouseinside(scene; interactive = true) ? bar_at(pos) : (:none, nothing)
+        _, hovered = is_mouse_target(scene) ? bar_at(pos) : (:none, nothing)
         dragged = isnothing(drag_state[]) ? nothing : drag_state[][1]
         for (bar, thumb_color) in ((vbar, vthumb_color), (hbar, hthumb_color))
             active = bar === hovered || bar === dragged
@@ -165,7 +164,7 @@ function initialize_block!(sa::ScrollArea)
     end
 
     on(blockscene, blockscene.events.mousebutton; priority = 60) do ev
-        if ev.button == Mouse.left && ev.action == Mouse.press && is_mouseinside(scene; interactive = true)
+        if ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(scene)
             pos = blockscene.events.mouseposition[]
             part, bar = bar_at(pos)
             if part === :thumb

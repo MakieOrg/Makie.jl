@@ -115,11 +115,11 @@ function initialize_block!(m::Modal)
     # on the shared events; inert while closed.
     e = events(blockscene)
     on(blockscene, e.mouseposition; priority = 90) do mp
-        close_hovered[] = is_mouseinside(overlay; interactive = true) && Point2f(mp) in close_rect[]
+        close_hovered[] = is_mouse_target(overlay) && Point2f(mp) in close_rect[]
         return Consume(false)
     end
     on(blockscene, e.mousebutton; priority = 90) do ev
-        (ev.button == Mouse.left && ev.action == Mouse.press && is_mouseinside(overlay; interactive = true)) || return Consume(false)
+        (ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(overlay)) || return Consume(false)
         mp = Point2f(e.mouseposition[])
         if mp in close_rect[]
             close!(m)

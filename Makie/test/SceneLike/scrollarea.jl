@@ -19,7 +19,7 @@ end
     e = events(f)
     center(b) = Tuple(Makie.origin(b) .+ widths(b) ./ 2)
     e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
-    @test !Makie.is_mouseinside(last(buttons).blockscene; interactive = true)
+    @test !is_mouse_target(last(buttons).blockscene)
 
     area.visible = false
     @test first(buttons).blockscene.visible[]
@@ -31,7 +31,7 @@ end
     area.scroll[] = Vec2f(0, area.contentsize[][2])
     @test !first(buttons).blockscene.visible[]
     e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
-    @test Makie.is_mouseinside(last(buttons).blockscene; interactive = true)
+    @test is_mouse_target(last(buttons).blockscene)
     area.scroll[] = Vec2f(0, 0)
     @test !first(buttons).blockscene.visible[]
 end

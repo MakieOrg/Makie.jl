@@ -162,7 +162,7 @@ function initialize_block!(tbox::Textbox)
     on(topscene, events(scene).mousebutton, priority = 70) do event
         event.button == Mouse.left || return Consume(false)
         if event.action == Mouse.press
-            inside = is_mouseinside(scene; interactive = true)
+            inside = is_mouse_target(scene)
             if inside
                 tbox.focused[] || focus!(tbox)
             else
