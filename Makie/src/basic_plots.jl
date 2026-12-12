@@ -246,17 +246,21 @@ Plots an image on a rectangle bounded by `x` and `y`.
     """
     A tuple `(d1, d2)` giving the direction in which the first and second
     matrix index grow, each one of `:up`, `:down`, `:left`, `:right` (one
-    vertical, one horizontal). The default `(:down, :right)` is the usual image
-    layout (`FileIO.load`, NumPy, OpenCV): `image[1, 1]` is the top-left pixel,
-    rows go down, columns go right. For example, `(:left, :up)` puts
-    `image[1, 1]` at the bottom right, with the first index growing to the left.
+    vertical, one horizontal). For example, `(:left, :up)` puts `image[1, 1]`
+    at the bottom right, with the first index growing to the left. The default
+    depends on the parent Axis `yreversed` setting through theme inheritance.
 
-    Directions refer to an axis with `yreversed = true`, which `image` sets when
-    it creates the axis. On an axis with normal y direction, `:up` and `:down`
-    appear swapped on screen, so set `ax.yreversed = true` when using `image!`
-    on an existing axis.
+    With `yreversed = true`, which `image(...)` sets by default,
+    the orientation initializes to `(:down, :right)`. With the usual image layout
+    (`FileIO.load`, NumPy, OpenCV) this results in a correctly oriented image
+    where x and y ticks correspond to image indices.
+
+    With `yreversed = false` or when plotting to any other axis or scene type,
+    the default orientation is set to `(:up, :right)`. This correctly orients
+    the image by applying the y-flip to the image rather than the coordinates.
+    As a result y positions no longer corresponds to indices.
     """
-    orientation = (:down, :right)
+    orientation = @inherit image_orientation (:up, :right)
     """
     Hides the background image used when the `image` argument is a `Resampler`.
     This may be useful with transparent images. Has no effect for other inputs.

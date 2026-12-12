@@ -127,7 +127,16 @@ function initialize_block!(ax::Axis; palette = nothing)
     elements = Dict{Symbol, Any}()
     ax.elements = elements
 
-    scene = Scene(blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false)
+    # Keep images correctly oriented regardless of the initial yreversed setting
+    # by adjusting the theme they inherit they orientation setting from. This
+    # plays together with axis hints which set `yreversed = true` when creating
+    # and Axis through `image(...)`.
+    default_image_orientation = ax.yreversed[]::Bool ? (:down, :right) : (:up, :right)
+
+    scene = Scene(
+        blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false,
+        image_orientation = default_image_orientation
+    )
     add_input!(ax, :viewport, scene.viewport)
     # Hide to block updates, will be unhidden! in constructor who calls this!
     @assert !scene.visible[]

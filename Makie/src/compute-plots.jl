@@ -526,7 +526,7 @@ function add_convert_kwargs!(graph, user_kw, P, args)
     conv_attr_input = Symbol[]
     for key in conv_attributes
         if !haskey(graph.inputs, key)
-            default = pop!(user_kw, key, key === :space ? :data : nothing)
+            default = get(user_kw, key, key === :space ? :data : nothing)
             add_input!(graph, key, default)
             ComputePipeline.set_type!(graph[key], Any)
             push!(conv_attr_input, key)
@@ -866,12 +866,6 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
     end
 
     exclude = Set{Symbol}([:transformation, :model, :transform_func])
-
-    # TODO: Should add_theme!() be allowed to set used_attributes?
-    # That would require add_convert_kwargs!() to not delete them from kwargs
-    # so that user input doesn't get overwritten here
-    conv_attributes = used_attributes(T, graph.args[]...)
-    union!(exclude, conv_attributes)
 
     add_theme!(plot, attr, scene, exclude, user_kw, cycle)
 
