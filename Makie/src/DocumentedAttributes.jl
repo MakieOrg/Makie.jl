@@ -530,6 +530,57 @@ function _end_nesting_layer!(state)
     return
 end
 
+"""
+    add_documented_attribute!(::Type, name, value[; kwargs...])
+    add_documented_attribute!(attr::DocumentedAttributes, name, value[; kwargs...])
+
+Adds a documented attribute `name = value` to the given `DocumentedAttributes`.
+
+## Arguments and Keyword Arguments
+
+- `name`: The name of the attribute. Can be a `Symbol` for a top level attribute
+    or a `Tuple{Vararg{Symbol}}` for a nested attribute.
+- `value`: The default value of the attribute. For inherited attributes, `value`
+    can be set to `Makie.Inherit([callback], theme_key, [fallback])`.
+- `type = Any`: Sets the type flag for the attribute. This is currently only
+    relevant to Blocks.
+- `expr = "\$value"`: Sets the right hand side of the "name = ..." expression
+    shown in attribute docstrings.
+- `docstring = nothing`: Sets the attribute docstring as a `String`. If `nothing`
+    no docstring will be shown.
+- `overwrite = false`: Controls whether this call is allowed to overwrite existing attributes.
+- `error_on_overwrite = false`: Controls whether skipping and overwrite throws
+    is silent of throws an error.
+"""
+function add_documented_attribute!(PT::Type, keys, val; kwargs...)
+    return add_documented_attribute!(documented_attributes(PT), keys, val; kwargs...)
+end
+
+function add_documented_attribute!(
+        attr::DocumentedAttributes, _keys::Union{Tuple{Vararg{Symbol}}, Symbol},
+        default_value;
+        type = Any, expr = "$default_value", docstring = nothing, overwrite = false,
+        error_on_overwrite = false
+    )
+
+    keys = _keys isa Tuple ? _keys : (_keys,)
+    state = Int[1], Symbol[]
+
+    for key in Base.front(keys)
+        _begin_nesting_layer!(attr, state, key)
+    end
+
+    got_applied = _add_attribute!(
+        attr, state, last(keys), type, default_value, expr, docstring, allow_edit = overwrite
+    )
+
+    if !got_applied && error_on_overwrite
+        error("Attribute $_keys already exists and did not get set as overwrites were not allowed.")
+    end
+
+    return attr
+end
+
 function _add_attribute!(
         attr::DocumentedAttributes, state, key::Symbol,
         @nospecialize(type), default_value, default_expr, docstring;

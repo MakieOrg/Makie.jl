@@ -596,11 +596,17 @@ function _filter(f, xs::NamedTuple)
 end
 
 function add_convert_kwargs!(graph, user_kw, P, args)
+    dattr = documented_attributes(P)
     conv_attributes = used_attributes(P, args...)
     conv_attr_input = Symbol[]
     for key in conv_attributes
         if !haskey(graph.inputs, key)
-            default = get(user_kw, key, key === :space ? :data : nothing)
+            default = if !haskey(dattr, key)
+                @warn "Names from `used_attributes()` should now be included in `@recipe`. :$key for $P is not."
+                pop!(user_kw, key, key === :space ? :data : nothing)
+            else
+                get(user_kw, key, key === :space ? :data : nothing)
+            end
             add_input!(graph, key, default)
             ComputePipeline.set_type!(graph[key], Any)
             push!(conv_attr_input, key)
@@ -900,18 +906,18 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
     graph = plot.attributes
     user_kw = plot.kw
     T = Plot{Func}
-    attr = documented_attributes(T)
+    dattr = documented_attributes(T)
     name = plotsym(T)
 
     # Handle cycling
-    if has_flat_key(attr, :cycle)
+    if has_flat_key(dattr, :cycle)
         # This will increment the scenes cycle counter for this plot type (plotsym)
         # when the first CycleConvert uses it. After that it will just grab the
         # cached cycle index.
         map!(() -> get_next_cycle_index(scene, name), graph, Symbol[], :cycle_index)
 
         if !haskey(user_kw, :cycle)
-            _cycle = to_value(lookup_default(attr, scene, name, NamedTuple(), :cycle))
+            _cycle = to_value(lookup_default(dattr, scene, name, NamedTuple(), :cycle))
             graph.cycle = _cycle
         end
     else
@@ -935,8 +941,7 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
     end
 
     exclude = Set{Symbol}([:transformation, :model, :transform_func])
-
-    add_theme!(plot, attr, scene, exclude, user_kw, cycle)
+    add_theme!(plot, dattr, scene, exclude, user_kw, cycle)
 
     # not resolving this during init can rarely change ordering.
     # E.g. in "annotation manual", where ylims! somehow resolves cycled
@@ -948,7 +953,7 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
         end
     end
 
-    process_attribute_deprecations!(graph, attr, user_kw)
+    process_attribute_deprecations!(graph, dattr, user_kw)
 
     return
 end
@@ -1074,6 +1079,20 @@ function build_plot(::Type{P}, parent, user_args, user_attributes) where {P}
     # compiler can't infer this, but FinalPlotFunc may differ (e.g. qqnorm -> qqplot)
     ArgTyp = typeof(converted)
     FinalPlotFunc = plotfunc(plottype(P, converted...))
+
+    # Validation checks kwargs (user_attributes) against documented_attributes
+    # later. If the plot type changes we won't be able to recover the
+    # used_attributes or documented_attributes of the original plot type. So we
+    # need to remove the used_attributes from kwargs here, to avoid triggering
+    # validation errors later. (e.g. ecdfplot -> PlotSpec)
+    # Well unless both use the same attribute... (e.g. qqnorm -> qqplot)
+    if !(P <: Plot{FinalPlotFunc})
+        args = graph.args[]
+        new_used = used_attributes(Plot{FinalPlotFunc}, args...)
+        for key in used_attributes(P, args...)
+            key in new_used || pop!(user_attributes, key, nothing)
+        end
+    end
 
     add_attributes!(Plot{FinalPlotFunc}, graph, parent, user_attributes)
 
