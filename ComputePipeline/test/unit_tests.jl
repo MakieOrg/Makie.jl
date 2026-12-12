@@ -709,6 +709,32 @@ end
     @test !ComputePipeline.is_same(d, d)
 end
 
+@testset "is_same with empty arrays" begin
+    @test ComputePipeline.is_same(Int[], Int[])
+    # Distinct empty arrays can share a pointer. Construct that case explicitly
+    # so the test is independent of Julia's allocation strategy for empty arrays.
+    backing = [0]
+    GC.@preserve backing begin
+        a = unsafe_wrap(Array, pointer(backing), 0)
+        b = unsafe_wrap(Array, pointer(backing), 0)
+        @test pointer(a) == pointer(b)
+        @test ComputePipeline.is_same(a, b)
+    end
+    v = Int[]
+    @test !ComputePipeline.is_same(v, v)
+
+    # Setting an equal empty vector must not rerun dependents. A Menu whose
+    # search matched nothing recursed until a stack overflow because of this.
+    graph = ComputeGraph()
+    add_input!(graph, :x, Int[])
+    nruns = Ref(0)
+    map!(x -> (nruns[] += 1; length(x)), graph, :x, :n)
+    graph.n[]
+    graph.x = Int[]
+    graph.n[]
+    @test nruns[] == 1
+end
+
 @testset "map_latest!" begin
     @testset "Basic functionality" begin
         graph = ComputeGraph()

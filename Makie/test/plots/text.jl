@@ -293,6 +293,22 @@ end
     @test handler.calls[] == 2
 end
 
+@testset "recoloring leaves the layout outputs unchanged" begin
+    scene = Scene(camera = campixel!)
+    p = text!(scene, Point2f(0, 0), text = "ab", color = :red)
+    origin_updates = Ref(0)
+    color_updates = Ref(0)
+    on(_ -> origin_updates[] += 1, p.glyph_origins)
+    on(_ -> color_updates[] += 1, p.glyph_colors)
+
+    p.color = :blue
+    @test color_updates[] == 1
+    @test origin_updates[] == 0
+
+    p.fontsize = 30
+    @test origin_updates[] == 1
+end
+
 @testset "multi-line rich text anchors on the last baseline" begin
     scene = Scene(camera = campixel!)
     p = text!(scene, Point2f(0, 0), text = rich("ab\ncd"))

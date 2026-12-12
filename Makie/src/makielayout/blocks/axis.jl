@@ -8,7 +8,7 @@ function gridline_points(offset::Point2f, tickpositions::Vector{Point2f}, origin
 end
 
 function process_axis_event(ax, event)
-    ax.scene.visible[] || return Consume(false)
+    scene_visible(ax.scene) || return Consume(false)
     for (active, interaction) in values(ax.interactions)
         if active
             maybe_consume = process_interaction(interaction, event, ax)
@@ -28,7 +28,7 @@ function register_events!(ax, scene)
     evs = events(scene)
 
     on(scene, evs.scroll) do s
-        if is_mouseinside(scene)
+        if is_mouse_target(scene)
             result = setindex!(scrollevents, ScrollEvent(s[1], s[2]))
             return Consume(result)
         end
@@ -126,20 +126,20 @@ function initialize_block!(ax::Axis; palette = nothing)
     elements = Dict{Symbol, Any}()
     ax.elements = elements
 
-    scene = Scene(
-        ax.blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false
-    )
+    scene = Scene(ax.blockscene, viewport = Rect2i(0, 0, 0, 0))
     bg_scene = Scene(
         ax.blockscene, camera = campixel!, viewport = scene.viewport,
         clear = map(c -> alpha(to_color(c)) == 1, ax.backgroundcolor),
         backgroundcolor = ax.backgroundcolor, zindex = -1
     )
-    decoration_scene = Scene(ax.blockscene, camera = campixel!)
+    # Decorations use the window-absolute pixel space of the block scene
+    decoration_scene = Scene(ax.blockscene)
+    campixel!(decoration_scene; absolute = true)
     ax.decoration_scene = decoration_scene
 
     add_input!(ax, :viewport, scene.viewport)
-    # Hide to block updates, will be unhidden! in constructor who calls this!
-    @assert !scene.visible[]
+    # The enclosing block scene is still hidden during construction.
+    @assert !scene_visible(scene)
     ax.scene = scene
     # transfer conversions from axis to scene if there are any
     # or the other way around

@@ -99,13 +99,20 @@ mutable struct Scene <: AbstractScene
     # Attributes
     backgroundcolor::Observable{RGBAf}
     visible::Observable{Bool}
-    deregister_callbacks::Vector{Observables.ObserverFunction}
+    # Owns the listeners `on(f, scene, obs)` and friends register; emptied by `empty!(scene)`
+    lifetime::Observables.ObservableLifetime
     compute::ComputeGraph
 
     conversions::DimConversions
     isclosed::Bool
     # Can't type this, don't have the type yet
     data_inspector::Any
+
+    """
+    When `true`, this visible scene can block pointer input to overlapping
+    sibling scenes, as used by modal dialogs.
+    """
+    captures_mouse::Bool
 
     function Scene(
             parent::Union{Nothing, Scene},
@@ -124,7 +131,7 @@ mutable struct Scene <: AbstractScene
             backgroundcolor::Observable{RGBAf},
             visible::Observable{Bool},
             lights::Vector;
-            deregister_callbacks = Observables.ObserverFunction[]
+            lifetime = Observables.ObservableLifetime()
         )
         replace_computed_with_obs!(theme)
         scene = new(
@@ -145,11 +152,12 @@ mutable struct Scene <: AbstractScene
             render_graph,
             backgroundcolor,
             visible,
-            deregister_callbacks,
+            lifetime,
             ComputeGraph(),
             DimConversions(),
             false,
-            nothing
+            nothing,
+            false
         )
         add_input!(scene.compute, :is3D, is3D(camera_controls))
         add_camera_computation!(scene.compute, scene)
@@ -182,8 +190,19 @@ mutable struct Scene <: AbstractScene
         end
 
         # May require parent to know about this scene
-        for screen in scene.current_screens
-            Base.invokelatest(insert_scene!, screen, scene)
+        accepted = MakieScreen[]
+        try
+            for screen in scene.current_screens
+                Base.invokelatest(insert_scene!, screen, scene)
+                push!(accepted, screen)
+            end
+        catch
+            # A screen refused the scene, e.g. for an invalid render graph. Remove it
+            # from the screens that took it and from the scene tree again, so that
+            # both stay usable.
+            copy!(scene.current_screens, accepted)
+            delete!(scene)
+            rethrow()
         end
 
         return scene
@@ -214,46 +233,11 @@ end
 
 isclosed(scene::Scene) = scene.isclosed
 
-# on & map versions that deregister when scene closes!
-function Observables.on(
-        @nospecialize(f), @nospecialize(scene::Union{Plot, Scene}),
-        @nospecialize(observable::Union{Observable, Computed});
-        update = false, priority = 0
-    )
-    to_deregister = on(f, observable; update = update, priority = priority)::Observables.ObserverFunction
-    push!(scene.deregister_callbacks::Vector{Observables.ObserverFunction}, to_deregister)
-    return to_deregister
-end
-
-function Observables.onany(@nospecialize(f), @nospecialize(scene::Union{Plot, Scene}), @nospecialize(observables...); update = false, priority = 0)
-    to_deregister = onany(f, observables...; priority = priority, update = update)
-    append!(scene.deregister_callbacks::Vector{Observables.ObserverFunction}, to_deregister)
-    return to_deregister
-end
-
-@inline function Base.map!(
-        f, @nospecialize(scene::Union{Plot, Scene}), result::AbstractObservable, os...;
-        update::Bool = true, priority = 0
-    )
-    # note: the @inline prevents de-specialization due to the splatting
-    observables = map(x -> x isa Computed ? ComputePipeline.get_observable!(x) : x, os)
-    callback = Observables.MapCallback(f, result, observables)
-    for o in observables
-        o isa AbstractObservable && on(callback, scene, o, priority = priority)
-    end
-    update && callback(nothing)
-    return result
-end
-
-@inline function Base.map(
-        f::F, @nospecialize(scene::Union{Plot, Scene}), arg1::Union{Computed, AbstractObservable}, args...;
-        ignore_equal_values = false, priority = 0
-    ) where {F}
-    # note: the @inline prevents de-specialization due to the splatting
-    obs = Observable(f(arg1[], map(Observables.to_value, args)...); ignore_equal_values = ignore_equal_values)
-    map!(f, scene, obs, arg1, args...; update = false, priority = priority)
-    return obs
-end
+# `on(f, scene, obs)`, `onany`, `map!` and `map` with a scene or plot as owner register
+# their listeners with its lifetime, released by `empty!(scene)` and `free(plot)`
+Observables.lifetime(x::Union{Scene, Plot}) = x.lifetime
+Observables.@lifetime_owner Scene
+Observables.@lifetime_owner Plot
 
 get_scene(scene::Scene) = scene
 get_scene(plot::AbstractPlot) = parent_scene(plot)
@@ -302,7 +286,7 @@ function Scene(;
         visible = Observable(true),
         lights = automatic,
         theme = Attributes(),
-        deregister_callbacks = Observables.ObserverFunction[],
+        lifetime = Observables.ObservableLifetime(),
         theme_kw...
     )
 
@@ -381,7 +365,7 @@ function Scene(;
         zindex, cam, camera_controls,
         transformation, plots, m_theme,
         children, current_screens, render_graph, bg, visible, _lights;
-        deregister_callbacks = deregister_callbacks
+        lifetime = lifetime
     )
     camera isa Function && camera(scene)
 
@@ -396,7 +380,7 @@ function Scene(;
 
     # track ObserverFunctions that we are not tracking with on/map(f, scene, inputs...)
     # TODO: Do we need to track more?
-    append!(scene.deregister_callbacks::Vector{Observables.ObserverFunction}, bg.inputs)
+    append!(scene.lifetime, bg.inputs)
 
     return scene
 end
@@ -407,7 +391,7 @@ function Scene(
         viewport = nothing,
         clear = false,
         camera = nothing,
-        visible = parent.visible,
+        visible = true,
         camera_controls = parent.camera_controls,
         transformation = Transformation(parent),
         kw...
@@ -417,13 +401,12 @@ function Scene(
         camera_controls = EmptyCamera()
     end
     child_px_area = viewport isa Observable ? viewport : Observable(Rect2i(0, 0, 0, 0); ignore_equal_values = true)
-    deregister_callbacks = Observables.ObserverFunction[]
+    lifetime = Observables.ObservableLifetime()
     _visible = Observable(true)
     if visible isa Union{Computed, Observable}
-        listener = on(visible; update = true) do v
+        on(lifetime, visible; update = true) do v
             _visible[] = v
         end
-        push!(deregister_callbacks, listener)
     elseif visible isa Bool
         _visible[] = visible
     else
@@ -440,12 +423,9 @@ function Scene(
         transformation = transformation,
         current_screens = copy(parent.current_screens),
         theme = theme(parent),
-        deregister_callbacks = deregister_callbacks,
+        lifetime = lifetime,
         kw...
     )
-    # if !isnothing(listener)
-    #     push!(child.deregister_callbacks, listener)
-    # end
     if isnothing(viewport)
         map!(identity, child, child_px_area, parent.viewport)
     elseif viewport isa Rect2
@@ -476,6 +456,58 @@ function root(scene::Scene)
     return scene
 end
 parent_or_self(scene::Scene) = isroot(scene) ? scene : parent(scene)
+
+"""
+    scene_visible(scene::Scene)
+
+Effective visibility of `scene`: `true` only if `scene` and all of its ancestors
+are visible. Unlike `scene.visible[]`, this cascades down the scene tree, so a
+scene nested under an invisible ancestor counts as hidden even when its own
+`visible[]` is `true`.
+"""
+function scene_visible(scene::Scene)
+    while true
+        scene.visible[] || return false
+        isroot(scene) && return true
+        scene = parent(scene)
+    end
+    return
+end
+
+"""
+    effective_clip(scene::Scene)::Rect2i
+
+Intersection of `scene`'s own viewport with every ancestor's viewport.
+Backends use this as the scissor rectangle, so a scene is rendered only within
+the bounds shared by itself and all of its parents. Including the scene's own
+viewport keeps the scissor a subset of it (some drivers require `scissor ⊆
+viewport`), while intersecting the ancestors is what clips content that has
+scrolled or been positioned outside an enclosing region (e.g. a `ScrollArea`).
+
+For the root scene this is just its own viewport, so the scissor matches the
+window.
+"""
+function effective_clip(scene::Scene)
+    rect = viewport(scene)[]
+    s = scene
+    while !isroot(s)
+        s = parent(s)
+        rect = intersect(rect, viewport(s)[])
+    end
+    # For disjoint rects `intersect` returns the empty-`Rect` sentinel: origin
+    # `typemax(Int64)`, negative widths. Those widths turn `glScissor` into
+    # `GL_INVALID_VALUE` (and Cairo's clip into a no-op), and the origin
+    # overflows the `round(Int, px_per_unit * origin)` the backends do — which
+    # happens for real on the first frame of a window that hasn't been resized
+    # yet, where the layout still produces negative-width viewports. Return an
+    # empty rect at the window origin instead: an empty scissor draws nothing
+    # wherever it sits, and the coordinates stay in range.
+    w = widths(rect)
+    if w[1] < 0 || w[2] < 0
+        return Rect2i(minimum(viewport(root(scene))[]), Vec2i(0, 0))
+    end
+    return rect
+end
 
 GeometryBasics.widths(scene::Scene) = widths(to_value(viewport(scene)))
 
@@ -589,10 +621,7 @@ function Base.empty!(scene::Scene; reset_theme = true)
     for fieldname in (:rotation, :translation, :scale, :transform_func, :model)
         Observables.clear(getfield(scene.transformation, fieldname))
     end
-    for obsfunc in scene.deregister_callbacks
-        Observables.off(obsfunc)
-    end
-    empty!(scene.deregister_callbacks)
+    empty!(scene.lifetime)
 
     return nothing
 end
@@ -625,13 +654,10 @@ end
 
 # Note: can be called from scene finalizer
 function free(plot::AbstractPlot)
-    for f in plot.deregister_callbacks
-        Observables.off(f)
-    end
+    close(plot.lifetime)
     foreach(free, plot.plots)
     empty!(plot.attributes)
     # empty!(plot.plots)
-    empty!(plot.deregister_callbacks)
     free(plot.transformation)
     return
 end
@@ -702,7 +728,7 @@ function move_to!(plot::Plot, scene::Scene)
 
     if is_space_compatible(plot, scene)
         obsfunc = connect!(transformation(scene), transformation(plot))
-        append!(plot.deregister_callbacks, obsfunc)
+        append!(plot.lifetime, obsfunc)
     end
     for screen in root(scene).current_screens
         if supports_move_to(screen)
@@ -809,18 +835,45 @@ is2d(lims::Rect3) = widths(lims)[3] == 0.0
 ##### Figure type
 #####
 
+"""
+    GUIState
+
+Stores the configuration and state of GUI elements for a Figure.
+Created during Figure construction with normalized options from figure attributes and theme.
+
+## Fields
+Options (nothing = disabled, Dict = enabled with options):
+- `hovermenu_options::Union{Nothing, Dict{Symbol,Any}}`: Options for the hover menu bar
+- `legend_options::Union{Nothing, Dict{Symbol,Any}}`: Options for the legend overlay
+- `colorbar_options::Union{Nothing, Dict{Symbol,Any}}`: Options for the colorbar overlay
+
+Created elements (nothing until added):
+- `hovermenu::Union{Nothing, Any}`: Reference to the hover menu elements if created
+- `legend::Union{Nothing, Block}`: Reference to the legend if created
+- `colorbar::Union{Nothing, Block}`: Reference to the colorbar if created
+"""
+mutable struct GUIState
+    # Options (nothing = disabled)
+    hovermenu_options::Union{Nothing, Dict{Symbol, Any}}
+    legend_options::Union{Nothing, Dict{Symbol, Any}}
+    colorbar_options::Union{Nothing, Dict{Symbol, Any}}
+    # Created elements
+    hovermenu::Union{Nothing, Any}
+    legend::Union{Nothing, Block}
+    colorbar::Union{Nothing, Block}
+end
+
+function GUIState(; hovermenu_options = nothing, legend_options = nothing, colorbar_options = nothing)
+    return GUIState(hovermenu_options, legend_options, colorbar_options, nothing, nothing, nothing)
+end
+
 struct Figure
     scene::Scene
     layout::GridLayoutBase.GridLayout
     content::Vector
     attributes::Attributes
     current_axis::Ref{Any}
-
-    function Figure(args...)
-        f = new(args...)
-        current_figure!(f)
-        return f
-    end
+    gui_state::GUIState
 end
 
 struct FigureAxisPlot

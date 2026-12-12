@@ -840,10 +840,10 @@ infrastructure. This is `false` by default for recipes.
 uses_convert_attribute(::Type{<:PrimitivePlotTypes}) = true
 uses_convert_attribute(::Type{<:AbstractPlot}) = false
 
-function ComputePipeline.register_computation!(f, p::Plot, inputs::Vector, outputs::Vector{Symbol})
+Base.@nospecializeinfer function ComputePipeline.register_computation!(@nospecialize(f), p::Plot, inputs::Vector, outputs::Vector{Symbol})
     return register_computation!(f, p.attributes, inputs, outputs)
 end
-function Base.map!(f, p::Plot, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), p::Plot, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
     return map!(f, p.attributes, inputs, outputs)
 end
 ComputePipeline.select!(f, p::Plot, args...) = select!(f, p.attributes, args...)

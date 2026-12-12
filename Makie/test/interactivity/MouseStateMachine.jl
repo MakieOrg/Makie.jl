@@ -190,3 +190,20 @@ end
         MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup,
     ]
 end
+
+@testset "Mouse positions in an offset viewport" begin
+    root = Scene(size = (800, 600))
+    scene = Scene(root; viewport = Rect2i(100, 50, 400, 300))
+    widgets = addmouseevents!(scene, Observable(Rect2(150, 100, 120, 80)))
+    plots = addmouseevents!(scene)
+    e = events(root)
+
+    e.mouseposition[] = (160, 110)
+    @test widgets.obs[].px == Point2f(160, 110)
+    @test plots.obs[].px == Point2f(60, 60)
+    @test widgets.obs[].data == plots.obs[].data
+
+    e.mouseposition[] = (180, 125)
+    @test widgets.obs[].prev_px == Point2f(160, 110)
+    @test plots.obs[].prev_px == Point2f(60, 60)
+end

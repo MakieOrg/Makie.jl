@@ -84,6 +84,31 @@ struct BlockSpec
     end
 end
 
+"""
+    SpecApi.Scene(; plots = PlotSpec[], kwargs...)
+
+Describe a root scene with its plots and scene keywords, such as `camera` or
+`backgroundcolor`. Realize it with `Scene(spec)`.
+"""
+struct SceneSpec
+    kwargs::Dict{Symbol, Any}
+    plots::Vector{PlotSpec}
+end
+
+SceneSpec(; plots = PlotSpec[], kwargs...) = SceneSpec(to_dict(kwargs), plots)
+Base.show(io::IO, ::SceneSpec) = print(io, "S.Scene()")
+
+"""
+    Scene(spec::SceneSpec; kwargs...)
+
+Build the scene and its plots. Explicit keywords override the spec's defaults.
+"""
+function Scene(spec::SceneSpec; kwargs...)
+    scene = Scene(; spec.kwargs..., kwargs...)
+    plotlist!(scene, spec.plots)
+    return scene
+end
+
 const GridLayoutPosition = Tuple{UnitRange{Int}, UnitRange{Int}, Side}
 
 struct GridLayoutSpec
@@ -399,8 +424,16 @@ function find_layoutable(
     return (idx, layoutables[idx]...)
 end
 
+# Generic attributes (see `attribute_name_allowlist`) such as `label` only become
+# inputs of a plot's graph when passed at construction, so an update cannot add
+# or drop one; the ones skipped by `collect_updates_rec!` don't matter.
+generic_keys(spec::PlotSpec) =
+    intersect(keys(spec.kwargs), setdiff(attribute_name_allowlist(), (:cycle, :dim_conversions, :transformation)))
+
 function find_reusable_plot(scene::Scene, plotspec::PlotSpec, plots::Vector{Pair{PlotSpec, Plot}}, scores)
-    idx = find_min_distance(plotspec, plots, scores) do (spec, p), _
+    generic = generic_keys(plotspec)
+    same_generic_keys(i, score) = Set(generic_keys(plots[i][1])) == Set(generic) ? score : Inf
+    idx = find_min_distance(plotspec, plots, scores, same_generic_keys) do (spec, p), _
         return spec
     end
     idx == -1 && return nothing, nothing, nothing
@@ -446,6 +479,7 @@ const SpecApi = _SpecApi()
 
 function Base.getproperty(::_SpecApi, field::Symbol)
     field === :GridLayout && return GridLayoutSpec
+    field === :Scene && return SceneSpec
     # TODO, we wanted to track all recipe names in a set
     # in MakieCore via the recipe macro, but due to precompilation & caching
     # It seems impossible to merge the recipes from all modules
@@ -504,6 +538,11 @@ function batch_update_attributes!(updates, target::T, old_kwargs, new_kwargs) wh
     return updates
 end
 
+# Generic attributes such as `label` are graph inputs without an entry in the
+# plot type's documented attributes, and update under their own name.
+update_key(attr, path) =
+    length(path) == 1 && !haskey(attr, only(path)) ? only(path) : get_merged_key(attr, path)
+
 function collect_updates_rec!(updates, graph, path, old_kwargs, new_kwargs, attr, scene, name)
     # updates old/default -> new
     for (k, new_value) in new_kwargs
@@ -521,7 +560,7 @@ function collect_updates_rec!(updates, graph, path, old_kwargs, new_kwargs, attr
             )
         else
             if is_different(current_value[], new_value)
-                push!(updates, get_merged_key(attr, current_path) => new_value)
+                push!(updates, update_key(attr, current_path) => new_value)
             end
         end
     end

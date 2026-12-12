@@ -5,7 +5,8 @@ function initialize_block!(tbox::Textbox)
         Rect(round.(Int, bb.origin), round.(Int, bb.widths))
     end
 
-    scene = Scene(topscene, scenearea, camera = campixel!)
+    scene = Scene(topscene, scenearea)
+    campixel!(scene; absolute = true)
 
     roundedrectpoints = lift(roundedrectvertices, topscene, scenearea, tbox.cornerradius, tbox.cornersegments)
 
@@ -53,10 +54,10 @@ function initialize_block!(tbox::Textbox)
     realtextcolor = Observable(to_color(:red))
 
     # Position the editor at the top-left of the inner area, accounting for textpadding.
+    # campixel is in absolute window coords, so we anchor at the window-coord top-left.
     text_origin = lift(topscene, scenearea, tbox.textpadding) do area, padding
-        # padding = (left, right, bottom, top); text uses (:left, :top) align so we anchor at the top-left
         l, _r, _b, t = padding
-        return Point2f(l, widths(area)[2] - t)
+        return Point2f(left(area) + l, top(area) - t)
     end
 
     # Placeholder is rendered as a separate text! that's visible whenever
@@ -81,8 +82,7 @@ function initialize_block!(tbox::Textbox)
         font = tbox.font,
         fontsize = tbox.fontsize,
         cursor_color = tbox.cursorcolor,
-        space = :pixel,
-        multiline = false,
+        multiline = tbox.multiline,
         manage_focus = false,            # Textbox drives focus (see below)
         input_filter = c -> is_allowed(c, tbox.restriction[]),
         on_submit = (text) -> begin
@@ -162,7 +162,7 @@ function initialize_block!(tbox::Textbox)
     on(topscene, events(scene).mousebutton, priority = 70) do event
         event.button == Mouse.left || return Consume(false)
         if event.action == Mouse.press
-            inside = Makie.is_mouseinside(scene)
+            inside = is_mouse_target(scene)
             if inside
                 tbox.focused[] || focus!(tbox)
             else
@@ -175,15 +175,24 @@ function initialize_block!(tbox::Textbox)
         return Consume(false)
     end
 
+    # ── Submit on defocus ────────────────────────────────────────────────────
+    # Runs after any reset (`reset_on_defocus` restores the stored text before
+    # defocusing), so a reset edit is never stored
+    on(topscene, tbox.focused) do focused
+        if !focused && tbox.submit_on_defocus[] && displayed_is_valid[]
+            text = et.text[]
+            text == something(tbox.stored_string[], "") || (tbox.stored_string[] = text)
+        end
+        return Consume(false)
+    end
+
     # ── Reset on Escape ──────────────────────────────────────────────────────
     on(topscene, events(scene).keyboardbutton, priority = 70) do event
         # Higher priority than EditableText (60) so we get to handle escape
         # *and* let it pass through to the recipe's defocus path.
-        if tbox.focused[] && event.action == Keyboard.press && event.key == Keyboard.escape
-            if tbox.reset_on_defocus[]
-                _reset_to_stored!(tbox)
-            end
-            # EditableText also defocuses on escape; we let it through.
+        if event.action == Keyboard.press && event.key == Keyboard.escape &&
+                tbox.focused[] && tbox.reset_on_defocus[] && receives_events(scene)
+            _reset_to_stored!(tbox)
         end
         return Consume(false)
     end

@@ -47,10 +47,10 @@ Fields:
 - `type`: MouseEventType
 - `t`: Time of the event
 - `data`: Mouse position in data coordinates
-- `px`: Mouse position in px relative to scene origin
+- `px`: Mouse position in pixels, relative to the scene for plot handlers and to the window for bounding-box handlers
 - `prev_t`: Time of previous event
 - `prev_data`: Previous mouse position in data coordinates
-- `prev_px`: Previous mouse position in data coordinates
+- `prev_px`: Previous mouse position in the same pixel coordinates as `px`
 """
 struct MouseEvent
     type::MouseEventType
@@ -121,12 +121,20 @@ end
 ```
 """
 function addmouseevents!(scene, elements...; priority = 1)
-    is_mouse_over_relevant_area() = isempty(elements) ? Makie.is_mouseinside(scene) : mouseover(scene, elements...)
-    return _addmouseevents!(scene, is_mouse_over_relevant_area, priority)
+    is_mouse_over_relevant_area() = is_mouse_target(scene) &&
+        (isempty(elements) || mouseover(scene, elements...))
+    return _addmouseevents!(scene, is_mouse_over_relevant_area, Makie.mouseposition_px, priority)
 end
 function addmouseevents!(scene, bbox::Observables.AbstractObservable{<:Rect2}; priority = 1)
-    is_mouse_over_relevant_area() = Makie.mouseposition_px(scene) in bbox[]
-    return _addmouseevents!(scene, is_mouse_over_relevant_area, priority)
+    # Block geometry (`computedbbox`, slider endpoints, …) lives in absolute
+    # window-pixel coordinates and blockscene cameras are window-absolute
+    # (campixel!), so hit-test and report event positions in that same frame.
+    # `mouseposition_px` is viewport-relative and stops matching the absolute
+    # bboxes as soon as the blockscene inherits an offset viewport (e.g. for
+    # a widget placed inside a ScrollArea/Tabs content scene).
+    global_mouseposition_px(scene) = Point2f(events(scene).mouseposition[])
+    is_mouse_over_relevant_area() = global_mouseposition_px(scene) in bbox[] && is_mouse_target(scene)
+    return _addmouseevents!(scene, is_mouse_over_relevant_area, global_mouseposition_px, priority)
 end
 
 
@@ -185,7 +193,7 @@ function to_click_event(b::Mouse.Button)
     return error("No recognized mouse button $b")
 end
 
-function _addmouseevents!(scene, is_mouse_over_relevant_area, priority)
+function _addmouseevents!(scene, is_mouse_over_relevant_area, position_px, priority)
     Mouse = Makie.Mouse
     dblclick_max_interval = 0.2
 
@@ -194,8 +202,8 @@ function _addmouseevents!(scene, is_mouse_over_relevant_area, priority)
     )
     # initialize state variables
     last_mouseevent = Ref{Mouse.Action}(Mouse.release)
+    prev_px = Ref(Point2f(position_px(scene)))
     prev_data = Ref(mouseposition(scene))
-    prev_px = Ref(Makie.mouseposition_px(scene))
     mouse_downed_inside = Ref(false)
     mouse_downed_button = Ref{Optional{Mouse.Button}}(nothing)
     drag_ongoing = Ref(false)
@@ -212,7 +220,7 @@ function _addmouseevents!(scene, is_mouse_over_relevant_area, priority)
         consumed = false
         t = 1.0e-9 * time_ns()
         data = mouseposition(scene)
-        px = mouseposition_px(scene)
+        px = Point2f(position_px(scene))
         mouse_inside = is_mouse_over_relevant_area()
 
         # last_mouseevent can only be up or down

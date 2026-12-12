@@ -41,9 +41,12 @@ function cairo_draw(screen::Screen, root_scene::Scene)
 end
 
 function cairo_draw_rec(screen::Screen, scene::Scene, should_rasterize::Bool, root_height)
+    # Children are only reached through visible parents, so hiding a scene hides
+    # its whole subtree while each child keeps its own `visible` state.
     scene.visible[] || return
 
     Cairo.save(screen.context)
+    clip_to_scene(screen, scene, root_height)
 
     if scene.clear[]
         draw_background(screen, scene, root_height)
@@ -125,6 +128,18 @@ function check_parent_plots(f, scene::Scene)
     return true
 end
 
+# Clips to the part of the scene's viewport inside all ancestor viewports, so
+# content moved outside an enclosing scene (e.g. a scrolled ScrollArea) is cut off.
+function clip_to_scene(screen::Screen, scene::Scene, root_area_height)
+    clip_area = Makie.effective_clip(scene)
+    clip_x, clip_y = origin(clip_area)
+    clip_w, clip_h = widths(clip_area)
+    # Cairo's y goes down, Makie's goes up
+    Cairo.rectangle(screen.context, clip_x, root_area_height - clip_y - clip_h, clip_w, clip_h)
+    Cairo.clip(screen.context)
+    return
+end
+
 function prepare_for_scene(screen::Screen, scene::Scene, root_area_height)
     # get the root area to correct for its size when translating
     scene_area = viewport(scene)[]
@@ -138,10 +153,6 @@ function prepare_for_scene(screen::Screen, scene::Scene, root_area_height)
 
     top_offset = root_area_height - scene_height - scene_y_origin
     Cairo.translate(screen.context, scene_x_origin, top_offset)
-
-    # clip the scene to its viewport
-    Cairo.rectangle(screen.context, 0, 0, widths(scene_area)...)
-    Cairo.clip(screen.context)
 
     return
 end

@@ -604,7 +604,8 @@ function convert_arguments(
     ) where {DIM}
 
     if isempty(meshes)
-        return (GeometryBasics.Mesh(Point{DIM, Float32}[], GLTriangleFace[]),)
+        # Match the position and normal attributes of a populated triangle mesh.
+        return (GeometryBasics.Mesh(Point{DIM, Float32}[], GLTriangleFace[]; normal = Vec3f[]),)
     end
     converted = map(meshes) do maybe_mesh
         mesh = convert_arguments(T, maybe_mesh)[1]

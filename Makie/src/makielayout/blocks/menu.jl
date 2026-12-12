@@ -1,13 +1,16 @@
+# Converted per entry: the theme colors can be Symbols and RGB values mixed,
+# which a `Vector{Any}` color attribute does not resolve.
 function _option_text_colors(hovered, optionstrings, m, filtered_indices)
     return map(eachindex(optionstrings)) do idx
         global_idx = filtered_indices[][idx]
-        if global_idx == m.i_selected[]
-            return m.textcolor_active[]
+        color = if global_idx == m.i_selected[]
+            m.textcolor_active[]
         elseif idx == hovered
-            return m.textcolor_hover[]
+            m.textcolor_hover[]
         else
-            return m.textcolor[]
+            m.textcolor[]
         end
+        return to_color(color)::RGBAf
     end
 end
 
@@ -16,17 +19,16 @@ function _update_option_colors!(hovered, optionstrings, optionpolycolors, option
     resize!(optionpolycolors.val, n)
     map!(optionpolycolors.val, 1:n) do idx
         global_idx = filtered_indices[][idx]
-        if global_idx == m.i_selected[]
-            return m.cell_color_active[]
+        color = if global_idx == m.i_selected[]
+            m.cell_color_active[]
         elseif idx == hovered
-            return m.cell_color_hover[]
+            m.cell_color_hover[]
+        elseif iseven(idx)
+            m.cell_color_inactive_even[]
         else
-            if iseven(idx)
-                m.cell_color_inactive_even[]
-            else
-                m.cell_color_inactive_odd[]
-            end
+            m.cell_color_inactive_odd[]
         end
+        return to_color(color)
     end
     optiontexts.color = _option_text_colors(hovered, optionstrings[], m, filtered_indices)
     return notify(optionpolycolors)
@@ -64,6 +66,7 @@ const MENU_ZINDEX = 200_000
 block_kwargs(::Type{Menu}) = Set([:default])
 function initialize_block!(m::Menu; default = 1)
     blockscene = m.blockscene
+    m.selection = Observable{Any}(nothing)
 
     search_text = Observable("")
 
@@ -110,9 +113,11 @@ function initialize_block!(m::Menu; default = 1)
         end
     end
 
+    # The list lives next to the block scene, so it follows `hide!(menu)` explicitly
+    menuvisible = lift(&, blockscene, m.is_open, blockscene.visible)
     m.menuscene = menuscene = Scene(
         blockscene.parent, scenearea, camera = campixel!,
-        clear = true, zindex = MENU_ZINDEX, visible = m.is_open
+        clear = true, zindex = MENU_ZINDEX, visible = menuvisible
     )
 
     onany(blockscene, scenearea, listheight) do area, listheight
@@ -122,7 +127,12 @@ function initialize_block!(m::Menu; default = 1)
         translate!(menuscene, t[1], new_y, t[3])
     end
 
-    optionstrings_all = lift(o -> optionlabel.(o), blockscene, m.options; ignore_equal_values = true)
+    # The options carry arbitrary user values, handed back as-is through `selection`.
+    # Their observable must not deepcopy them: deepcopy fails for some values (a
+    # `Module`) and would give listeners copies instead of the user's objects. Nothing
+    # writes the options back from it, so the deepcopy loop guard isn't needed.
+    options = ComputePipeline.get_observable!(m.options; use_deepcopy = false)
+    optionstrings_all = lift(o -> optionlabel.(o), blockscene, options; ignore_equal_values = true)
 
     filtered_indices = lift(blockscene, optionstrings_all, search_text, m.filter; ignore_equal_values = true) do strings, query, filter_fn
         isempty(query) ? collect(eachindex(strings)) : findall(s -> filter_fn(query, s)::Bool, strings)
@@ -159,9 +169,9 @@ function initialize_block!(m::Menu; default = 1)
     displayed_string = Observable("")
     selection_focused = Observable(false)
 
-    # Sync displayed text to current selection when closed
+    # Show and size to the selection until the search editor takes focus.
     on(blockscene, selected_text; update = true) do st
-        if !m.is_open[]
+        if !selection_focused[]
             displayed_string[] = st
         end
     end
@@ -170,21 +180,19 @@ function initialize_block!(m::Menu; default = 1)
     on(blockscene, m.is_open) do open
         if open
             if m.searchable[]
-                displayed_string[] = "" # Clear text so we start fresh with filtering
                 selection_focused[] = true
+                displayed_string[] = "" # Clear text so we start fresh with filtering
             end
         else
-            if m.searchable[]
-                selection_focused[] = false
-                search_text[] = ""
-            end
+            selection_focused[] && (search_text[] = "")
             displayed_string[] = selected_text[]
+            selection_focused[] = false
         end
     end
 
     # Pipe user keystrokes into search query
     on(blockscene, displayed_string) do s
-        if m.is_open[] && m.searchable[]
+        if selection_focused[] && m.is_open[] && m.searchable[]
             search_text[] = s
         end
     end
@@ -198,10 +206,16 @@ function initialize_block!(m::Menu; default = 1)
         color = m.textcolor,
         fontsize = m.fontsize,
         cursor_color = m.textcolor,
-        space = :pixel,
+        # Default (data) space: block content is laid out in the window-absolute
+        # coordinates of the `campixel!(; absolute = true)` blockscene, which
+        # `:pixel` space would offset again inside a ScrollArea or Modal.
         multiline = false,
         manage_focus = false,
         on_submit = (text) -> begin
+            # Enter takes the top match of a search, as clicking it would.
+            if m.searchable[] && !isempty(search_text[]) && !isempty(filtered_indices[])
+                m.i_selected[] = first(filtered_indices[])
+            end
             m.is_open[] = false
         end,
     )
@@ -213,8 +227,8 @@ function initialize_block!(m::Menu; default = 1)
     end
 
     # A nice in-place placeholder for the search query
-    placeholder_visible = lift(blockscene, m.is_open, displayed_string) do open, s
-        return open && m.searchable[] && isempty(s)
+    placeholder_visible = lift(blockscene, selection_focused, displayed_string) do focused, s
+        return focused && isempty(s)
     end
 
     placeholder_text = text!(
@@ -225,11 +239,15 @@ function initialize_block!(m::Menu; default = 1)
     )
     translate!(placeholder_text, 0, 0, 1)
 
-    onany(blockscene, selected_text, m.fontsize, m.textpadding) do _, _, (l, r, b, t)
-        bb = boundingbox(selectiontext, :data)
+    # Size from the laid-out label, independently of its position, and keep
+    # the last size while the editor displays a search query.
+    label_plot = only(p for p in selectiontext.plots if p isa Text)
+    label_bounds = fast_string_boundingboxes_obs(label_plot)
+    onany(blockscene, label_bounds, selection_focused, m.textpadding; update = true) do bounds, focused, (l, r, b, t)
+        focused && return
+        bb = only(bounds)
         m.layoutobservables.autosize[] = width(bb) + l + r, height(bb) + b + t
     end
-    notify(selected_text)
 
     on(blockscene, m.layoutobservables.computedbbox) do cbb
         selectionarea[] = Rect2d(origin(cbb), widths(cbb))
@@ -321,7 +339,7 @@ function initialize_block!(m::Menu; default = 1)
         is_inside_menuscene = false
         consume = false
 
-        if Makie.is_mouseinside(menuscene) # the whole scene containing all options
+        if Makie.is_mouse_target(menuscene) # the whole scene containing all options
             is_inside_menuscene = true
             # Is inside the expanded menu selection (the polys cover the whole
             # selectable area and are in pixel space relative to menuscene)
@@ -343,8 +361,10 @@ function initialize_block!(m::Menu; default = 1)
             consume = true
         else
             # If not inside menuscene, we check the state for the menu button
-            # (use position because selectionpoly is in blockscene)
-            if position in selectionpoly.converted[][1]
+            # (use position because selectionpoly is in blockscene). Like the
+            # other blocks (`addmouseevents!`), only react where the events
+            # reach blockscene: a Modal over the menu covers its button.
+            if position in selectionpoly.converted[][1] && is_mouse_target(blockscene)
                 # If over, we either click it to open/close the menu, or we just hover it
                 is_over_button = true
                 was_inside_button[] = true
@@ -394,7 +414,7 @@ function initialize_block!(m::Menu; default = 1)
     end
 
     on(blockscene, menuscene.events.scroll; priority = 61) do (x, y)
-        if is_mouseinside(menuscene)
+        if is_mouse_target(menuscene)
             t = translation(menuscene)[]
             # Hack to differentiate mousewheel and trackpad scrolling
             step = m.scroll_speed[] * y
@@ -406,7 +426,7 @@ function initialize_block!(m::Menu; default = 1)
         end
     end
 
-    on(blockscene, m.options) do options
+    on(blockscene, options) do options
         # Make sure i_selected is on a valid index when the contentgrid updates
         old_selection = m.selection[]
         old_selected_text = selected_text[]

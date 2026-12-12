@@ -334,8 +334,8 @@ end
         ) / 10^6
 
         @test length(session.session_objects) == 0
-        @test length(session.deregister_callbacks) == 1
-        @test only(session.deregister_callbacks).observable ===
+        @test length(session.lifetime.listeners) == 1
+        @test only(session.lifetime.listeners).observable ===
             Bonito.get_metadata(session, :wglmakie_glyph_sync).request
         # getproperty, not getfield: in Bonito v5 `inbox` lives on the shared
         # RootSession and getfield would throw a FieldError (works via the shim on both).

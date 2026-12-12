@@ -103,7 +103,7 @@ end
 function poll_all_plots(scene)
     return Makie.for_each_atomic_plot(scene) do p
         pp = Makie.parent_scene(p)
-        pp.visible[] || return nothing # Skip invisible scenes
+        Makie.scene_visible(pp) || return nothing
         if haskey(p, :wgl_renderobject)
             try
                 # Skip updating invisible renderobjects
@@ -482,7 +482,7 @@ function insert_scene!(session::Session, screen::Screen, scene::Scene)
                 if (!parent) {
                     throw new Error($(err))
                 }
-                const new_scene = WGL.deserialize_scene($scene_ser, parent.screen);
+                const new_scene = WGL.deserialize_scene($scene_ser, parent.screen, parent);
                 parent.scene_children.splice($idx, 0, new_scene);
             })
             """

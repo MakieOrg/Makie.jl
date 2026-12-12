@@ -41,17 +41,12 @@ export function delete_scene(scene_id) {
     if (!scene) {
         return;
     }
-    delete_three_scene(scene);
-    while (scene.children.length > 0) {
-        scene.remove(scene.children[0]);
+    const siblings = scene.parent_scene?.scene_children;
+    const index = siblings?.indexOf(scene) ?? -1;
+    if (index >= 0) {
+        siblings.splice(index, 1);
     }
-    delete scene_cache[scene_id];
-
-    Object.entries(scene_cache).forEach(([id, parent]) => {
-        const idx = parent.scene_children.findIndex(child => child.uuid === scene.uuid);
-        if (idx !== -1)
-            parent.scene_children.splice(idx, 1);
-    })
+    delete_three_scene(scene);
 }
 
 export function find_plots(plot_uuids) {
@@ -159,13 +154,10 @@ export function on_next_insert(f) {
 // (`WGLMakie.insert_glyphs` evaljs batches, ordered BEFORE the scene snapshot)
 // and any gap self-heals through the atlas pull (`ensure_glyphs`), so there is
 // nothing to pre-walk here anymore.
-export function deserialize_scene(data, screen) {
-    return deserialize_scene_recursive(data, screen);
-}
-
-export function deserialize_scene_recursive(data, screen) {
+export function deserialize_scene(data, screen, parent_scene = null) {
     const scene = new THREE.Scene();
     scene.screen = screen;
+    scene.parent_scene = parent_scene;
     scene.deregister_callbacks = [];
     function on(observable, callback = () => {}) {
         const update = value => {
@@ -254,10 +246,7 @@ export function deserialize_scene_recursive(data, screen) {
     data.plots.forEach((plot_data) => {
         add_plot(scene, plot_data);
     });
-    scene.scene_children = data.children.map((child) => {
-        const childscene = deserialize_scene_recursive(child, screen);
-        return childscene;
-    });
+    scene.scene_children = data.children.map(child => deserialize_scene(child, screen, scene));
     return scene;
 }
 
@@ -269,6 +258,7 @@ export function delete_plot(plot) {
 
 export function delete_three_scene(scene) {
     scene.disposed = true;
+    scene.parent_scene = null;
     scene.deregister_callbacks.forEach(off => off());
     scene.orbitcontrols?.dispose();
     delete scene_cache[scene.scene_uuid];

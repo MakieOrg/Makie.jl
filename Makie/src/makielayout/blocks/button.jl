@@ -7,11 +7,12 @@ function initialize_block!(b::Button)
     subarea = lift(scene, b.layoutobservables.computedbbox) do bbox
         round_to_IRect2D(bbox)
     end
-    subscene = Scene(scene, subarea, camera = campixel!)
+    subscene = Scene(scene, subarea)
+    campixel!(subscene; absolute = true)
 
-    # buttonrect is without the left bottom offset of the bbox
+    # Keep the viewport's snapped origin when drawing in window coordinates.
     buttonrect = lift(scene, b.layoutobservables.computedbbox) do bbox
-        BBox(0, width(bbox), 0, height(bbox))
+        Rect2f(origin(round_to_IRect2D(bbox)), widths(bbox))
     end
 
     on(scene, buttonrect) do rect

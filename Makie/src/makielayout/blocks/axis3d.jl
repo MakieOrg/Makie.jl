@@ -263,7 +263,7 @@ function initialize_block!(ax::Axis3)
     setfield!(ax, :keysevents, keysevents)
 
     on(scene, scene.events.scroll) do s
-        if is_mouseinside(scene)
+        if is_mouse_target(scene)
             ax.scrollevents[] = ScrollEvent(s[1], s[2])
             return Consume(true)
         end
@@ -290,7 +290,7 @@ function initialize_block!(ax::Axis3)
     end
 
     function process_event(event)
-        ax.scene.visible[] || return Consume(false)
+        scene_visible(ax.scene) || return Consume(false)
         for (active, interaction) in values(ax.interactions)
             if active
                 maybe_consume = process_interaction(interaction, event, ax)

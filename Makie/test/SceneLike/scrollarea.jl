@@ -1,0 +1,188 @@
+@testset "refresh_contentsize! is idempotent" begin
+    f = Figure()
+    sf = ScrollArea(f.scene; bbox = Observable(Rect2f(0, 0, 300, 300)))
+    Button(sf[1, 1]; label = "x", width = 80, height = 20)
+    Makie.update_state_before_display!(f)
+
+    first = refresh_contentsize!(sf)
+    @test refresh_contentsize!(sf) == first
+    @test sf.contentsize[] == first
+end
+
+@testset "ScrollArea keeps child visibility separate from clipping" begin
+    f = Figure(size = (400, 400))
+    area = ScrollArea(f.scene; bbox = Observable(Rect2f(25, 100, 160, 110)))
+    buttons = [Button(area[i, 1]; label = "Row $i", width = 100, height = 30) for i in 1:8]
+    Makie.update_state_before_display!(f)
+    @test Makie.scene_visible(first(buttons).blockscene)
+    @test last(buttons).blockscene.visible[]
+    e = events(f)
+    center(b) = Tuple(Makie.origin(b) .+ widths(b) ./ 2)
+    e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
+    @test !is_mouse_target(last(buttons).blockscene)
+
+    area.visible = false
+    @test first(buttons).blockscene.visible[]
+    @test !Makie.receives_events(first(buttons).blockscene)
+    area.visible = true
+    @test Makie.receives_events(first(buttons).blockscene)
+
+    Makie.hide!(first(buttons))
+    area.scroll[] = Vec2f(0, area.contentsize[][2])
+    @test !first(buttons).blockscene.visible[]
+    e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
+    @test is_mouse_target(last(buttons).blockscene)
+    area.scroll[] = Vec2f(0, 0)
+    @test !first(buttons).blockscene.visible[]
+end
+
+@testset "Hiding an ancestor cancels a ScrollArea scrollbar drag" begin
+    f = Figure(size = (400, 400))
+    parent = Scene(f.scene; camera = campixel!)
+    area = ScrollArea(parent; bbox = Observable(Rect2f(25, 100, 160, 110)))
+    for i in 1:8
+        Button(area[i, 1]; label = "Row $i", width = 100, height = 30)
+    end
+    viewport = area.scene.viewport[]
+    x = maximum(viewport)[1] - area.scrollbar_size[] / 2
+    y = maximum(viewport)[2] - 8
+    e = events(f)
+    e.mouseposition[] = (x, y)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (x, y - 10)
+    before_hide = area.scroll[]
+    @test before_hide[2] > 0
+
+    parent.visible[] = false
+    parent.visible[] = true
+    e.mouseposition[] = (x, y - 30)
+    @test area.scroll[] == before_hide
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+end
+
+@testset "Escape closes a Modal unless it opts out" begin
+    f = Figure()
+    m = Modal(f; title = "t")
+    kept = Modal(f; dismiss_on_escape = false)
+    e = events(f)
+    escape() = (
+        e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.press);
+        e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.release)
+    )
+    Makie.update_state_before_display!(f)
+    escape()                       # nothing open: nothing happens
+    @test !isopen(m)
+    open!(m)
+    escape()
+    @test !isopen(m)
+    open!(kept)
+    escape()
+    @test isopen(kept)
+end
+
+@testset "Modal auto-sizes to content and honours min/max_size" begin
+    f = Figure()
+    m = Modal(f; min_size = (200, 60), max_size = (200, 200), title = "t")
+    open!(m)
+
+    add_rows!(n) = replace_content!(m) do sf
+        for i in 1:n
+            Button(sf[i, 1]; label = "b$i", width = 100, height = 20)
+        end
+    end
+
+    add_rows!(2)
+    Makie.update_state_before_display!(f)
+    small = m.content.layoutobservables.computedbbox[].widths[2]
+
+    add_rows!(5)
+    Makie.update_state_before_display!(f)
+    mid = m.content.layoutobservables.computedbbox[].widths[2]
+    @test mid > small
+
+    # Back to the smaller list: no stale rows, so it shrinks back exactly.
+    add_rows!(2)
+    Makie.update_state_before_display!(f)
+    @test m.content.layoutobservables.computedbbox[].widths[2] ≈ small
+
+    # Well past max_size: body and its content viewport are clamped.
+    add_rows!(40)
+    Makie.update_state_before_display!(f)
+    @test m.content.layoutobservables.computedbbox[].widths[2] <= 200
+end
+
+@testset "replace_content! leaves no empty tracks behind" begin
+    f = Figure()
+    m = Modal(f; title = "t")
+    open!(m)
+
+    for n in (6, 2, 9, 1)
+        replace_content!(m) do sf
+            for i in 1:n
+                Button(sf[i, 1]; label = "b$i", width = 60, height = 18)
+            end
+        end
+        Makie.update_state_before_display!(f)
+        @test length(contents(m.layout)) == n
+        @test size(m.layout) == (n, 1)
+    end
+end
+
+@testset "replace_content! deletes blocks inside nested grids" begin
+    f = Figure()
+    m = Modal(f; title = "t")
+    open!(m)
+
+    # A nested GridLayout is ordinary content. `delete_layoutable!` only
+    # detaches the grid, so without a recursive delete its blocks keep their
+    # scenes and every rebuild stacks another copy on top of the last.
+    build!(labels) = replace_content!(m) do sf
+        Label(sf[1, 1], "header")
+        inner = GridLayout(sf[2, 1])
+        for (i, l) in enumerate(labels)
+            Checkbox(inner[1, 2i - 1]; checked = false)
+            Label(inner[1, 2i], l)
+        end
+    end
+
+    # Each block owns a scene under the content scene; an orphaned block keeps
+    # its scene and goes on rendering, so this counts what is actually drawn.
+    nblocks() = length(Makie.content_scene(m).children)
+
+    build!(["a", "b"])
+    Makie.update_state_before_display!(f)
+    first_count = nblocks()
+    @test first_count == 5          # header + 2 * (checkbox + label)
+
+    build!(["a", "b"])
+    Makie.update_state_before_display!(f)
+    @test nblocks() == first_count  # rebuilt, not accumulated
+
+    build!(["x"])
+    Makie.update_state_before_display!(f)
+    @test nblocks() == 3
+end
+
+@testset "Menu label is drawn inside its box within a Modal" begin
+    # Block content is laid out in window-absolute coordinates. The Menu's
+    # label used `space = :pixel`, which a Modal's offset content scene then
+    # shifted out of the menu box (and off the modal), leaving it blank.
+    f = Figure(size = (500, 300))
+    modal = Modal(f; title = "t")
+    menu = Ref{Menu}()
+    replace_content!(modal) do sf
+        menu[] = Menu(sf.layout[1, 1]; options = ["x", "y", "z"], default = 2, width = 120)
+    end
+    open!(modal)
+    Makie.update_state_before_display!(f)
+    label = only(p for p in menu[].blockscene.plots[2].plots if p isa Makie.Text)
+    @test only(label.text[]) == "y"
+    bb = Makie.boundingbox(label, :pixel)   # relative to the scene's viewport
+    offset = minimum(menu[].blockscene.viewport[])
+    lo = offset .+ Vec2f(minimum(bb)[1], minimum(bb)[2])
+    hi = offset .+ Vec2f(maximum(bb)[1], maximum(bb)[2])
+    box = menu[].layoutobservables.computedbbox[]
+    @test all(minimum(box) .<= lo) && all(hi .<= maximum(box))
+    # sized to the label, not stretched by the editable text's caret
+    @test height(box) < 40
+end

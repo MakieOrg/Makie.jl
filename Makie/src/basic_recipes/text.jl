@@ -543,22 +543,25 @@ function register_glyph_layout!(attr::ComputeGraph)
         else
 
             # Only computed_color, strokecolor and/or strokewidth changed and
-            # no relayouting is needed. Replace what's needed
-            for (name, key, output) in (
-                    (:color, :computed_color, buffer.glyph_colors),
-                    (:strokecolor, :strokecolor, buffer.glyph_strokecolors),
-                    (:strokewidth, :strokewidth, buffer.glyph_strokewidths),
-                )
-                if changed[key]
-                    source = inputs[key]
-                    empty!(output)
-
-                    validate_per_string(name, source, N)
-
-                    for (i, block) in enumerate(buffer.text_blocks)
-                        append_per_glyph!(output, sv_getindex(source, i), length(block))
-                    end
+            # no relayouting is needed. Refill their per-glyph buffers in place
+            # and report all other outputs as unchanged.
+            restyled = (
+                glyph_colors = (:color, :computed_color),
+                glyph_strokecolors = (:strokecolor, :strokecolor),
+                glyph_strokewidths = (:strokewidth, :strokewidth),
+            )
+            return map(fieldnames(GlyphBuffer)) do field
+                haskey(restyled, field) || return skip_update
+                name, key = restyled[field]
+                changed[key] || return skip_update
+                output = getfield(buffer, field)
+                source = inputs[key]
+                empty!(output)
+                validate_per_string(name, source, N)
+                for (i, block) in enumerate(buffer.text_blocks)
+                    append_per_glyph!(output, sv_getindex(source, i), length(block))
                 end
+                return output
             end
 
         end
