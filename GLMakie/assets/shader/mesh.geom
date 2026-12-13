@@ -1,5 +1,6 @@
 {{GLSL_VERSION}}
 {{shading}}
+{{stroke_face}}
 
 // Preserve triangle attributes and explicitly forward the primitive ID used
 // by mesh and surface strokes. This also avoids broken implicit ID handling.
@@ -30,6 +31,7 @@ flat in uvec2 vo_id[];
 flat out uvec2 o_id;
 flat in int vo_InstanceID[];
 flat out int o_InstanceID;
+flat out int o_StrokeFace;
 in vec3 vo_uv[];
 out vec3 o_uv;
 in vec4 vo_color[];
@@ -40,7 +42,7 @@ void main() {
         gl_Position = gl_in[i].gl_Position;
         for (int j = 0; j < 8; ++j)
             gl_ClipDistance[j] = gl_in[i].gl_ClipDistance[j];
-        gl_PrimitiveID = gl_PrimitiveIDIn;
+        o_StrokeFace = STROKE_FACE;
         o_view_pos = vo_view_pos[i];
         o_view_normal = vo_view_normal[i];
         o_ndc = vo_ndc[i];

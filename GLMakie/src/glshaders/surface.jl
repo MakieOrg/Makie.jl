@@ -57,6 +57,9 @@ function default_shader(screen::Screen, @nospecialize(robj::RenderObject), plot:
     view["picking_mode"] = "#define PICKING_INDEX_FROM_UV"
     view["MAX_LIGHTS"] = "#define MAX_LIGHTS $(screen.config.max_lights)"
     view["MAX_LIGHT_PARAMETERS"] = "#define MAX_LIGHT_PARAMETERS $(screen.config.max_light_parameters)"
+    # Each instance draws two triangles. Use the triangle within the cell even on
+    # drivers that report primitive IDs across the whole instanced draw.
+    view["stroke_face"] = "#define STROKE_FACE (2 * vo_InstanceID[i] + (gl_PrimitiveIDIn & 1))"
 
     stroke_enabled = !iszero(robj.uniforms[:strokewidth])
     shader = GLVisualizeShader(

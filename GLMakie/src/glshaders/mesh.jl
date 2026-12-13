@@ -65,6 +65,7 @@ function default_shader(screen::Screen, @nospecialize(robj::RenderObject), plot:
     view["picking_mode"] = to_value(get(robj.uniforms, :picking_mode, ""))
     view["MAX_LIGHTS"] = "#define MAX_LIGHTS $(screen.config.max_lights)"
     view["MAX_LIGHT_PARAMETERS"] = "#define MAX_LIGHT_PARAMETERS $(screen.config.max_light_parameters)"
+    view["stroke_face"] = "#define STROKE_FACE gl_PrimitiveIDIn"
 
     stroke_enabled = !iszero(robj.uniforms[:strokewidth])
     shader = GLVisualizeShader(
