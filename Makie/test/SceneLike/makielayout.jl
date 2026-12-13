@@ -829,6 +829,17 @@ end
         end
         @test isempty(d)
     end
+    @testset "Slidergrid vertical" begin
+        d = get_difference_dict() do scene
+            SliderGrid(
+                scene,
+                (label = "X", range = 0:0.1:10, startvalue = 3),
+                (label = "Y", range = 0:0.1:10, startvalue = 6);
+                horizontal = false,
+            )
+        end
+        @test isempty(d)
+    end
     @testset "Legend" begin
         d = get_difference_dict() do scene
             Legend(
@@ -907,6 +918,30 @@ end
 @testset "Legend with empty element" begin
     f = Figure()
     @test_nowarn Legend(f[1, 1], [[]], ["No legend elements"])
+end
+
+@testset "Legend orientation validation" begin
+    fig = Figure()
+    ax = Axis(fig[1, 1])
+    lines!(ax, 1:3, label = "test")
+
+    @test_throws ArgumentError axislegend(ax, orientation = :invalid)
+    @test_nowarn axislegend(ax, orientation = :horizontal)
+    leg = @test_nowarn axislegend(ax, orientation = :vertical)
+    @test_nowarn leg.orientation[] = :horizontal
+    @test_throws ArgumentError leg.orientation[] = :invalid
+end
+
+@testset "Multi-group legend without titles" begin
+    # issue #3604
+    f = Figure()
+    group_size = [MarkerElement(marker = :circle, markersize = ms) for ms in (5, 10)]
+    group_color = [PolyElement(color = c) for c in (:red, :green, :blue)]
+    leg = Legend(f[1, 1], [group_size, group_color], [["5", "10"], ["red", "green", "blue"]])
+    groups = leg.entrygroups[]
+    @test length(groups) == 2
+    @test all(isnothing(title) for (title, _) in groups)
+    @test length.(last.(groups)) == [2, 3]
 end
 
 @testset "Legend data gathering" begin
@@ -1067,6 +1102,34 @@ end
         @test scaled_aspect(ax) ≈ viewport_aspect(ax)
         @test all(isfinite, (ax.finallimits[].origin..., ax.finallimits[].widths...))
     end
+end
+
+@testset "Autolimit margins stay inside the scale domain" begin
+    # #5408, #5470: the margins pushed the limits below 0 for sqrt
+    f = Figure()
+    ax = Axis(f[1, 1]; yscale = sqrt)
+    scatter!(ax, [(1.0, 100.0), (2.0, 0.2)])
+    Makie.update_state_before_display!(f)
+    ylims = Makie.limits(ax.finallimits[], 2)
+    @test ylims[1] == 0
+    @test ylims[2] > 100
+
+    f = Figure()
+    ax = Axis(f[1, 1]; xscale = sqrt, yscale = sqrt)
+    lines!(ax, 0:10, (0:10) .^ 2)
+    Makie.update_state_before_display!(f)
+    xlims, ylims = Makie.limits(ax.finallimits[], 1), Makie.limits(ax.finallimits[], 2)
+    @test xlims[1] == 0 && xlims[2] > 10
+    @test ylims[1] == 0 && ylims[2] > 100
+
+    # limits away from the domain boundary keep their margins
+    f = Figure()
+    ax = Axis(f[1, 1]; yscale = sqrt)
+    scatter!(ax, [(1.0, 100.0), (2.0, 50.0)])
+    Makie.update_state_before_display!(f)
+    ylims = Makie.limits(ax.finallimits[], 2)
+    @test 0 < ylims[1] < 50
+    @test ylims[2] > 100
 end
 
 @testset "Block attribute conversion observable cleanup" begin
@@ -1264,6 +1327,33 @@ end
     delete!(a, p)
     @test l.plots[] == [p2]
     @test l.labels[] == ["scatter 2"]
+end
+
+@testset "SliderGrid orientation" begin
+    fig = Figure()
+    sg_h = SliderGrid(
+        fig[1, 1],
+        (label = "A", range = 0:0.1:10, startvalue = 5),
+        (label = "B", range = 0:0.1:10, startvalue = 3),
+    )
+    @test sg_h.horizontal[]
+    @test all(s -> s.horizontal[], sg_h.sliders)
+    @test length(sg_h.sliders) == 2
+    @test length(sg_h.labels) == 2
+    @test length(sg_h.valuelabels) == 2
+
+    sg_v = SliderGrid(
+        fig[1, 2],
+        (label = "X", range = 0:0.1:10, startvalue = 2, horizontal = true),
+        (label = "Y", range = 0:0.1:10, startvalue = 8);
+        horizontal = false,
+        height = 200,
+        value_column_width = 30,
+    )
+    @test !sg_v.horizontal[]
+    # Per-slider `horizontal` is ignored; grid forces child orientation.
+    @test all(s -> !s.horizontal[], sg_v.sliders)
+    @test length(sg_v.sliders) == 2
 end
 
 @testset "LScene limits" begin

@@ -651,7 +651,9 @@ function mesh_program(attr)
         :wgl_uv_transform => attr.wgl_uv_transform,
         :depth_shift => attr.depth_shift,
         :world_normalmatrix => attr.world_normalmatrix,
-        :interpolate_in_fragment_shader => true
+        # Mesh computes this (false for per-mesh colors, so that e.g. ±Inf clip values are
+        # colormapped per vertex rather than interpolated); Image/Heatmap/Surface don't
+        :interpolate_in_fragment_shader => get(attr, :interpolate_in_fragment_shader, true)
     )
 
     handle_color!(data, attr)
@@ -829,13 +831,15 @@ function create_shader(scene::Scene, plot::Makie.Mesh)
     if plot.stroke_enabled[]::Bool
         register_wgl_mesh_expansion!(attr)
         register_wgl_mesh_stroke!(attr)
+        inputs = push!(deindexed_mesh_inputs(), :interpolate_in_fragment_shader)
         return create_wgl_renderobject(
-            mesh_program, attr, deindexed_mesh_inputs();
+            mesh_program, attr, inputs;
             rename_updates = deindexed_mesh_renames()
         )
     end
 
-    return create_wgl_renderobject(mesh_program, attr, indexed_mesh_inputs())
+    inputs = push!(indexed_mesh_inputs(), :interpolate_in_fragment_shader)
+    return create_wgl_renderobject(mesh_program, attr, inputs)
 end
 
 
