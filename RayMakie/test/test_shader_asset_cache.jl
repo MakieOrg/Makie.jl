@@ -8,9 +8,14 @@ RayMakie.activate!()
     @test !isempty(caches)
     shaders = collect(values(GLMakie.LOADED_SHADERS))
     @test !isempty(shaders)
-    dependencies = map(caches) do cache
-        _, includes = Base.cache_dependencies(cache)
-        Set(normpath.(includes))
+    dependencies = Set{String}[]
+    for cache in caches
+        open(cache) do io
+            # Several Julia builds can leave images in the same versioned depot.
+            iszero(Base.isvalid_cache_header(io)) && return
+            _, includes = Base.cache_dependencies(io, cache)
+            push!(dependencies, Set(normpath.(includes)))
+        end
     end
     # Shader strings are stored in GLMakie's package image. Every asset must
     # participate in invalidation, or editing only a .frag/.vert file leaves

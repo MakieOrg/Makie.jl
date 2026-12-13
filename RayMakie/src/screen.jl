@@ -672,7 +672,7 @@ function render!(screen::Screen; finalize_framebuffer::Bool=true)
     # Still skipped when there is nothing to escape INTO, because then the trace
     # really does produce the clear colour and costs a dispatch to say so.
     if Raycore.n_instances(tlas) == 0 &&
-            !any(paints_background, state.hikari_scene.lights.data_order)
+            !any(paints_background, Hikari.flat_lights(state.hikari_scene.lights))
         return state.film
     end
     # Nothing to hit under a sky of environment maps, which is the raster path:
@@ -740,7 +740,10 @@ scenebackground(scene) = (c = to_color(scene.backgroundcolor[]);
 # every Makie scene has one, 0.45 grey by default: every traced or rasterised 3D
 # scene came out on a flat grey sky instead of its background. It still lights
 # everything a bounce reaches; only what the camera sees directly changes.
-paints_background(T) = Hikari.paints_escaped_rays(T) && !(T <: Hikari.AmbientLight)
+#
+# Asked of each light the set holds: since Hikari's lights became one `LightData`
+# with a `kind`, the set's types say nothing about which lights it holds.
+paints_background(l::Hikari.LightData) = Hikari.paints_escaped_rays(l) && l.kind != Hikari.LightKind.AMBIENT
 
 function postprocess_scene_state!(screen::Screen, scene_state::RayMakieState)
     screen.state = scene_state
@@ -827,7 +830,7 @@ function fillauxbuffers!(screen::Screen, scene_state::RayMakieState;
     # `n_instances > 0` said "no sky" for exactly the scene that is nothing BUT
     # sky, so the render the tracer had just produced was overwritten with the
     # background colour.
-    paints_sky = any(paints_background, lights.data_order)
+    paints_sky = any(paints_background, Hikari.flat_lights(lights))
     if Raycore.n_instances(tlas) > 0
         refresh_guides!(screen, scene_state; guides, grid)
     else
@@ -894,7 +897,7 @@ end
 function guide_inputs(screen::Screen, state::RayMakieState, camera = nothing)
     # Adapt is cheap: reads scene.accel.static_tlas after a no-op sync!.
     adapted_scene = Adapt.adapt(screen.config.device, state.hikari_scene)
-    has_infinite_lights = any(Hikari.is_infinite_light, state.hikari_scene.lights.data_order)
+    has_infinite_lights = any(Hikari.is_infinite_light, Hikari.flat_lights(state.hikari_scene.lights))
     view = camera === nothing ? sampled_camera(state.integrator) : camera
     view = view === nothing ? state.camera[] : view
     return adapted_scene, view, has_infinite_lights

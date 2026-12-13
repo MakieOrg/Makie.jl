@@ -448,7 +448,7 @@ end
 ambient_differs(value::Base.RefValue{RGBf}, tl::TracedLights) = value[] != tl.ambient
 
 "Whether the tracer lights the scene with a sky (a `SunSkyLight` or an `EnvironmentLight`)."
-has_sky(hikari_scene) = any(T -> T <: Hikari.EnvironmentLight, hikari_scene.lights.data_order)
+has_sky(hikari_scene) = any(l -> l.kind == Hikari.LightKind.ENVIRONMENT, Hikari.flat_lights(hikari_scene.lights))
 
 function init_lights!(hikari_scene, rscene)
     makie_lights = copy(Makie.get_lights(rscene))
