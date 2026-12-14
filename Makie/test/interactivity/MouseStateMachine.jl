@@ -1,3 +1,6 @@
+using Makie: Mouse, MouseButtonEvent
+using Random: MersenneTwister
+
 @testset "mouse state machine" begin
     scene = Scene(size = (800, 600))
     e = events(scene)
@@ -110,8 +113,7 @@
         empty!(eventlog)
     end
 
-    # TODO: This should probably produce:
-    # left down > right down > right click > right up > left up
+    # Releasing another button leaves the current gesture active.
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
     e.mousebutton[] = MouseButtonEvent(Mouse.right, Mouse.press)
     e.mousebutton[] = MouseButtonEvent(Mouse.right, Mouse.release)
@@ -122,19 +124,17 @@
     @test eventlog[3].type == MouseEventTypes.leftup
     empty!(eventlog)
 
-    # double left up? :(
+    # Releasing another button after the gesture ended does not emit another up.
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
     e.mousebutton[] = MouseButtonEvent(Mouse.right, Mouse.press)
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
     e.mousebutton[] = MouseButtonEvent(Mouse.right, Mouse.release)
-    @test length(eventlog) == 4
-    @test eventlog[1].type == MouseEventTypes.leftdown
-    @test eventlog[2].type == MouseEventTypes.leftdoubleclick
-    @test eventlog[3].type == MouseEventTypes.leftup
-    @test eventlog[4].type == MouseEventTypes.leftup
+    @test getproperty.(eventlog, :type) == [
+        MouseEventTypes.leftdown, MouseEventTypes.leftdoubleclick, MouseEventTypes.leftup,
+    ]
     empty!(eventlog)
 
-    # This should probably produce a leftdragstop on right down instead of left up
+    # An unrelated press and release do not interrupt a drag.
     e.mouseposition[] = (300, 300)
     empty!(eventlog)
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
@@ -149,7 +149,7 @@
     @test eventlog[2].type == MouseEventTypes.leftdragstart
     @test eventlog[3].type == MouseEventTypes.leftdrag
     @test eventlog[4].type == MouseEventTypes.leftdrag
-    @test eventlog[5].type == MouseEventTypes.over
+    @test eventlog[5].type == MouseEventTypes.leftdrag
     @test eventlog[6].type == MouseEventTypes.leftdragstop
     @test eventlog[7].type == MouseEventTypes.leftup
     @test eventlog[1].px == Point2f(300, 300)
@@ -160,6 +160,500 @@
     @test eventlog[6].px == Point2f(400, 400)
     @test eventlog[7].px == Point2f(400, 400)
     empty!(eventlog)
+end
+
+@testset "Raw listeners and mouse targets share priority and registration order" begin
+    root = Scene(size = (100, 100))
+    child = Scene(root)
+    e = events(root)
+    trace = Symbol[]
+    on(root, e.mousebutton; priority = 1) do _
+        push!(trace, :raw_first)
+        return Consume(false)
+    end
+    target = addmouseevents!(child; priority = 1)
+    onmouseleftdown(target) do _
+        push!(trace, :target_down)
+        return Consume(true)
+    end
+    onmouseleftup(target) do _
+        push!(trace, :target_up)
+        return Consume(false)
+    end
+    on(root, e.mousebutton; priority = 1) do _
+        push!(trace, :raw_last)
+        return Consume(false)
+    end
+
+    e.mouseposition[] = (50.0, 50.0)
+    @test setindex!(e.mousebutton, MouseButtonEvent(Mouse.left, Mouse.press))
+    @test trace == [:raw_first, :target_down]
+    empty!(trace)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test trace == [:raw_first, :target_up, :raw_last]
+end
+
+@testset "A consumed release ends the gesture" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    consume_release = Ref(true)
+    on(scene, e.mousebutton; priority = 2) do event
+        return Consume(consume_release[] && event.action == Mouse.release)
+    end
+    target = addmouseevents!(scene; priority = 1)
+    trace = MouseEventTypes.MouseEventType[]
+    on(target.obs) do event
+        push!(trace, event.type)
+        return Consume(false)
+    end
+
+    e.mouseposition[] = (25.0, 25.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (40.0, 40.0)
+    @test last(trace) == MouseEventTypes.leftdrag
+    empty!(trace)
+
+    @test setindex!(e.mousebutton, MouseButtonEvent(Mouse.left, Mouse.release))
+    e.mouseposition[] = (45.0, 45.0)
+    @test !any(in((MouseEventTypes.leftdrag, MouseEventTypes.leftdragstop, MouseEventTypes.leftclick, MouseEventTypes.leftup)), trace)
+
+    consume_release[] = false
+    empty!(trace)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup]
+end
+
+@testset "Press and release hit-test the current target geometry" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    outside = Rect2f(60, 60, 30, 30)
+    inside = Rect2f(10, 10, 30, 30)
+    bbox = Observable(outside)
+    target = addmouseevents!(scene, bbox)
+    clicks = Ref(0)
+    downs = Ref(0)
+    onmouseleftclick(_ -> (clicks[] += 1), target)
+    onmouseleftdown(_ -> (downs[] += 1), target)
+
+    e.mouseposition[] = (25.0, 25.0)
+    bbox[] = inside
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test downs[] == 1
+    @test clicks[] == 1
+
+    e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 1, 1.0, 0.0)
+    e.mouseposition[] = (26.0, 26.0)
+    previous_downs = downs[]
+    previous_clicks = clicks[]
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    @test downs[] == previous_downs + 1
+    bbox[] = outside
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test clicks[] == previous_clicks
+end
+
+@testset "Hiding a target in a drag-start callback cancels that drag" begin
+    root = Scene(size = (100, 100))
+    ancestor = Scene(root)
+    scene = Scene(ancestor)
+    e = events(root)
+    target = addmouseevents!(scene)
+    starts = Ref(0)
+    moves = Ref(0)
+    stops = Ref(0)
+    onmouseleftdragstart(target) do _
+        starts[] += 1
+        ancestor.visible[] = false
+        ancestor.visible[] = true
+        return Consume(false)
+    end
+    onmouseleftdrag(_ -> (moves[] += 1), target)
+    onmouseleftdragstop(_ -> (stops[] += 1), target)
+
+    e.mouseposition[] = (25.0, 25.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (35.0, 35.0)
+    @test starts[] == 1
+    @test moves[] == 0
+    e.mouseposition[] = (45.0, 45.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test (starts[], moves[], stops[]) == (1, 0, 0)
+end
+
+@testset "Independent event streams in the same scene tree" begin
+    root = Scene(size = (100, 100))
+    child = Scene(root; events = Makie.Events())
+    clicks = [0, 0]
+    for (i, scene) in enumerate((root, child))
+        target = addmouseevents!(scene)
+        onmouseleftclick(_ -> (clicks[i] += 1), target)
+        events(scene).mouseposition[] = (25.0, 25.0)
+        events(scene).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    end
+
+    events(child).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test clicks == [0, 1]
+    events(root).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test clicks == [1, 1]
+end
+
+@testset "A drag continues outside its scene's clipped viewport" begin
+    root = Scene(size = (100, 100))
+    parent = Scene(root; viewport = Rect2i(10, 10, 40, 40))
+    child = Scene(parent; viewport = Rect2i(20, 20, 60, 60))
+    e = events(root)
+    target = addmouseevents!(child)
+    e.mouseposition[] = (30.0, 30.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+
+    e.mouseposition[] = (60.0, 60.0)
+    @test !is_mouseinside(child)
+    @test target.obs[].type == MouseEventTypes.leftdrag
+    drag_stops = Ref(0)
+    onmouseleftdragstop(_ -> (drag_stops[] += 1), target)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test drag_stops[] == 1
+end
+
+@testset "Events track the gesture that owns the pointer" begin
+    e = Makie.Events()
+    @test !Makie.mousegesture_active(e)
+    active_at_start = Bool[]
+    on(_ -> push!(active_at_start, Makie.mousegesture_active(e)), e.mousegesture)
+    e.mouseposition[] = (10.0, 10.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    gesture = e.mousegesture[]
+    @test Makie.mousegesture_active(e)
+    @test active_at_start == [true]
+    @test (gesture.button, gesture.origin, gesture.dragged) == (Mouse.left, Point2f(10), false)
+
+    e.mousebutton[] = MouseButtonEvent(Mouse.right, Mouse.press)
+    @test e.mousegesture[] === gesture
+    e.mouseposition[] = (11.0, 11.0)
+    @test !gesture.dragged
+    e.mouseposition[] = (12.0, 12.0)
+    @test gesture.dragged
+    e.mouseposition[] = (10.0, 10.0)
+    @test gesture.dragged
+
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test !Makie.mousegesture_active(e)
+    e.mouseposition[] = (50.0, 50.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.right, Mouse.release)
+    @test e.mousegesture[] === gesture
+
+    e.mousebutton[] = MouseButtonEvent(Mouse.button_4, Mouse.press)
+    @test e.mousegesture[] === gesture
+    e.mousebutton[] = MouseButtonEvent(Mouse.middle, Mouse.press)
+    @test e.mousegesture[] !== gesture
+    @test (e.mousegesture[].button, e.mousegesture[].origin) == (Mouse.middle, Point2f(50))
+end
+
+# Events of a target on `scene`, as a list of their types
+function traced_target(scene, area...; kwargs...)
+    target = addmouseevents!(scene, area...; kwargs...)
+    trace = MouseEventTypes.MouseEventType[]
+    on(target.obs) do event
+        push!(trace, event.type)
+        return Consume(false)
+    end
+    return target, trace
+end
+
+@testset "A drag that another listener consumed does not end in a click" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    on(_ -> Consume(true), scene, e.mouseposition; priority = 2)
+    _, trace = traced_target(scene; priority = 1)
+
+    e.mouseposition[] = (25.0, 25.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (60.0, 60.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.leftup]
+
+    empty!(trace)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup]
+end
+
+@testset "A release does not complete a press from an earlier gesture" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    consume = Ref(false)
+    on(_ -> Consume(consume[]), scene, e.mousebutton; priority = 2)
+    _, trace = traced_target(scene; priority = 1)
+
+    e.mouseposition[] = (25.0, 25.0)
+    empty!(trace)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    consume[] = true
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.cancel]
+    consume[] = false
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.over]
+end
+
+@testset "A repeated press of the gesture's button does not restart it" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    _, trace = traced_target(scene)
+    e.mouseposition[] = (25.0, 25.0)
+    empty!(trace)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup]
+end
+
+@testset "Buttons beyond the first three leave targets hovering" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    _, trace = traced_target(scene)
+    e.mouseposition[] = (25.0, 25.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.button_4, Mouse.press)
+    e.mouseposition[] = (26.0, 26.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.button_4, Mouse.release)
+    @test trace == [MouseEventTypes.enter, MouseEventTypes.over]
+end
+
+@testset "Hover pauses during a gesture and resumes with its release" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    _, pressed = traced_target(scene, Observable(Rect2f(0, 0, 40, 40)))
+    _, crossed = traced_target(scene, Observable(Rect2f(50, 0, 40, 40)))
+    _, ended_on = traced_target(scene, Observable(Rect2f(0, 50, 40, 40)))
+
+    e.mouseposition[] = (20.0, 20.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (70.0, 20.0)
+    e.mouseposition[] = (20.0, 70.0)
+    @test crossed == [MouseEventTypes.downoutside]
+    @test ended_on == [MouseEventTypes.downoutside]
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test pressed == [
+        MouseEventTypes.enter, MouseEventTypes.leftdown, MouseEventTypes.leftdragstart,
+        MouseEventTypes.leftdrag, MouseEventTypes.leftdrag, MouseEventTypes.leftdragstop, MouseEventTypes.out,
+    ]
+    @test crossed == [MouseEventTypes.downoutside]
+    @test ended_on == [MouseEventTypes.downoutside, MouseEventTypes.enter]
+    e.mouseposition[] = (21.0, 71.0)
+    @test last(ended_on) == MouseEventTypes.over
+end
+
+@testset "A scene that captures the mouse cancels gestures outside it" begin
+    root = Scene(size = (100, 100))
+    e = events(root)
+    cover = Scene(root; visible = false)
+    cover.captures_mouse = true
+    unrelated = Scene(root; viewport = Rect2i(80, 80, 10, 10))
+    _, covered = traced_target(Scene(root))
+    _, inside = traced_target(Scene(cover))
+
+    e.mouseposition[] = (25.0, 25.0)
+    empty!(covered)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    unrelated.visible[] = false
+    @test covered == [MouseEventTypes.leftdown]
+    cover.visible[] = true
+    cover.visible[] = false
+    @test covered == [MouseEventTypes.leftdown, MouseEventTypes.cancel]
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test covered == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.over]
+    @test inside == [MouseEventTypes.downoutside]
+
+    cover.visible[] = true
+    empty!(inside)
+    e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 1, 1.0, 0.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    unrelated.visible[] = true
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test inside == [MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup]
+    @test last(covered) == MouseEventTypes.out
+end
+
+@testset "Hiding scenes in a click callback only cancels the targets on them" begin
+    root = Scene(size = (100, 100))
+    e = events(root)
+    hidden_scene = Scene(root)
+    unrelated = Scene(root)
+    first_target = addmouseevents!(Scene(root))
+    _, hidden = traced_target(hidden_scene)
+    _, kept = traced_target(Scene(root))
+    onmouseleftclick(first_target) do _
+        hidden_scene.visible[] = false
+        unrelated.visible[] = false
+        return Consume(false)
+    end
+
+    e.mouseposition[] = (25.0, 25.0)
+    empty!(hidden)
+    empty!(kept)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test hidden == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.out]
+    @test kept == [MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup]
+end
+
+# What a target has reported so far: `:idle`, `:pressed`, `:dragging`, and after a
+# click or drag stop `:clicked` or `:stopped` until `up` or `out` follows.
+mutable struct TargetProtocol
+    stage::Symbol
+    button::Mouse.Button
+    inside::Bool
+end
+
+function split_event(type::MouseEventTypes.MouseEventType)
+    name = string(type)
+    for button in (Mouse.left, Mouse.right, Mouse.middle)
+        startswith(name, string(button)) && return Symbol(chopprefix(name, string(button))), button
+    end
+    return Symbol(name), Mouse.none
+end
+
+# Whether `type` may follow what the target reported before, while `input` is
+# dispatched for a gesture of `gesture_button` that has `dragged` or not.
+function follows_protocol!(p::TargetProtocol, type, input, gesture_button, dragged, target)
+    kind, button = split_event(type)
+    scene = target.scene
+    over = Makie.pointer_over(target)
+    active = Makie.mousegesture_active(events(scene))
+    releases = input == (:release, p.button)
+    hovers = p.stage === :idle && first(input) in (:move, :release) && !active
+    drags = input == (:move, Mouse.none) && active && Makie.receives_events(scene)
+    allowed, stage, inside = if kind === :enter
+        hovers && !p.inside && over, :idle, true
+    elseif kind === :over
+        hovers && p.inside && over, :idle, true
+    elseif kind === :out
+        !over && ((hovers && p.inside) || (releases && p.stage in (:pressed, :stopped))), :idle, false
+    elseif kind === :downoutside
+        p.stage === :idle && input == (:press, gesture_button) && !over, :idle, p.inside
+    elseif kind === :down
+        p.stage === :idle && input == (:press, button) && button == gesture_button && over, :pressed, true
+    elseif kind === :dragstart
+        p.stage === :pressed && drags && dragged, :dragging, true
+    elseif kind === :drag
+        p.stage === :dragging && drags, :dragging, true
+    elseif kind === :dragstop
+        p.stage === :dragging && releases, :stopped, p.inside
+    elseif kind in (:click, :doubleclick)
+        p.stage === :pressed && releases && !dragged && over, :clicked, true
+    elseif kind === :up
+        releases && (p.stage in (:stopped, :clicked) || (p.stage === :pressed && dragged)) && over, :idle, true
+    else
+        kind === :cancel && p.stage in (:pressed, :dragging), :idle, p.inside
+    end
+    allowed &= button in (Mouse.none, p.button) || kind === :down
+    kind === :down && (p.button = button)
+    p.stage, p.inside = stage, inside
+    return allowed
+end
+
+@testset "Random input keeps the events of every target consistent" begin
+    rng = MersenneTwister(1)
+    root = Scene(size = (100, 100))
+    e = events(root)
+    hidden = Scene(root)
+    cover = Scene(root; visible = false)
+    cover.captures_mouse = true
+    consume = Ref(false)
+    on(_ -> Consume(consume[]), root, e.mousebutton; priority = 2)
+    on(_ -> Consume(consume[]), root, e.mouseposition; priority = 2)
+    targets = [
+        addmouseevents!(Scene(root)),
+        addmouseevents!(hidden, Observable(Rect2f(20, 20, 40, 40))),
+        addmouseevents!(Scene(cover)),
+    ]
+
+    # The input that is dispatched, and the gesture it belongs to
+    input = Ref((:move, Mouse.none))
+    pressed = Set{Mouse.Button}()
+    gesture_button = Ref(Mouse.none)
+    origin = Ref(Point2f(0))
+    dragged = Ref(false)
+    violations = Any[]
+    seen = Set{MouseEventTypes.MouseEventType}()
+    traces = [MouseEventTypes.MouseEventType[] for _ in targets]
+    protocols = [TargetProtocol(:idle, Mouse.none, false) for _ in targets]
+    for (i, target) in enumerate(targets)
+        protocol = protocols[i]
+        on(target.obs) do event
+            push!(seen, event.type)
+            push!(traces[i], event.type)
+            stage = protocol.stage
+            follows_protocol!(protocol, event.type, input[], gesture_button[], dragged[], target) ||
+                push!(violations, (target = i, stage, event = event.type, input = input[]))
+            # The first target sometimes keeps an event from the others
+            return Consume(i == 1 && rand(rng) < 0.1)
+        end
+    end
+
+    time = 0.0
+    for step in 1:50_000
+        consume[] = rand(rng) < 0.1
+        choice = rand(rng, 1:10)
+        if choice <= 4
+            input[] = (:move, Mouse.none)
+            position = rand(rng, ((30.0, 30.0), (31.0, 30.0), (50.0, 50.0), (90.0, 90.0)))
+            dragged[] |= gesture_button[] in pressed && norm(Point2f(position) - origin[]) >= 2
+            e.mouseposition[] = position
+        elseif choice <= 8
+            button = rand(rng, (Mouse.left, Mouse.left, Mouse.right, Mouse.middle, Mouse.button_4))
+            if button in pressed
+                input[] = (:release, button)
+                delete!(pressed, button)
+                e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, step, time += 0.3 * rand(rng), 0.0)
+                e.mousebutton[] = MouseButtonEvent(button, Mouse.release)
+            else
+                input[] = (:press, button)
+                if button != Mouse.button_4 && !(gesture_button[] in pressed)
+                    gesture_button[], origin[], dragged[] = button, Point2f(e.mouseposition[]), false
+                end
+                push!(pressed, button)
+                e.mousebutton[] = MouseButtonEvent(button, Mouse.press)
+            end
+        else
+            input[] = (:scene, Mouse.none)
+            scene = choice == 9 ? hidden : cover
+            scene.visible[] = !scene.visible[]
+        end
+        gesture = e.mousegesture[]
+        (gesture.button, gesture.dragged, e.mousebuttonstate) == (gesture_button[], dragged[], pressed) ||
+            push!(violations, (; step, gesture, pressed = copy(pressed)))
+        # Every target finished what the input started, and none keeps the active
+        # gesture on a scene that stopped receiving events.
+        for (i, target) in enumerate(targets)
+            stage = protocols[i].stage
+            can_hold = !Makie.mousegesture_active(e) || Makie.receives_events(target.scene)
+            stage === :idle || (stage in (:pressed, :dragging) && can_hold) ||
+                push!(violations, (; step, target = i, stage, input = input[]))
+        end
+    end
+    @test isempty(violations)
+    @test seen == Set(instances(MouseEventTypes.MouseEventType))
+
+    # Every target still completes a click afterwards
+    consume[] = false
+    for button in collect(pressed)
+        e.mousebutton[] = MouseButtonEvent(button, Mouse.release)
+    end
+    hidden.visible[] = true
+    for (visible, clicked) in ((false, 1:2), (true, 3:3))
+        cover.visible[] = visible
+        e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 0, time += 1.0, 0.0)
+        e.mouseposition[] = (30.0, 30.0)
+        foreach(empty!, traces)
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+        expected = [MouseEventTypes.leftdown, MouseEventTypes.leftclick, MouseEventTypes.leftup]
+        @test all(trace -> length(trace) >= 3 && trace[(end - 2):end] == expected, traces[clicked])
+    end
 end
 
 @testset "double click interval is measured in tick time" begin

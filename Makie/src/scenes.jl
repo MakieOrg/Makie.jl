@@ -170,6 +170,12 @@ mutable struct Scene <: AbstractScene
                 scene.isclosed = true
             end
         end
+        # Hiding a scene, or showing one that captures the mouse, can take the
+        # pointer away from the handlers of an active gesture.
+        on(scene, visible) do _
+            mousegesture_active(events) && notify(events.mousegesture)
+            return
+        end
 
         # Only finalize the root scene!
         # Children can not go out of scope without their parent being finalized

@@ -128,8 +128,8 @@ function initialize_block!(sa::ScrollArea)
     # The bar being dragged, with the pointer's coordinate along it and the
     # scroll position when the drag started.
     drag_state = Ref{Union{Nothing, Tuple{Observable{ScrollbarGeometry}, Float32, Float32}}}(nothing)
-    on_scene_hide(scene) do
-        drag_state[] = nothing
+    on(blockscene, events(blockscene).mousegesture) do _
+        receives_events(scene) || (drag_state[] = nothing)
         return
     end
     # The part of a shown bar under `pos` (`:thumb`, `:track` or `:none`) and that bar.

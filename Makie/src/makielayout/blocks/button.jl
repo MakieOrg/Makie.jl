@@ -73,6 +73,11 @@ function initialize_block!(b::Button)
         return Consume(true)
     end
 
+    onmousecancel(mouseevents) do _
+        mousestate[] = :out
+        return Consume(false)
+    end
+
     onmouseleftclick(mouseevents) do _
         b.clicks[] = b.clicks[] + 1
         return Consume(true)

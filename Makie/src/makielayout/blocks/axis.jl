@@ -8,7 +8,6 @@ function gridline_points(offset::Point2f, tickpositions::Vector{Point2f}, origin
 end
 
 function process_axis_event(ax, event)
-    scene_visible(ax.scene) || return Consume(false)
     for (active, interaction) in values(ax.interactions)
         if active
             maybe_consume = process_interaction(interaction, event, ax)
@@ -37,7 +36,7 @@ function register_events!(ax, scene)
 
     # TODO this should probably just forward KeyEvent from Makie
     on(scene, evs.keyboardbutton) do e
-        keysevents[] = KeysEvent(evs.keyboardstate)
+        scene_visible(scene) && (keysevents[] = KeysEvent(evs.keyboardstate))
         return Consume(false)
     end
 

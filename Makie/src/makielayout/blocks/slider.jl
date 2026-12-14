@@ -141,12 +141,21 @@ function initialize_block!(sl::Slider)
         return Consume(true)
     end
 
-    onmouseleftdragstop(mouseevents) do event
+    function stop_drag!()
         user_change!(() -> (dragging[] = false))
         # adjust slider to closest legal value
         sliderfraction[] = sliderfraction[]
         linecolors[] = [sl.color_active_dimmed[], sl.color_inactive[]]
         return Consume(true)
+    end
+
+    onmouseleftdragstop(_ -> stop_drag!(), mouseevents)
+
+    onmousecancel(mouseevents) do event
+        # Without `update_while_dragging` the dragged position is not applied
+        # yet, and a cancelled drag discards it.
+        selected_index[] = closest_index(sliderrange[], sl.value[])
+        return stop_drag!()
     end
 
     onmouseleftdown(mouseevents) do event

@@ -1,5 +1,5 @@
 using Makie
-using Makie: MouseButtonEvent, Mouse, receives_events
+using Makie: MouseButtonEvent, KeyEvent, KeysEvent, Mouse, Keyboard, receives_events
 using Test
 
 @testset "Tabs event isolation (shared events + receives_events)" begin
@@ -313,4 +313,244 @@ end
     @test !menu.menuscene.visible[]
     Makie.unhide!(menu)
     @test menu.menuscene.visible[]
+end
+
+@testset "A modal opened over a scrollable inspector blocks its stationary click" begin
+    fig = Figure(size = (640, 480))
+    area = ScrollArea(fig[1, 1])
+    card = Card(area[1, 1]; title = "Inspector")
+    apply = Button(card[1, 1]; label = "Apply", width = 100)
+    for row in 2:12
+        Label(area[row, 1], "Setting $row"; height = 40)
+    end
+    modal = Modal(fig; title = "Confirm", width = 300, height = 160, dismiss_on_backdrop_click = false)
+    confirm = Button(modal[1, 1]; label = "Confirm")
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+
+    function point_at!(button)
+        bbox = button.layoutobservables.computedbbox[]
+        e.mouseposition[] = Tuple(minimum(bbox) .+ widths(bbox) ./ 2)
+        return is_mouse_target(button.blockscene)
+    end
+
+    function click!()
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+        return e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    end
+
+    @test point_at!(apply)
+    open!(modal)
+    @test !is_mouse_target(apply.blockscene)
+    click!()
+    @test isopen(modal)
+    @test apply.clicks[] == 0
+
+    @test point_at!(confirm)
+    click!()
+    @test confirm.clicks[] == 1
+    close!(modal)
+    e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 1, 1.0, 0.0)
+    @test point_at!(apply)
+    clicks_before = apply.clicks[]
+    click!()
+    @test apply.clicks[] == clicks_before + 1
+
+    e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 2, 2.0, 0.0)
+    clicks_before = apply.clicks[]
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    open!(modal)
+    close!(modal)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test apply.clicks[] == clicks_before
+end
+
+@testset "Folding and reopening an inspector card cancels its slider drag" begin
+    fig = Figure(size = (640, 480))
+    area = ScrollArea(fig[1, 1])
+    card = Card(area[1, 1]; title = "Camera")
+    slider = Slider(card[1, 1]; range = 0:100, startvalue = 0, width = 220)
+    for row in 2:12
+        Label(area[row, 1], "Setting $row"; width = 280, height = 40)
+    end
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    bbox = slider.layoutobservables.computedbbox[]
+    position(fraction) = Tuple(minimum(bbox) .+ widths(bbox) .* Vec2f(fraction, 0.5))
+
+    e.mouseposition[] = position(0.25)
+    @test is_mouse_target(slider.blockscene)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    pressed = slider.value[]
+    e.mouseposition[] = position(0.5)
+    before_fold = slider.value[]
+    @test before_fold > pressed
+
+    card.open[] = false
+    @test !Makie.receives_events(slider.blockscene)
+    e.mouseposition[] = position(0.75)
+    @test slider.value[] == before_fold
+    card.open[] = true
+    Makie.update_state_before_display!(fig)
+    e.mouseposition[] = position(0.85)
+    @test slider.value[] == before_fold
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test slider.value[] == before_fold
+
+    e.mouseposition[] = position(0.25)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    pressed_again = slider.value[]
+    e.mouseposition[] = position(0.75)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test slider.value[] > pressed_again
+end
+
+@testset "A cancelled drag discards a Slider position that was not applied yet" begin
+    fig = Figure(size = (400, 200))
+    slider = Slider(fig[1, 1]; range = 0:100, startvalue = 0, update_while_dragging = false)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    bbox = slider.layoutobservables.computedbbox[]
+    position(fraction) = Tuple(minimum(bbox) .+ widths(bbox) .* Vec2f(fraction, 0.5))
+
+    e.mouseposition[] = position(0.25)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    pressed = slider.value[]
+    e.mouseposition[] = position(0.75)
+    @test slider.value[] == pressed
+    @test slider.range[][slider.selected_index[]] > pressed
+
+    slider.blockscene.visible[] = false
+    @test slider.range[][slider.selected_index[]] == pressed
+    slider.blockscene.visible[] = true
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test slider.value[] == pressed
+    @test slider.user_value[] == pressed
+    set_close_to!(slider, 60)
+    @test slider.value[] == 60
+end
+
+@testset "Hiding a pressed Button or a dragged IntervalSlider resets them" begin
+    fig = Figure(size = (400, 200))
+    button = Button(fig[1, 1]; label = "Apply")
+    slider = IntervalSlider(fig[2, 1]; range = 0:10, startvalues = (2, 8))
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    function position(block, fraction)
+        bbox = block.layoutobservables.computedbbox[]
+        return Tuple(minimum(bbox) .+ widths(bbox) .* Vec2f(fraction, 0.5))
+    end
+
+    background = only(button.blockscene.children).plots[1]
+    e.mouseposition[] = position(button, 0.5)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    @test background.color[] == Makie.to_color(button.buttoncolor_active[])
+    button.blockscene.visible[] = false
+    @test background.color[] == Makie.to_color(button.buttoncolor[])
+    button.blockscene.visible[] = true
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test button.clicks[] == 0
+
+    e.mouseposition[] = position(slider, 0.79)
+    e.mouseposition[] = position(slider, 0.8)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = position(slider, 0.5)
+    @test slider.interval[] == (2, 5)
+    slider.blockscene.visible[] = false
+    slider.blockscene.visible[] = true
+    e.mouseposition[] = position(slider, 0.3)
+    @test slider.interval[] == (2, 5)
+    # The handles follow the interval again once the drag is over
+    set_close_to!(slider, 1, 9)
+    @test slider.displayed_sliderfractions[] == (0.1, 0.9)
+end
+
+@testset "A hidden axis keeps key presses from its interactions" begin
+    fig = Figure()
+    e = events(fig)
+    for ax in (Axis(fig[1, 1]), Axis3(fig[1, 2]))
+        key_events = Ref(0)
+        register_interaction!(ax, :count_keys) do event::KeysEvent, _
+            key_events[] += 1
+            return Consume(false)
+        end
+        e.keyboardbutton[] = KeyEvent(Keyboard.a, Keyboard.press)
+        @test key_events[] == 1
+        ax.blockscene.visible[] = false
+        e.keyboardbutton[] = KeyEvent(Keyboard.a, Keyboard.release)
+        @test key_events[] == 1
+    end
+end
+
+@testset "Switching tabs inside a modal cancels an axis rectangle zoom" begin
+    fig = Figure(size = (680, 520))
+    modal = Modal(fig; title = "Preview", width = 520, height = 360)
+    tabs = Tabs(modal[1, 1], ["Plot", "Data"])
+    ax = Axis(tabs[1][1, 1]; width = 300, height = 160, limits = (0, 10, 0, 10))
+    lines!(ax, 0:10, 0:10)
+    Table(tabs[2][1, 1]; data = (value = collect(0:10),), max_visible_rows = 5)
+    open!(modal)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    zoom = ax.interactions[:rectanglezoom][2]
+    limits_before = ax.targetlimits[]
+
+    function start_zoom!()
+        viewport = ax.scene.viewport[]
+        e.mouseposition[] = Tuple(minimum(viewport) .+ widths(viewport) .* 0.25)
+        @test is_mouse_target(ax.scene)
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+        e.mouseposition[] = Tuple(minimum(viewport) .+ widths(viewport) .* 0.75)
+        @test zoom.active[]
+        return
+    end
+
+    start_zoom!()
+    tabs.active[] = 2
+    @test !Makie.receives_events(ax.scene)
+    @test !zoom.active[]
+    tabs.active[] = 1
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test ax.targetlimits[] == limits_before
+    @test !zoom.active[]
+
+    limits_after_cancel = ax.targetlimits[]
+    start_zoom!()
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test ax.targetlimits[] != limits_after_cancel
+    @test !zoom.active[]
+end
+
+@testset "Rebuilding a command palette drops its old button's gesture" begin
+    fig = Figure(size = (640, 480))
+    palette = Modal(fig; title = "Run a command", width = 360, height = 180)
+
+    function show_command!(command)
+        replace_content!(palette; reuse = true) do content
+            Label(content[1, 1], "Search"; key = :query)
+            Button(content[2, 1]; key = command, label = string(command), width = 120)
+        end
+        Makie.update_state_before_display!(fig)
+        return only(contents(palette[2, 1]))
+    end
+
+    open!(palette)
+    original = show_command!(:Open)
+    e = events(fig)
+    bbox = original.layoutobservables.computedbbox[]
+    e.mouseposition[] = Tuple(minimum(bbox) .+ widths(bbox) ./ 2)
+    @test is_mouse_target(original.blockscene)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+
+    replacement = show_command!(:Export)
+    @test replacement !== original
+    @test is_mouse_target(replacement.blockscene)
+    @test Point2f(e.mouseposition[]) in replacement.layoutobservables.computedbbox[]
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test original.clicks[] == 0
+    @test replacement.clicks[] == 0
+
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test replacement.clicks[] == 1
 end

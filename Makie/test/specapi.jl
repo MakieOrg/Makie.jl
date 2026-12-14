@@ -204,15 +204,16 @@ end
     f, _, pl = plot(gl)
     real_ax = f.content[1]
     mpos = events(real_ax).mouseposition
-    @test length(mpos.listeners) == 2
+    # Gesture tracking, the mouse events of the axis and println
+    @test length(mpos.listeners) == 3
     @test mpos.listeners[end][2] === println
     @test length(ax.then_observers) == 1
     @test first(ax.then_observers).f === println
 
     pl[1] = S.GridLayout(S.Axis(title = "interaction"))
     @test real_ax === f.content[1] # reuse axis
-    @test length(mpos.listeners) == 1
-    @test mpos.listeners[1][2] !== println
+    @test length(mpos.listeners) == 2
+    @test all(listener -> listener[2] !== println, mpos.listeners)
 end
 
 @testset "Blockspec reuse" begin

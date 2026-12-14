@@ -172,6 +172,8 @@ end
     @test button.blockscene.visible[]
     @test click!() == 1
     Makie.unhide!(c)
+    # A second click within the double click interval of the first would not count
+    e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 1, 1.0, 0.0)
     @test click!() == 2
 end
 

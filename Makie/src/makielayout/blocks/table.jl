@@ -556,7 +556,10 @@ function initialize_block!(t::Table)
         set_scrollbar_active!(false)
         return
     end
-    on_scene_hide(cancel_drag!, scene)
+    on(scene, e.mousegesture) do _
+        receives_events(scene) || cancel_drag!()
+        return
+    end
 
     function handle_pointer(position, butt)
         mp = Point2f(position)

@@ -192,12 +192,14 @@ function initialize_block!(isl::IntervalSlider)
         return Consume(true)
     end
 
-    onmouseleftdragstop(mouseevents) do event
+    function stop_drag!(event)
         dragging[] = false
         # adjust slider to closest legal value
         sliderfractions[] = sliderfractions[]
         return Consume(true)
     end
+    onmouseleftdragstop(stop_drag!, mouseevents)
+    onmousecancel(stop_drag!, mouseevents)
 
     onmouseleftdown(mouseevents) do event
 

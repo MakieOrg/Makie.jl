@@ -72,6 +72,23 @@ Tick() = Tick(UnknownTickState, 0, 0.0, 0.0)
 
 
 """
+    MouseGesture
+
+The press that owns the pointer, from the press of `button` at the window
+position `origin` until that button is released. Presses of other buttons in
+between do not start a gesture. `dragged` becomes `true` once the pointer has
+moved away from `origin`, which makes the gesture a drag instead of a click.
+
+Each press creates a new `MouseGesture`. Handlers that keep state for a gesture
+hold on to that object and compare it with `events.mousegesture[]` by identity.
+"""
+mutable struct MouseGesture
+    const button::Mouse.Button
+    const origin::Point2f
+    dragged::Bool
+end
+
+"""
 This struct provides accessible `Observable`s to monitor the events
 associated with a Scene.
 
@@ -119,6 +136,13 @@ struct Events
     A Set of all currently pressed mousebuttons.
     """
     mousebuttonstate::Set{Mouse.Button}
+    """
+    The most recent [`MouseGesture`](@ref). It is active while its button is
+    pressed. Notifies when a gesture starts and when a scene is shown or hidden
+    during an active one, so that handlers can drop a gesture they no longer own.
+    Makie updates this Observable itself.
+    """
+    mousegesture::Observable{MouseGesture}
     """
     The position of the mouse as a `NTuple{2, Float64}`.
     Updates once per event poll/frame.
@@ -194,6 +218,7 @@ function Events()
 
         Observable(MouseButtonEvent(Mouse.none, Mouse.release)),
         Set{Mouse.Button}(),
+        Observable(MouseGesture(Mouse.none, Point2f(0), false)),
         Observable((0.0, 0.0)),
         Observable((0.0, 0.0)),
 
@@ -211,17 +236,33 @@ function Events()
     return events
 end
 
-function connect_states!(e::Events)
+# The pointer has to leave a press by `drag_threshold` pixels before the gesture
+# becomes a drag, so that a click on a trackpad does not turn into one.
+function connect_states!(e::Events; drag_threshold = 2.0)
     on(e.mousebutton, priority = typemax(Int)) do event
         set = e.mousebuttonstate
         if event.action == Mouse.press
+            # Buttons beyond the first three do not start gestures.
+            starts_gesture = event.button in (Mouse.left, Mouse.middle, Mouse.right) && !mousegesture_active(e)
             push!(set, event.button)
+            # The new gesture is active by the time its listeners run.
+            if starts_gesture
+                e.mousegesture[] = MouseGesture(event.button, Point2f(e.mouseposition[]), false)
+            end
         elseif event.action == Mouse.release
             delete!(set, event.button)
         else
             error("Unrecognized Keyboard action $(event.action)")
         end
         # This never consumes because it just keeps track of the state
+        return Consume(false)
+    end
+
+    on(e.mouseposition, priority = typemax(Int)) do position
+        gesture = e.mousegesture[]
+        if !gesture.dragged && mousegesture_active(e)
+            gesture.dragged = norm(Point2f(position) - gesture.origin) >= drag_threshold
+        end
         return Consume(false)
     end
 
@@ -243,6 +284,13 @@ function connect_states!(e::Events)
     end
     return
 end
+
+"""
+    mousegesture_active(events::Events)
+
+Return whether the button that started `events.mousegesture[]` is still pressed.
+"""
+mousegesture_active(e::Events) = e.mousegesture[].button in e.mousebuttonstate
 
 # Compat only
 function Base.getproperty(e::Events, field::Symbol)

@@ -11,6 +11,7 @@ Private = false
 
 ```@docs
 Makie.And
+Makie.MouseGesture
 Makie.Not
 Makie.Or
 Makie.clear!

@@ -271,7 +271,7 @@ function initialize_block!(ax::Axis3)
     end
 
     on(scene, scene.events.keyboardbutton) do e
-        ax.keysevents[] = KeysEvent(scene.events.keyboardstate)
+        scene_visible(scene) && (ax.keysevents[] = KeysEvent(scene.events.keyboardstate))
         return Consume(false)
     end
 
@@ -290,7 +290,6 @@ function initialize_block!(ax::Axis3)
     end
 
     function process_event(event)
-        scene_visible(ax.scene) || return Consume(false)
         for (active, interaction) in values(ax.interactions)
             if active
                 maybe_consume = process_interaction(interaction, event, ax)

@@ -157,6 +157,10 @@ function _rectanglezoom_data_position(ax::Axis, point, transform, inverse_transf
 end
 
 function process_interaction(r::RectangleZoom, event::MouseEvent, ax::Axis)
+    if event.type === MouseEventTypes.cancel
+        r.active[] = false
+        return Consume(false)
+    end
     # only rectangle zoom if modifier is pressed (defaults to true)
     ispressed(ax.scene, r.modifier) || return Consume(false)
     # TODO: actually, the data from the mouse event should be transformed already
