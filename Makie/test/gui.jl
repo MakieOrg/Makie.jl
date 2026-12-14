@@ -369,6 +369,9 @@ end
     scatter!(ax1, rand(10))  # no label
     Makie.add_gui!(f1, ax1, first(ax1.scene.plots))
     @test isnothing(f1.gui_state.legend)
+    scatter!(ax1, 1:3; label = "Added later")
+    Makie.update_state_before_display!(f1)
+    @test f1.gui_state.legend isa Legend
 
     # Colorbar with no colormap should return nothing
     f2 = Figure(; colorbar = true)

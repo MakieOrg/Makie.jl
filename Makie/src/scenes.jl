@@ -189,20 +189,19 @@ mutable struct Scene <: AbstractScene
             insert!(parent.children, idx + 1, scene)
         end
 
-        # May require parent to know about this scene
-        accepted = MakieScreen[]
+        # Backends can need the scene in the tree before inserting it.
+        inserted = 0
         try
             for screen in scene.current_screens
                 Base.invokelatest(insert_scene!, screen, scene)
-                push!(accepted, screen)
+                inserted += 1
             end
-        catch
-            # A screen refused the scene, e.g. for an invalid render graph. Remove it
-            # from the screens that took it and from the scene tree again, so that
-            # both stay usable.
-            copy!(scene.current_screens, accepted)
-            delete!(scene)
-            rethrow()
+        finally
+            if inserted < length(scene.current_screens)
+                # Roll back only the screens that accepted the scene.
+                resize!(scene.current_screens, inserted)
+                delete!(scene)
+            end
         end
 
         return scene

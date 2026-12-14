@@ -8,8 +8,7 @@ function initialize_block!(t::Tabs, labels::AbstractVector = ["Tab 1", "Tab 2"];
     t.close_hovered = Observable(0; ignore_equal_values = true)
     t.headerheight = Observable(0.0; ignore_equal_values = true)
     t.separator_path = Observable(Point2f[])
-    fonts = lookup_default(Text, blockscene, :fonts)
-    t.close_glyph_extent = lift(blockscene, t.font, fonts) do font, fonts
+    t.close_glyph_extent = lift(blockscene, t.font, t.fonts) do font, fonts
         return GlyphExtent(to_font(fonts, font), 'x')
     end
 
@@ -22,7 +21,7 @@ function initialize_block!(t::Tabs, labels::AbstractVector = ["Tab 1", "Tab 2"];
     # line, so the active tab visually connects to the content area below.
     sep_plot = lines!(
         blockscene, t.separator_path;
-        color = t.separator_color, linewidth = t.separator_thickness, inspectable = false
+        color = t.separator_color, linewidth = t.separator_thickness
     )
     # raise above the tab polys (z = 0) so the line isn't covered along their
     # shared bottom edge
@@ -44,16 +43,16 @@ function initialize_block!(t::Tabs, labels::AbstractVector = ["Tab 1", "Tab 2"];
 
     on(_ -> refresh_visibility!(t), blockscene, t.active)
 
-    on(blockscene, blockscene.events.mouseposition) do pos
+    on(blockscene, events(blockscene).mouseposition) do pos
         inside = is_mouse_target(blockscene)
         t.hovered[] = inside ? tab_at(t, pos) : 0
         t.close_hovered[] = inside ? close_at(t, pos) : 0
         return Consume(false)
     end
 
-    on(blockscene, blockscene.events.mousebutton; priority = 60) do ev
+    on(blockscene, events(blockscene).mousebutton; priority = 60) do ev
         if ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(blockscene)
-            pos = blockscene.events.mouseposition[]
+            pos = events(blockscene).mouseposition[]
             # Close button takes precedence over the tab body click: clicking
             # the × removes the tab without first making it active.
             ci = close_at(t, pos)
@@ -117,10 +116,10 @@ function add_tab!(
     close_visible = Observable(false)
 
     poly_pts = lift(roundedrectvertices, blockscene, rect, t.cornerradius, t.cornersegments)
-    polyplot = poly!(blockscene, poly_pts; color = bgcolor, inspectable = false)
+    polyplot = poly!(blockscene, poly_pts; color = bgcolor)
     labelplot = text!(
-        blockscene, labelpos; text = label_obs, fontsize = t.fontsize, font = t.font,
-        color = labelcolor, align = (:center, :center), markerspace = :data, inspectable = false
+        blockscene, labelpos; text = label_obs, fontsize = t.fontsize, font = t.font, fonts = t.fonts,
+        color = labelcolor, align = (:center, :center), markerspace = :data
     )
     translate!(labelplot, 0, 0, 1)
     labelboundingboxes = fast_string_boundingboxes_obs(labelplot)
@@ -129,7 +128,7 @@ function add_tab!(
     close_lw = lift(fs -> max(1.0f0, Float32(fs) * 0.08f0), blockscene, t.fontsize)
     closeplot = linesegments!(
         blockscene, close_segments;
-        color = close_color, linewidth = close_lw, visible = close_visible, inspectable = false,
+        color = close_color, linewidth = close_lw, visible = close_visible,
     )
     translate!(closeplot, 0, 0, 1)
 

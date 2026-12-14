@@ -2,6 +2,11 @@
 
 The `Table` block displays tabular data with interactive features like row selection, column sorting, and scrolling.
 
+After a cell click, `t.selection[]` holds the selected row as a named tuple
+keyed by column name, and `t.cell_selection[]` holds the value in that cell.
+Both start at `nothing`. Read `t.i_selected[]` for the source row index and
+`t.i_selected_cell[]` for the `(row, column)` indices.
+
 ```@example table
 using GLMakie
 GLMakie.activate!() # hide
@@ -33,7 +38,6 @@ nothing # hide
 You can customize the appearance of the table with various styling attributes:
 
 ```@figure backend=GLMakie
-
 fig = Figure()
 
 data = (

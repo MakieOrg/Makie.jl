@@ -35,9 +35,9 @@ GLB.colgap!(area.layout, 8)
 fig
 ```
 
-Only the visible rows are drawn (the rest are scissor-clipped), and a scrollbar
-appears on the right. Scroll with the wheel/trackpad, or drag the scrollbar
-thumb. You can also set the scroll position programmatically:
+When rows extend beyond the scroll area, a scrollbar appears on the right.
+Scroll with a wheel or trackpad, or drag the scrollbar thumb. You can also set
+the scroll position programmatically.
 
 ```julia
 area.scroll[] = Vec2f(0, area.contentsize[][2])   # jump to the bottom
@@ -62,12 +62,29 @@ end
 open!(modal)
 ```
 
-The same pattern works inside a `Tabs` tab, or nested — a `ScrollArea` inside a
-`ScrollArea` clips and scrolls correctly at each level.
+You can use a `ScrollArea` inside a tab or nest one scroll area inside another.
+Each scroll area clips and scrolls its own content.
+
+## Rebuilding content
+
+Place a `Container` inside the scroll area and pass it to [`replace_content!`](@ref).
+The scroll area follows changes to the container's size.
+
+```julia
+container = Container(area[1, 1])
+replace_content!(container) do content
+    for (row, name) in enumerate(names)
+        Button(content[row, 1]; key = name, label = name)
+    end
+end
+```
+
+Pass the same `key` across rebuilds to reuse a widget when it moves. Use
+`on(content, observable)` to tie listeners to the current build.
 
 ## Plotting directly
 
-You can also plot straight into the area's `Scene` (in viewport-local pixel
+You can also plot straight into the scroll area's `Scene` (in viewport-local pixel
 coordinates) via `content_scene(area)`, though placing blocks into
 `area[row, col]` is usually what you want.
 

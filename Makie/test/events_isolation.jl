@@ -203,6 +203,14 @@ end
     end
 end
 
+@testset "Tabs use custom font collections" begin
+    family = "TeX Gyre Heros Makie"
+    tabs = Tabs(Figure()[1, 1], ["Custom"]; font = :custom, fonts = Attributes(custom = family))
+    label = tabs.tabs[1].plots[2]
+    @test all(==(Makie.to_font(family)), label.glyph_fonts[])
+    @test tabs.close_glyph_extent[] == Makie.GlyphExtent(Makie.to_font(family), 'x')
+end
+
 @testset "Input outside an ancestor viewport" begin
     root = Scene(size = (400, 400))
     parent = Scene(root; viewport = Rect2i(50, 50, 200, 200))

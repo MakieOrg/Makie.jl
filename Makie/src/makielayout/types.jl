@@ -1468,7 +1468,6 @@ keyboard input either.
     scene::Scene
     scroll::Observable{Vec2f}
     contentsize::Observable{Vec2f}
-    rebuild::Union{Nothing, ContentRebuild}
     @attributes begin
         "Whether the area is shown. When `false` it renders nothing and receives no input."
         visible = true
@@ -1560,6 +1559,8 @@ closable). The active tab is the scalar `active` attribute.
         fontsize = @inherit(:fontsize, 16.0f0)
         "Font of the tab labels."
         font = :regular
+        "Font collection used to resolve symbolic tab label fonts."
+        fonts = @inherit :fonts
         "Padding (left, right, bottom, top) around each tab label in pixels."
         tabpadding = (12, 12, 8, 8)
         "Corner radius of the tab header backgrounds."
@@ -2713,6 +2714,15 @@ end
     end
 end
 
+mutable struct ContentRebuild
+    lifetime::ObservableLifetime
+    keys::IdDict{Block, Any}
+    reusable::Base.IdSet{Block}
+    running::Bool
+end
+
+ContentRebuild() = ContentRebuild(ObservableLifetime(), IdDict{Block, Any}(), Base.IdSet{Block}(), false)
+
 """
 An empty block which does nothing on its own. It is used as a target for
 `Block(::BlockSpec)` and `Block(::GridLayoutSpec)`. It can also be used as a
@@ -2725,7 +2735,9 @@ SomeBlock(gl[1, 1], ...)
 SomeBlock(fig[i, j][1, 1], ...)
 ```
 """
-@Block Container
+@Block Container begin
+    rebuild::Union{Nothing, ContentRebuild}
+end
 
 """
     HoverMenu(figposition; kwargs...)
@@ -2792,6 +2804,7 @@ While the modal is open, its overlay blocks pointer input to sibling scenes.
 @Block Modal begin
     overlay::Scene
     content::ScrollArea
+    container::Container
     @attributes begin
         "Title shown in the modal's header."
         title = ""

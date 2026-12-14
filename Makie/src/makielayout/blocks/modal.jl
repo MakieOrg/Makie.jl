@@ -104,8 +104,9 @@ function initialize_block!(m::Modal)
     end
     content = ScrollArea(overlay; bbox = content_bbox, scrollable = false, visible = is_open, contentpadding = 0)
     m.content = content
+    m.container = Container(content[1, 1]; halign = :left, valign = :top)
     # Forward `modal[row, col]` to the content layout.
-    m.layout = content.layout
+    m.layout = m.container.layout
     on(blockscene, content.contentsize) do cs
         content_autosize[] = cs
         return
@@ -147,20 +148,8 @@ function initialize_block!(m::Modal)
 end
 
 content_scene(m::Modal) = content_scene(m.content)
-free(m::Modal) = free(m.content)
+free(m::Modal) = delete!(m.container)
 
-
-# `delete_layoutable!(::GridLayout)` only detaches the grid from its parent,
-# because SpecApi reuses the layoutables inside it. Rebuilding content has to
-# delete them, or the blocks of a nested grid keep their scenes and survive
-# every rebuild, drawing on top of the new ones.
-delete_content!(block::Block) = delete!(block)
-function delete_content!(grid::GridLayout)
-    for c in copy(contents(grid))
-        delete_content!(c)
-    end
-    return delete_layoutable!(grid)
-end
 
 """
     replace_content!(f, m::Modal; reuse = false)
@@ -169,7 +158,7 @@ Clear the modal's content and rebuild it by calling `f(content)`, then
 resize the modal to the new content.
 
 With `reuse = true`, use the keyed rebuild and callback lifetime described by
-[`replace_content!(f, area::ScrollArea)`](@ref).
+[`replace_content!(f, container::Container)`](@ref).
 
 Deleting blocks leaves their rows and columns behind, so rebuilding
 content in place accumulates empty tracks that push the remaining content
@@ -185,19 +174,18 @@ end
 ```
 """
 function replace_content!(f, m::Modal; reuse = false)
-    sf = m.content
+    container = m.container
     if reuse
-        replace_content!(f, sf)
+        replace_content!(f, container)
         return m
     end
-    free(sf)
-    layout = sf.layout
+    free(container)
+    layout = container.layout
     for c in copy(contents(layout))
         delete_content!(c)
     end
     trim!(layout)
-    f(sf)
-    refresh_contentsize!(sf)
+    f(container)
     return m
 end
 

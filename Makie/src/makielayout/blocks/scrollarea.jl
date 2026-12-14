@@ -17,7 +17,6 @@ end
 
 function initialize_block!(sa::ScrollArea)
     blockscene = sa.blockscene
-    sa.rebuild = nothing
 
     content_area = lift(round_to_IRect2D, blockscene, sa.layoutobservables.computedbbox)
 
@@ -113,7 +112,7 @@ function initialize_block!(sa::ScrollArea)
     # area only scrolls when nothing else consumed. Since the events are shared
     # with the parent, it also checks `is_mouse_target(scene)` so stacked areas
     # don't all scroll on every wheel event.
-    on(blockscene, scene.events.scroll; priority = -1) do (dx, dy)
+    on(blockscene, events(scene).scroll; priority = -1) do (dx, dy)
         sa.scrollable[] || return Consume(false)
         is_mouse_target(scene) || return Consume(false)
         cs = sa.contentsize[]
@@ -146,8 +145,8 @@ function initialize_block!(sa::ScrollArea)
     scroll_along!(bar, p) =
         (sa.scroll[] = bar[].vertical ? Vec2f(sa.scroll[][1], p) : Vec2f(p, sa.scroll[][2]))
 
-    on(blockscene, blockscene.events.mouseposition; priority = 60) do pos
-        if !isnothing(drag_state[]) && (!receives_events(scene) || !ispressed(blockscene.events, Mouse.left))
+    on(blockscene, events(blockscene).mouseposition; priority = 60) do pos
+        if !isnothing(drag_state[]) && (!receives_events(scene) || !ispressed(events(blockscene), Mouse.left))
             drag_state[] = nothing
         end
         is_visible[] || return Consume(false)
@@ -163,9 +162,9 @@ function initialize_block!(sa::ScrollArea)
         return Consume(true)
     end
 
-    on(blockscene, blockscene.events.mousebutton; priority = 60) do ev
+    on(blockscene, events(blockscene).mousebutton; priority = 60) do ev
         if ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(scene)
-            pos = blockscene.events.mouseposition[]
+            pos = events(blockscene).mouseposition[]
             part, bar = bar_at(pos)
             if part === :thumb
                 drag_state[] = (bar, along(bar[], pos), bar[].position)
@@ -185,12 +184,6 @@ function initialize_block!(sa::ScrollArea)
 end
 
 content_scene(sa::ScrollArea) = sa.scene
-
-function free(sa::ScrollArea)
-    isnothing(sa.rebuild) || close(sa.rebuild.lifetime)
-    sa.rebuild = nothing
-    return nothing
-end
 
 # Recurse into the area's layout so blocks placed inside get their pre-display
 # updates (auto axis limits etc.).

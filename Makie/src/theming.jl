@@ -38,7 +38,7 @@ _relative_luminance(c) = 0.2126f0 * red(c) + 0.7152f0 * green(c) + 0.0722f0 * bl
                     contrast = automatic,
                     background = :white)
 
-Derive a complete set of UI role colors from a small set of user inputs. The
+Derive a complete UI color scheme from a small set of user inputs. The
 result is a `NamedTuple` of nine `RGBf` values that Block defaults can pull
 from via the theme's nested `colors` block.
 
@@ -51,7 +51,7 @@ Inputs:
 - `background`: the canvas background. Its luminance also selects the default
   color when `contrast = automatic`.
 
-Returns roles: `background`, `surface`, `surface_subtle`, `border`, `text`,
+Returns the keys `background`, `surface`, `surface_subtle`, `border`, `text`,
 `text_muted`, `text_on_accent`, `accent`, `accent_subtle`. State conventions
 across Blocks: idle uses `surface`, hover uses `accent_subtle`, and
 active/checked/focused uses `accent`.

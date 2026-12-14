@@ -2,16 +2,16 @@
 
 The interactive `Block` widgets (`Button`, `Checkbox`, `Toggle`, `Slider`,
 `IntervalSlider`, `Menu`, `Textbox`) all read their fill, border, and text
-colors from a small set of named roles in the theme. This means you can
+colors from a small set of keys in the theme. This means you can
 recolour every widget at once by adjusting one nested theme block, instead of
 overriding individual attributes on each Block.
 
 ## The `colors` theme block
 
-`MAKIE_DEFAULT_THEME[:colors]` is a nested `Attributes` block — like
-`fonts` — containing nine role tokens:
+The theme's `colors` entry contains the keys below. Set them through
+[`set_theme!`](@ref), [`with_theme`](@ref), or [`update_theme!`](@ref).
 
-| Role | Where it shows up |
+| Key | Where it shows up |
 |---|---|
 | `background` | Canvas background, unchecked Checkbox fill |
 | `surface` | Idle interactive fills (Button, Slider track, Toggle frame) |
@@ -28,7 +28,7 @@ hover = `accent_subtle`, active/checked/focused = `accent`.
 
 ## Deriving a scheme from a few colours
 
-In practice, you don't set all nine roles by hand. The helper
+The helper
 [`Makie.derive_colors`](@ref) builds the full scheme from an accent colour,
 a contrast colour, and a background colour.
 
@@ -123,13 +123,20 @@ end
 On a dark background, `contrast = automatic` picks white. This example uses
 pale green to give the derived neutrals a green tint.
 
-## Overriding a single role
+## Overriding a theme color
 
-You can target an individual role instead of swapping the whole scheme:
+Pass the keys you want to update in `colors`.
 
 ```julia
 set_theme!(colors = (text = :navy,))
 ```
 
-Only `text` changes; the other eight roles stay at their current values. This
-also works inside `with_theme(...)` and `update_theme!`.
+You can override an inherited color for a particular block type by setting its
+attribute in the theme. This sets the idle fill to white for every `Button`.
+
+```julia
+set_theme!(
+    colors = Makie.derive_colors(accent = :crimson),
+    Button = (buttoncolor = :white,),
+)
+```

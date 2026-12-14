@@ -4,7 +4,6 @@ using GridLayoutBase
 using GridLayoutBase: GridSubposition
 
 include("blocks.jl")
-include("rebuild_state.jl")
 include("geometrybasics_extension.jl")
 include("mousestatemachine.jl")
 include("types.jl")
@@ -33,11 +32,11 @@ include("blocks/menu.jl")
 include("blocks/table.jl")
 include("blocks/textbox.jl")
 include("blocks/container.jl")
+include("rebuild.jl")
 include("blocks/scrollarea.jl")
 include("blocks/card.jl")
 include("blocks/tabs.jl")
 include("blocks/modal.jl")
-include("rebuild.jl")
 include("blocks/paramform.jl")
 # HoverMenu type is defined in types.jl; its implementation is in GUI/hovermenu.jl
 

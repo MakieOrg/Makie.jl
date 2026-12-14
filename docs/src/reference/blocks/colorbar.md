@@ -70,18 +70,13 @@ fig, ax, pl = scatter(rand(30), rand(30), color=rand(30), markersize=12)
 
 # Create colorbar inside axis at right-top
 Colorbar(ax, pl; position=:rt, label="Values")
+# or: axiscolorbar(ax, pl; position=:rt, label="Values")
 fig
 ```
 
-Position symbols follow the same convention as legend: `:lt` (left-top), `:rt` (right-top), `:lb` (left-bottom), `:rb` (right-bottom), etc.
-
-The `axiscolorbar` function provides the same functionality:
-
-```@figure
-fig, ax, pl = scatter(rand(30), rand(30), color=rand(30), markersize=12)
-axiscolorbar(ax, pl; position=:lt, label="Values")
-fig
-```
+The first letter sets horizontal alignment (`l`, `c`, `r`) and the second sets
+vertical alignment (`b`, `c`, `t`). For example, `:rt` is right-top and `:ct`
+is center-top.
 
 ### Experimental Categorical support
 

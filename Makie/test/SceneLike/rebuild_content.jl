@@ -37,20 +37,13 @@
     @test isempty(source.listeners)
 end
 
-@testset "Raw scene specification" begin
-    spec = Makie.SpecApi.Scene(; plots = [Makie.SpecApi.Scatter(Point2f[(0, 0), (1, 1)])])
-    scene = Scene(spec; size = (320, 180))
-    @test size(scene) == (320, 180)
-    @test !isempty(scene.plots)
-end
-
 @testset "A failed rebuild releases subscriptions and can be retried" begin
     fig = Figure(size = (500, 300))
-    area = ScrollArea(fig[1, 1])
+    container = Container(fig[1, 1])
     source = Observable(0)
     calls = Ref(0)
     function build!(fail)
-        replace_content!(area) do content
+        replace_content!(container) do content
             button = Button(content[1, 1]; key = :button, label = "Retry")
             on(_ -> calls[] += 1, content, source)
             on(_ -> calls[] += 1, content, button.clicks)
@@ -63,35 +56,55 @@ end
     build!(false)
     @test length(source.listeners) == 1
     source[] += 1
-    content(area[1, 1]).clicks[] += 1
+    content(container[1, 1]).clicks[] += 1
     @test calls[] == 2
-    delete!(area)
+    delete!(container)
     @test isempty(source.listeners)
 end
 
 @testset "Editable content state and reactive inputs" begin
     fig = Figure(size = (500, 300))
-    area = ScrollArea(fig[1, 1])
+    container = Container(fig[1, 1])
     old_label = Observable("old")
     new_label = Observable("new")
-    replace_content!(area) do content
+    replace_content!(container) do content
         Textbox(content[1, 1]; key = :text, multiline = true)
         Button(content[2, 1]; key = :button, label = old_label)
     end
-    textbox, button = content(area[1, 1]), content(area[2, 1])
+    textbox, button = content(container[1, 1]), content(container[2, 1])
     Makie.set!(textbox, "first line\nsecond line")
-    replace_content!(area) do content
+    replace_content!(container) do content
         Textbox(content[2, 1]; key = :text, multiline = true)
         Button(content[1, 1]; key = :button, label = new_label)
     end
-    @test content(area[2, 1]) === textbox
+    @test content(container[2, 1]) === textbox
     @test textbox.stored_string[] == "first line\nsecond line"
     @test textbox.editor.multiline[]
-    changed = content(area[1, 1])
+    changed = content(container[1, 1])
     @test changed !== button
     @test changed.label[] == "new"
     old_label[] = "stale"
     @test changed.label[] == "new"
     new_label[] = "current"
     @test changed.label[] == "current"
+end
+
+@testset "ScrollArea follows the size of a rebuilt Container" begin
+    fig = Figure(size = (400, 400))
+    area = ScrollArea(fig.scene; bbox = Observable(Rect2f(25, 100, 160, 110)))
+    container = Container(area[1, 1])
+    build!(n) = replace_content!(container) do content
+        for i in 1:n
+            Button(content[i, 1]; label = "Row $i", height = 30, width = 60)
+        end
+    end
+
+    build!(8)
+    @test area.contentsize[][2] >= 240
+    area.scroll[] = Vec2f(0, area.contentsize[][2])
+    @test area.scroll[][2] > 0
+
+    build!(1)
+    @test area.contentsize[][2] < 110
+    @test area.scroll[] == Vec2f(0, 0)
 end

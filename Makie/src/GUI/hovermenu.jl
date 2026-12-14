@@ -36,7 +36,7 @@ function initialize_block!(g::HoverMenu)
         ImageClipboard.clipboard_img(colorbuffer(fig; update = false))
     end
 
-    on(g.blockscene, fig.scene.events.mouseposition) do mp
+    on(g.blockscene, events(g.blockscene).mouseposition) do mp
         vp = fig.scene.viewport[]
         hover_height = 60
         rect = Rect2f(0, widths(vp)[2] - hover_height, widths(vp)[1], hover_height)

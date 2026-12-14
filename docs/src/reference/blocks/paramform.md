@@ -37,8 +37,9 @@ nothing # hide
 
 ## Reading values
 
-`pf.values[]` returns the current validated `NamedTuple`. Wire it to
-other observables with `on` or `lift`:
+`pf.values[]` returns a `NamedTuple` with the same field names as the form
+specification. Each field holds its latest validated value. Subscribe with
+`on` or use `lift` to derive a value from the form.
 
 ```julia
 on(pf.values) do vals

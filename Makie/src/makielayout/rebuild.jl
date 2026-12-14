@@ -81,8 +81,20 @@ function (::Type{T})(pos::RebuildPosition, args...; key = nothing, kwargs...) wh
     return block
 end
 
+# `delete_layoutable!(::GridLayout)` only detaches the grid from its parent,
+# because SpecApi reuses the layoutables inside it. Rebuilding content has to
+# delete them, or the blocks of a nested grid keep their scenes and survive
+# every rebuild, drawing on top of the new ones.
+delete_content!(block::Block) = delete!(block)
+function delete_content!(grid::GridLayout)
+    for c in copy(contents(grid))
+        delete_content!(c)
+    end
+    return delete_layoutable!(grid)
+end
+
 """
-    replace_content!(f, area::ScrollArea)
+    replace_content!(f, container::Container)
 
 Run `f(content)` in a single layout update, reusing widgets from earlier builds.
 Pass `key` to preserve a widget when it moves. Without a key, a widget is reused
@@ -90,11 +102,11 @@ in its previous cell. Omitted attributes retain their current values. Controls
 with reactive constructor inputs or constructor-specific options are recreated.
 
 Use `on(content, observable)` for subscriptions belonging to one rebuild.
-Makie releases them before applying the next rebuild and when deleting the area.
+Makie releases them before applying the next rebuild and when deleting the container.
 Widgets omitted from the new content are deleted.
 
 ```julia
-replace_content!(area) do content
+replace_content!(container) do content
     for (row, name) in enumerate(names)
         button = Button(content[row, 1]; key = name, label = name)
         on(content, button.clicks) do _
@@ -104,12 +116,13 @@ replace_content!(area) do content
 end
 ```
 """
-function replace_content!(f, area::ScrollArea)
-    layout = area.layout
-    state = if isnothing(area.rebuild)
-        area.rebuild = ContentRebuild()
+function replace_content!(f, container::Container)
+    haskey(container.attributes, :spec) && throw(ArgumentError("a SpecApi container is updated by its spec"))
+    layout = container.layout
+    state = if isnothing(container.rebuild)
+        container.rebuild = ContentRebuild()
     else
-        area.rebuild
+        container.rebuild
     end
     state.running && throw(ArgumentError("content is already being rebuilt"))
     available = Base.IdSet{Block}()
@@ -153,6 +166,5 @@ function replace_content!(f, area::ScrollArea)
         layout.block_updates = previous
         GridLayoutBase.update!(layout)
     end
-    refresh_contentsize!(area)
-    return area
+    return container
 end

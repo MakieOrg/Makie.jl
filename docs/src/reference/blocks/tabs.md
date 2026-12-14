@@ -11,7 +11,6 @@ using GLMakie
 GLMakie.activate!() # hide
 
 fig = Figure(size = (700, 450))
-
 tabs = Tabs(fig[1, 1], ["Scatter", "Lines", "Heatmap"])
 
 scatter!(
@@ -20,7 +19,6 @@ scatter!(
 )
 
 lines!(Axis(tabs[2][1, 1], title = "A random walk"), cumsum(randn(400)), color = :tomato)
-
 heatmap!(Axis(tabs[3][1, 1], title = "Noise"), randn(30, 30), colormap = :thermal)
 
 fig

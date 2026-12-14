@@ -131,17 +131,17 @@ function scalar_widget(gridpos, ::Type{T}, constraint, default, width) where {T}
 end
 
 """
-    widget_value_node(widget::Union{Menu, Slider, Toggle, Textbox})
+    widget_node(widget::Union{Menu, Slider, Toggle, Textbox})
 
 Return the reactive compute node (or, for a `Menu`, the `selection` Observable) for
 the widget's current value. Read it with `node[]`, or pass it to `on` to subscribe to
 changes. For a textbox the node contains the committed string. `ParamForm`
 separately parses and validates it.
 """
-widget_value_node(m::Menu) = m.selection
-widget_value_node(s::Slider) = s.value
-widget_value_node(t::Toggle) = t.active
-widget_value_node(tb::Textbox) = tb.stored_string
+widget_node(m::Menu) = m.selection
+widget_node(s::Slider) = s.value
+widget_node(t::Toggle) = t.active
+widget_node(tb::Textbox) = tb.stored_string
 
 """
     raw_value(widget, raw, T::Type)
@@ -287,10 +287,10 @@ function build_field!(pf::ParamForm, field, ::Type{T}, constraint, default, row,
     w = widget_for(pf.layout[row, 2], T, constraint, default, pf.widgetwidth[])
     pf.widgets[field] = w
     raw = Symbol(field, "__raw")
-    add_form_input!(pf, raw, w, widget_value_node(w))
-    register_computation!(pf, [raw], [field]) do inputs, _, _
-        v = try_field_value(w, inputs[1], T, constraint)
-        return v === nothing ? ComputePipeline.skip_update : (v,)
+    add_form_input!(pf, raw, w, widget_node(w))
+    map!(pf, raw, field) do input
+        v = try_field_value(w, input, T, constraint)
+        return something(v, ComputePipeline.skip_update)
     end
     if accessory !== nothing
         a = accessory(field, pf.layout[row, 3])

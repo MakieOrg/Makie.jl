@@ -143,7 +143,10 @@ f
 
 ### Using Legend(ax; position=...)
 
-You can also use the `Legend(ax; position=...)` constructor to place a legend inside an axis. This is equivalent to `axislegend` but uses position symbols like `:lt` (left-top), `:rt` (right-top), `:lb` (left-bottom), `:rb` (right-bottom), etc.
+Use `Legend(ax; position=...)` or `axislegend` to place a legend inside an axis.
+In a position symbol, the first letter sets horizontal alignment (`l`, `c`,
+`r`) and the second sets vertical alignment (`b`, `c`, `t`). For example,
+`:lt` is left-top and `:cc` centers the legend on both axes.
 
 ```@figure
 fig, ax, pl = scatter(rand(10), label="Points")

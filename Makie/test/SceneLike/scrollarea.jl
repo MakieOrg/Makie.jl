@@ -147,7 +147,7 @@ end
 
     # Each block owns a scene under the content scene; an orphaned block keeps
     # its scene and goes on rendering, so this counts what is actually drawn.
-    nblocks() = length(Makie.content_scene(m).children)
+    nblocks() = length(m.container.blockscene.children)
 
     build!(["a", "b"])
     Makie.update_state_before_display!(f)

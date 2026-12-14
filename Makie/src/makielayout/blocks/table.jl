@@ -51,32 +51,31 @@ end
 function plot!(plot::TablePlot)
     # Basic dimensions from data
     map!(plot, :data, :n_cols) do data
-        length(keys(data))
+        return length(keys(data))
     end
 
     map!(plot, :data, :n_rows) do data
         cols = values(data)
-        isempty(cols) ? 0 : length(first(cols))
+        return isempty(cols) ? 0 : length(first(cols))
     end
 
     # Column keys (for consistent ordering with Dict)
     map!(plot, [:data, :column_names], :col_keys) do data, names
-        names === automatic ? collect(keys(data)) : collect(Symbol.(names))
+        return names === automatic ? collect(keys(data)) : collect(Symbol.(names))
     end
 
     # Column names for display
     map!(plot, :col_keys, :col_names) do col_keys
-        String.(col_keys)
+        return String.(col_keys)
     end
 
     # Sort permutation - recomputed when sort settings or data change
     map!(plot, [:sort_column, :sort_direction, :data, :n_rows, :col_keys], :sort_perm) do col, dir, data, nr, col_keys
         if col == 0 || nr == 0 || col > length(col_keys)
-            collect(1:nr)
-        else
-            col_data = data[col_keys[col]]
-            sortperm(col_data; rev = (dir == :descending))
+            return collect(1:nr)
         end
+        col_data = data[col_keys[col]]
+        return sortperm(col_data; rev = (dir == :descending))
     end
 
     # Visible rows: all, at most `max_visible_rows`, or (`automatic`) as many as
@@ -96,40 +95,35 @@ function plot!(plot::TablePlot)
     map!(plot, [:bbox, :n_cols, :column_widths], :col_widths) do bbox, nc, cw
         w = width(bbox)
         if nc == 0
-            Float32[]
+            return Float32[]
         elseif cw === :auto || cw === :fit
             # :auto and :fit both start with equal widths
             # :fit is updated by auto_fit_columns! after text is rendered
-            fill(Float32(w / nc), nc)
+            return fill(Float32(w / nc), nc)
         elseif cw isa Number
-            fill(Float32(cw), nc)
-        else
-            Float32.(cw)
+            return fill(Float32(cw), nc)
         end
+        return Float32.(cw)
     end
 
     # Row heights - can be uniform or per-row
     map!(plot, [:visible_rows, (:cell, :height), :row_heights], :row_height_vec) do vr, default_rh, rh
         if rh === automatic
-            fill(Float32(default_rh), vr)
+            return fill(Float32(default_rh), vr)
         elseif rh isa Number
-            fill(Float32(rh), vr)
-        else
-            # Vector provided - pad or truncate to visible rows
-            n = length(rh)
-            if n >= vr
-                Float32.(rh[1:vr])
-            else
-                vcat(Float32.(rh), fill(Float32(default_rh), vr - n))
-            end
+            return fill(Float32(rh), vr)
         end
+        # Vector provided - pad or truncate to visible rows
+        n = length(rh)
+        n >= vr && return Float32.(rh[1:vr])
+        return vcat(Float32.(rh), fill(Float32(default_rh), vr - n))
     end
 
     # Table dimensions (for layout feedback)
     map!(plot, [:visible_rows, (:header, :height), :col_widths, :row_height_vec], [:table_width, :table_height]) do vr, hh, cw, rhv
         w = isempty(cw) ? 200.0f0 : sum(cw)
         h = Float32(hh + (isempty(rhv) ? 0.0f0 : sum(rhv)))
-        (w, h)
+        return (w, h)
     end
 
     # The scrollbar runs down the right edge of the rows, in units of rows. It
@@ -231,7 +225,7 @@ function plot!(plot::TablePlot)
             end
         end
 
-        (cell_pos, cell_sz, text_pos, text_str, lines)
+        return (cell_pos, cell_sz, text_pos, text_str, lines)
     end
 
     # Colors - separate from geometry for efficient hover/selection updates
@@ -271,7 +265,7 @@ function plot!(plot::TablePlot)
                 end
             end
         end
-        colors
+        return colors
     end
 
     # Text styling - supports per-cell text colors via matrix
@@ -303,7 +297,7 @@ function plot!(plot::TablePlot)
                 colors[idx] = table_cell_color(cell_colors, actual_row, col, default_cell_c)
             end
         end
-        (colors, sizes)
+        return (colors, sizes)
     end
 
     # Child plots - pass computed nodes directly
@@ -320,7 +314,7 @@ function plot!(plot::TablePlot)
         marker_offset = plot.marker_offsets,
         color = plot[:rect_colors],
         markerspace = :data,
-        inspectable = false
+        inspectable = plot.inspectable
     )
 
     # Single text for all labels
@@ -330,7 +324,7 @@ function plot!(plot::TablePlot)
         color = plot[:text_colors],
         fontsize = plot[:text_fontsizes],
         align = (:left, :center),
-        inspectable = false
+        inspectable = plot.inspectable
     )
     translate!(tp, 0, 0, 1)
 
@@ -339,13 +333,13 @@ function plot!(plot::TablePlot)
         plot, plot[:line_points];
         color = plot.attributes.grid.color,
         linewidth = plot.attributes.grid.linewidth,
-        inspectable = false
+        inspectable = plot.inspectable
     )
     translate!(lp, 0, 0, 0.5)
 
     sp = poly!(
         plot, plot.scrollbar_thumb; color = plot.scrollbar_color, visible = plot.scrollbar_shown,
-        inspectable = false
+        inspectable = plot.inspectable
     )
     translate!(sp, 0, 0, 2)
 
@@ -354,6 +348,8 @@ end
 
 ################################################################################
 # HELPER FUNCTIONS FOR INTERACTION
+################################################################################
+
 function table_row_at_position(y_top, header_height, row_heights, y)
     y_offset = y_top - header_height - y
     y_offset < 0 && return :header
@@ -511,7 +507,7 @@ function initialize_block!(t::Table)
     # recipe picks up every key it defines (reactively linked, so later
     # `update!(t.attributes; ...)` propagates) and ignores block-only ones
     # (selection, sortable, layout attrs, …). `t.data` is the positional arg.
-    plot = tableplot!(scene, t.attributes, t.data; inspectable = false)
+    plot = tableplot!(scene, t.attributes, t.data)
     t.plot = plot
 
     attr = plot.attributes
@@ -539,7 +535,7 @@ function initialize_block!(t::Table)
     end
 
     # Event handling
-    e = scene.events
+    e = events(scene)
     # Click times come from the tick clock, like the mouse state machine's
     # double clicks, so replayed and recorded events time them consistently.
     last_click_time = Ref(-Inf)

@@ -121,13 +121,18 @@ scatter!(ax, rand(10), label="Points B")
 f
 ```
 
-Legend options:
-- `position`: Symbol (`:lt`, `:rt`, `:lb`, `:rb`, etc.) for overlay, or grid position like `[1, 2]`
-- `margin`: Margin around the legend as `(left, right, bottom, top)` - only for overlay positions
-- `title`: Legend title
-- `unique`: Only show unique labels (default: `false`)
-- `merge`: Merge plots with the same label (default: `false`)
-- All other options are passed to [`Legend`](@ref)
+When preparing a figure for display, Makie creates the legend once the current
+axis contains a labeled plot. An existing legend updates as you add labeled
+plots to that axis.
+
+The figure uses `position` to place the legend. Pass a symbol such as `:lt`
+for an overlay or `[1, 2]` for a grid cell. Overlay positions use `l`, `c`,
+or `r` for horizontal alignment and `b`, `c`, or `t` for vertical alignment.
+For example, `:ct` centers the overlay along the top edge.
+
+The remaining options are passed to [`Legend`](@ref). For overlays, `margin`
+sets the extra space on the left, right, bottom, and top. Use layout padding
+for a legend in a grid cell.
 
 ### Automatic Colorbar
 
@@ -158,27 +163,16 @@ f, ax, pl = surface(0:0.5:10, 0:0.5:10, (x, y) -> sin(x) * cos(y);
 )
 ```
 
-Colorbar options:
-- `position`: Symbol (`:rt`, `:lt`, etc.) for overlay, or grid position like `[1, 2]` (default)
-- `margin`: Margin around the colorbar as `(left, right, bottom, top)` - only for overlay positions
-- All other options are passed to [`Colorbar`](@ref)
-
-### Using the `figure` keyword
-
-You can also pass these options via the `figure` keyword in plotting functions:
-
-```@figure
-f, ax, pl = scatter(rand(10), rand(10), color=1:10, label="Data";
-    figure=(;
-        legend=(position=:lt,),
-        colorbar=(position=:rt,),
-    ))
-f
-```
+The figure uses `position` to place the colorbar. It accepts the same overlay
+symbols as the legend and defaults to grid cell `[1, 2]`. The remaining
+options are passed to [`Colorbar`](@ref). Use `margin` for overlays and layout
+padding for colorbars in grid cells.
 
 ### Theme Integration
 
-Enable these options globally using themes:
+Setting `legend` or `colorbar` to `true` or to an options tuple in the `Figure`
+theme enables automatic creation for figures that use that theme. Pass
+`legend = false` or `colorbar = false` to disable it for an individual figure.
 
 ```julia
 set_theme!(Figure=(;
@@ -186,8 +180,7 @@ set_theme!(Figure=(;
     colorbar=(position=[1, 2],),
 ))
 
-# Now all figures will have these defaults
-scatter(rand(10), label="Auto legend")
+scatter(rand(10), label="Auto legend", color=1:10)
 ```
 
 ## Hover Bar
