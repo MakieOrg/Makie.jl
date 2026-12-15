@@ -20,6 +20,12 @@ nonzero_wings(wing_indices, wing_widths, corner) =
     @test plot.converted[][1].position == vertices
     meshes[] = typeof(triangle)[]
     @test isempty(plot.converted[][1].position)
+
+    # 2D meshes get no normals, also not while empty (vspan before any data).
+    rects = Observable(Rect2d[])
+    rect_mesh = only(filter(p -> p isa Makie.Mesh, Makie.collect_atomic_plots(poly!(Scene(), rects))))
+    rects[] = [Rect2d(0, 0, 1, 1)]
+    @test length(rect_mesh.converted[][1].position) == 4
 end
 
 @testset "mesh stroke edge data" begin
