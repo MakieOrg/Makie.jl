@@ -64,6 +64,9 @@ struct MouseEvent
     prev_px::Point2f
 end
 
+is_cancel(event) = false
+is_cancel(event::MouseEvent) = event.type === MouseEventTypes.cancel
+
 """
     MouseEventHandle
 

@@ -465,20 +465,81 @@ end
     @test slider.displayed_sliderfractions[] == (0.1, 0.9)
 end
 
-@testset "A hidden axis keeps key presses from its interactions" begin
+@testset "A hidden axis only passes a cancelled gesture to its interactions" begin
     fig = Figure()
     e = events(fig)
     for ax in (Axis(fig[1, 1]), Axis3(fig[1, 2]))
-        key_events = Ref(0)
-        register_interaction!(ax, :count_keys) do event::KeysEvent, _
-            key_events[] += 1
+        Makie.update_state_before_display!(fig)
+        seen = Any[]
+        register_interaction!(ax, :trace) do event, _
+            push!(seen, event isa MouseEvent ? event.type : typeof(event))
             return Consume(false)
         end
+        viewport = ax.scene.viewport[]
+        e.mouseposition[] = Tuple(minimum(viewport) .+ widths(viewport) ./ 2)
         e.keyboardbutton[] = KeyEvent(Keyboard.a, Keyboard.press)
-        @test key_events[] == 1
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+        @test seen == [MouseEventTypes.enter, KeysEvent, MouseEventTypes.leftdown]
+
+        empty!(seen)
         ax.blockscene.visible[] = false
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
         e.keyboardbutton[] = KeyEvent(Keyboard.a, Keyboard.release)
-        @test key_events[] == 1
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+        e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+        e.mouseposition[] = (1.0, 1.0)
+        @test seen == [MouseEventTypes.cancel]
+    end
+end
+
+@testset "Ctrl-click only resets the limits of the clicked axis" begin
+    ctrl(e, action) = e.keyboardbutton[] = KeyEvent(Keyboard.left_control, action)
+    left(e, action) = e.mousebutton[] = MouseButtonEvent(Mouse.left, action)
+    for T in (Axis, Axis3)
+        fig = Figure()
+        ax1, ax2 = T(fig[1, 1]), T(fig[1, 2])
+        foreach(ax -> scatter!(ax, Point3f[(0, 0, 0), (1, 1, 1)]), (ax1, ax2))
+        Makie.update_state_before_display!(fig)
+        e = events(fig)
+        initial = ax1.targetlimits[]
+        # Zooms both axes and leaves the pointer over `ax1`.
+        function zoomed_limits()
+            for ax in (ax2, ax1)
+                viewport = ax.scene.viewport[]
+                e.mouseposition[] = Tuple(minimum(viewport) .+ widths(viewport) ./ 2)
+                e.scroll[] = (0.0, 3.0)
+            end
+            return ax1.targetlimits[], ax2.targetlimits[]
+        end
+
+        zoomed1, zoomed2 = zoomed_limits()
+        @test zoomed1 != initial
+        ctrl(e, Keyboard.press)
+        left(e, Mouse.press)
+        left(e, Mouse.release)
+        ctrl(e, Keyboard.release)
+        @test ax1.targetlimits[] ≈ initial
+        @test ax2.targetlimits[] == zoomed2
+
+        # Ctrl joins a press that `ax1` already holds.
+        _, zoomed2 = zoomed_limits()
+        left(e, Mouse.press)
+        ctrl(e, Keyboard.press)
+        left(e, Mouse.release)
+        ctrl(e, Keyboard.release)
+        @test ax2.targetlimits[] == zoomed2
+
+        # A cancelled Ctrl-click resets nothing, also not once the axis is shown again.
+        zoomed1, _ = zoomed_limits()
+        ctrl(e, Keyboard.press)
+        left(e, Mouse.press)
+        ax1.blockscene.visible[] = false
+        left(e, Mouse.release)
+        ctrl(e, Keyboard.release)
+        ax1.blockscene.visible[] = true
+        left(e, Mouse.press)
+        left(e, Mouse.release)
+        @test ax1.targetlimits[] == zoomed1
     end
 end
 

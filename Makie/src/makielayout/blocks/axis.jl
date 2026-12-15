@@ -8,6 +8,8 @@ function gridline_points(offset::Point2f, tickpositions::Vector{Point2f}, origin
 end
 
 function process_axis_event(ax, event)
+    # A hidden axis handles no input. Its interactions only learn that their gesture was cancelled.
+    scene_visible(ax.scene) || is_cancel(event) || return Consume(false)
     for (active, interaction) in values(ax.interactions)
         if active
             maybe_consume = process_interaction(interaction, event, ax)
@@ -36,7 +38,7 @@ function register_events!(ax, scene)
 
     # TODO this should probably just forward KeyEvent from Makie
     on(scene, evs.keyboardbutton) do e
-        scene_visible(scene) && (keysevents[] = KeysEvent(evs.keyboardstate))
+        keysevents[] = KeysEvent(evs.keyboardstate)
         return Consume(false)
     end
 

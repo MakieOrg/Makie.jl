@@ -271,7 +271,7 @@ function initialize_block!(ax::Axis3)
     end
 
     on(scene, scene.events.keyboardbutton) do e
-        scene_visible(scene) && (ax.keysevents[] = KeysEvent(scene.events.keyboardstate))
+        ax.keysevents[] = KeysEvent(scene.events.keyboardstate)
         return Consume(false)
     end
 
@@ -290,6 +290,8 @@ function initialize_block!(ax::Axis3)
     end
 
     function process_event(event)
+        # A hidden axis handles no input. Its interactions only learn that their gesture was cancelled.
+        scene_visible(ax.scene) || is_cancel(event) || return Consume(false)
         for (active, interaction) in values(ax.interactions)
             if active
                 maybe_consume = process_interaction(interaction, event, ax)

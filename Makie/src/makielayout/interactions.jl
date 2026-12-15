@@ -228,14 +228,20 @@ function positivize(r::Rect2)
     return Rect2(Point2(newori), Vec2(newwidths))
 end
 
+# Returns whether `keys` were released since the last event of the axis.
 function limit_reset_waspressed(lr::LimitReset, ax, idx, keys)
-    state = ispressed(ax.scene, keys)
+    e = events(ax.scene)
+    # A press that another mouse target holds is not meant for this axis.
+    elsewhere = mousegesture_active(e) && ax.mouseeventhandle.gesture !== e.mousegesture[]
+    state = !elsewhere && ispressed(ax.scene, keys)
     processed = lr.prev_pressed[idx] && !state
     lr.prev_pressed[idx] = state
     return processed
 end
 
 function process_interaction(lr::LimitReset, event, ax::Axis)
+    # A cancelled press resets nothing.
+    is_cancel(event) && fill!(lr.prev_pressed, false)
     processed = false
     if limit_reset_waspressed(lr, ax, 1, ax.recomputelimitskey[])
         autolimits!(ax)
@@ -533,6 +539,8 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
 end
 
 function process_interaction(lr::LimitReset, event::MouseEvent, ax::Axis3)
+    # A cancelled press resets nothing.
+    is_cancel(event) && fill!(lr.prev_pressed, false)
     processed = false
     if limit_reset_waspressed(lr, ax, 1, ax.recomputelimitskey[])
         ax.zoom_mult[] = 1.0
