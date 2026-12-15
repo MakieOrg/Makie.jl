@@ -301,13 +301,12 @@ function Scene(;
         parent = nothing,
         visible = Observable(true),
         lights = automatic,
-        theme = Attributes(),
+        theme = Theme(),
         deregister_callbacks = Observables.ObserverFunction[],
         theme_kw...
     )
 
-    global_theme = merge_theme!(copy(theme), current_default_theme())
-    m_theme = merge_theme!(Attributes(theme_kw), global_theme)
+    m_theme = modified_default_theme!(Theme(), theme = theme, kwargs = theme_kw)
 
     bg = let
         # prioritize kwargs over theme
