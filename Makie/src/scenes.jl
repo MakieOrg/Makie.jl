@@ -309,8 +309,8 @@ function Scene(;
     m_theme = modified_default_theme!(Theme(), theme = theme, kwargs = theme_kw)
 
     bg = let
-        # prioritize kwargs over theme
-        init = m_theme[:backgroundcolor]
+        # get from kwargs first in case backgroundcolor is given as an observable
+        init = get(theme_kw, :backgroundcolor, m_theme[:backgroundcolor])
         map(to_color, convert(Observable{Any}, init), ignore_equal_values = true)
     end
 
