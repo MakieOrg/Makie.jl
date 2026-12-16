@@ -937,8 +937,9 @@ function default_delete_block!(block::Block)
     empty!(block.attributes)
 
     block.parent === nothing && return
-    # detach plots, cameras, transformations, viewport
+    # detach plots, cameras, transformations, viewport, ComputeEdges
     empty!(block.blockscene)
+    ComputePipeline.disconnect!(block.attributes)
     empty!(block.attributes)
 
     disconnect!(block)

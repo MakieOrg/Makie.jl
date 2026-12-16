@@ -1285,6 +1285,58 @@ end
     @test isempty(limits.listeners)
 end
 
+
+@testset "Nested Block cleanup" begin
+    fig, c = Container()
+    add_input!(c, :test, 1)
+    c2 = Container(c[1, 1])
+    map!(identity, c2, c.test, :test)
+
+    @test !isempty(c.layout.content)
+
+    # check premise: the map crosses from one graph to another
+    @assert c2.test.parent.graph === c2.attributes
+    @assert only(c2.test.parent.inputs) in values(c.attributes.outputs)
+    @assert !in(only(c2.test.parent.inputs), values(c2.attributes.outputs))
+    @assert only(c2.test.parent.outputs) in values(c2.attributes.outputs)
+    @assert !in(only(c2.test.parent.outputs), values(c.attributes.outputs))
+
+    delete!(c2)
+
+    # check that compute graph connection is cut
+    @test isempty(c.layout.content)
+    @test isempty(c2.test.parent.inputs)
+
+    @testset "memory leak" begin
+        fig, c = Container()
+        add_input!(c, :test, 1)
+        initial_size = Base.summarysize(fig)
+
+        c2 = Container(c[1, 1])
+        map!(identity, c2, c.test, :test)
+        increased_size = Base.summarysize(fig)
+        @assert increased_size > initial_size
+
+        delete!(c2)
+        c2 = nothing
+        GC.gc(true)
+        cleanup_size = Base.summarysize(fig)
+        @test_broken cleanup_size == initial_size # +2KB :(
+        initial_size = cleanup_size # maybe the first block creation inits more stuff?
+
+        c2 = Container(c[1, 1])
+        map!(identity, c2, c.test, :test)
+        increased_size = Base.summarysize(fig)
+        @assert increased_size > initial_size
+
+        delete!(c2)
+        c2 = nothing
+        GC.gc(true)
+        cleanup_size = Base.summarysize(fig)
+        @test_broken cleanup_size == initial_size # still +2KB
+    end
+end
+
 @testset "Toggle" begin
     f = Figure()
     t = Toggle(f[1, 1])
