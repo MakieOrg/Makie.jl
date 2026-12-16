@@ -202,18 +202,18 @@ end
     end
 
     e.mouseposition[] = at(slider, 0.5)
-    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
     @test slider.value[] == 50
     e.mouseposition[] = at(slider, 0.75)
     @test slider.value[] == 75
-    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
 
     # The second move reports `over`, which selects the lower end of the interval.
     e.mouseposition[] = at(interval, 0.19)
     e.mouseposition[] = at(interval, 0.2)
-    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
     e.mouseposition[] = at(interval, 0.4)
     @test interval.interval[] == (40, 80)
-    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
     @test interval.interval[] == (40, 80)
 end
