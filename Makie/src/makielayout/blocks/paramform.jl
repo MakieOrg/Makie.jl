@@ -365,7 +365,7 @@ function Base.empty!(pf::ParamForm)
     for block in pf.blocks
         ComputePipeline.disconnect!(block.attributes)
     end
-    clear!(pf.layout)
+    empty!(pf.layout)
     empty!(pf.widgets)
     empty!(pf.accessories)
     add_form_title!(pf)
@@ -382,4 +382,4 @@ function Base.empty!(pf::ParamForm)
     return pf
 end
 
-free(pf::ParamForm) = clear!(pf.layout)
+free(pf::ParamForm) = empty!(pf.layout)

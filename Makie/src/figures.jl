@@ -278,12 +278,35 @@ function Base.empty!(fig::Figure)
     return
 end
 
+"""
+    empty!(layout::GridLayout)
+
+Delete all blocks and nested layouts in `layout`. The emptied layout keeps its
+place, and its rows and columns are reset, so content added afterwards is laid
+out like in a new layout.
+"""
 function Base.empty!(layout::GridLayout)
     foreach(delete!, reverse(layout.content))
     trim!(layout)
+    # `trim!` keeps one row and column with the size they had, e.g. `Auto(false)`.
+    if isempty(layout.content)
+        rowsize!(layout, 1, Auto())
+        colsize!(layout, 1, Auto())
+    end
     return
 end
-Base.delete!(layout::GridLayout) = empty!(layout)
+
+"""
+    delete!(layout::GridLayout)
+
+Empty `layout` and remove it from the layout that holds it.
+"""
+function Base.delete!(layout::GridLayout)
+    empty!(layout)
+    gc = GridLayoutBase.gridcontent(layout)
+    isnothing(gc) || GridLayoutBase.remove_from_gridlayout!(gc)
+    return
+end
 Base.delete!(content::GridLayoutBase.GridContent) = delete!(content.content)
 
 # Allow figures to be directly resized by resizing their internal Scene.

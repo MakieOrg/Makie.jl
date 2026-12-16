@@ -946,32 +946,6 @@ function default_delete_block!(block::Block)
     return
 end
 
-"""
-    clear!(x)
-
-Remove GUI content. A Makie `Block` is deleted from its figure; a `GridLayout`
-is cleared recursively, removing its blocks and nested layouts. Other objects
-are ignored.
-"""
-clear!(block::Block) = delete!(block)
-
-function clear!(gl::GridLayout)
-    for gc in Iterators.reverse(copy(gl.content))
-        clear!(gc.content)
-        gc.content isa GridLayout && GridLayoutBase.remove_from_gridlayout!(gc)
-    end
-    GridLayoutBase.trim!(gl)
-    # `trim!` keeps one row and column with whatever size they had; reset them so an
-    # emptied layout is rebuilt like a new one instead of inheriting, e.g., the
-    # `Auto(false)` of a filler row
-    if isempty(gl.content)
-        rowsize!(gl, 1, Auto())
-        colsize!(gl, 1, Auto())
-    end
-    return nothing
-end
-
-clear!(::Any) = nothing
 
 function unhide!(block::Block)
     # Ancestor visibility is checked by rendering and input routing. Keep

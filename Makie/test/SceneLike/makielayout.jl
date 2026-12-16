@@ -250,7 +250,7 @@ end
     @test last(seen) === d
 end
 
-@testset "clear! resets an emptied GridLayout" begin
+@testset "empty! resets an emptied GridLayout" begin
     # A rebuilt layout must not inherit the sizes of the rows and columns it had
     fig = Figure()
     gl = GridLayout(fig[1, 1])
@@ -258,10 +258,32 @@ end
     Label(gl[2, 1], "b")
     rowsize!(gl, 2, Auto(false))
     colsize!(gl, 1, Fixed(80))
-    Makie.clear!(gl)
+    empty!(gl)
     @test isempty(gl.content)
     @test gl.rowsizes == [Auto()]
     @test gl.colsizes == [Auto()]
+end
+
+@testset "empty! and delete! remove nested GridLayouts" begin
+    fig = Figure()
+    gl = GridLayout(fig[1, 1])
+    label = Label(gl[1, 1], "a")
+    inner = GridLayout(gl[2, 1])
+    button = Button(inner[1, 1])
+    empty!(gl)
+    @test isempty(gl.content)
+    @test isempty(inner.content)
+    @test inner.parent === nothing
+    @test label.parent === nothing
+    @test button.parent === nothing
+    @test gl in contents(fig.layout)
+
+    inner = GridLayout(gl[1, 1])
+    Label(inner[1, 1], "b")
+    delete!(gl)
+    @test isempty(gl.content)
+    @test isempty(inner.content)
+    @test !(gl in contents(fig.layout))
 end
 
 @testset "Generic Block functionality" begin

@@ -46,4 +46,4 @@ function initialize_block!(g::HoverMenu)
     return
 end
 
-free(g::HoverMenu) = clear!(g.layout)
+free(g::HoverMenu) = empty!(g.layout)
