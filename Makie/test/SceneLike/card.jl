@@ -116,9 +116,9 @@ const FOLDEDHEIGHT = 26 + 8
         # inner layout's, so reading that gives a stale default box.
         head = c.layoutobservables.computedbbox[]
         pos = Point2f(head.origin[1] + 30, head.origin[2] + head.widths[2] - 13)
-        events = c.blockscene.events
-        events.mouseposition[] = Tuple(pos)
-        events.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+        e = events(c.blockscene)
+        e.mouseposition[] = Tuple(pos)
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
         @test !c.open[]
         @test c.headerclicks[] == 1
     end

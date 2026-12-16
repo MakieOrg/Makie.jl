@@ -18,7 +18,7 @@ function initialize_block!(m::Modal)
     m.overlay = overlay
 
     backdrop_rect = lift(vp -> Rect2f(vp), blockscene, blockscene.viewport)
-    backdrop = poly!(overlay, backdrop_rect; color = m.backdrop_color, strokewidth = 0, inspectable = false)
+    backdrop = poly!(overlay, backdrop_rect; color = m.backdrop_color, strokewidth = 0)
     translate!(backdrop, 0, 0, -2)
 
     # Body sizing: content-driven (floored at min_size) unless width/height
@@ -52,8 +52,7 @@ function initialize_block!(m::Modal)
     end
     body = poly!(
         overlay, body_poly;
-        color = m.color, strokecolor = m.strokecolor, strokewidth = m.strokewidth,
-        inspectable = false
+        color = m.color, strokecolor = m.strokecolor, strokewidth = m.strokewidth
     )
     translate!(body, 0, 0, -1)
 
@@ -64,7 +63,7 @@ function initialize_block!(m::Modal)
     titleplot = text!(
         overlay, title_pos; text = m.title, font = m.titlefont,
         fontsize = m.titlesize, color = m.titlecolor,
-        align = (:left, :center), inspectable = false
+        align = (:left, :center)
     )
     translate!(titleplot, 0, 0, 2)
 
@@ -72,7 +71,7 @@ function initialize_block!(m::Modal)
         y = top(r) - hh
         return Point2f[(left(r), y), (right(r), y)]
     end
-    sep = lines!(overlay, separator; color = m.separator_color, linewidth = 1, inspectable = false)
+    sep = lines!(overlay, separator; color = m.separator_color, linewidth = 1)
     translate!(sep, 0, 0, 2)
 
     close_rect = lift(blockscene, body_rect, m.header_height) do r, hh
@@ -90,7 +89,7 @@ function initialize_block!(m::Modal)
     close_color = lift(blockscene, close_hovered, m.closecolor, m.closecolor_hover) do h, c, ch
         return to_color(h ? ch : c)
     end
-    closeplot = linesegments!(overlay, close_segments; color = close_color, linewidth = 1.5, inspectable = false)
+    closeplot = linesegments!(overlay, close_segments; color = close_color, linewidth = 1.5)
     translate!(closeplot, 0, 0, 2)
 
     # Content: a ScrollArea parented under the overlay, so it shares the cover's

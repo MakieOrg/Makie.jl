@@ -14,8 +14,7 @@ function initialize_block!(sp::Spinner)
     t = text!(
         topscene, textpos; text = displayed, fontsize = sp.fontsize,
         color = sp.color, visible = sp.visible,
-        align = (:center, :center), markerspace = :data,
-        inspectable = false
+        align = (:center, :center), markerspace = :data
     )
 
     onany(topscene, displayed, sp.fontsize) do _, _

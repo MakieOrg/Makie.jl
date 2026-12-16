@@ -39,7 +39,7 @@ clipped viewport.
 """
 function receives_events(scene::Scene)
     scene_visible(scene) || return false
-    active = find_topmost_cover(root(scene), scene.events.mouseposition[])
+    active = find_topmost_cover(root(scene), events(scene).mouseposition[])
     active === nothing && return true
     return is_ancestor_or_equal(active, scene) ||
         is_ancestor_or_equal(scene, active)
@@ -54,7 +54,7 @@ ancestors. Pass `clip = false` to check the scene's full viewport. Use
 """
 is_mouseinside(x; clip::Bool = true) = is_mouseinside(get_scene(x); clip)
 function is_mouseinside(scene::Scene; clip::Bool = true)
-    position = Vec(scene.events.mouseposition[])
+    position = Vec(events(scene).mouseposition[])
     clip || return position in viewport(scene)[]
     rect = effective_clip(scene)
     return all(>(0), widths(rect)) && position in rect
