@@ -7,11 +7,8 @@ keyed by column name, and `t.cell_selection[]` holds the value in that cell.
 Both start at `nothing`. Read `t.i_selected[]` for the source row index and
 `t.i_selected_cell[]` for the `(row, column)` indices.
 
-```@example table
-using GLMakie
-GLMakie.activate!() # hide
-
-fig = Figure()
+```@figure
+fig = Figure(size = (600, 200))
 
 # Sample data
 data = (
@@ -30,14 +27,13 @@ on(t.selection) do sel
 end
 
 fig
-nothing # hide
 ```
 
 ## Styling
 
 You can customize the appearance of the table with various styling attributes:
 
-```@figure backend=GLMakie
+```@figure
 fig = Figure()
 
 data = (
@@ -48,8 +44,16 @@ data = (
 
 t = Table(fig[1, 1];
     data = data,
-    header = (color = RGBf(0.2, 0.4, 0.6), textcolor = :white, height = 35.0),
-    cell = (color_even = RGBf(0.95, 0.95, 1.0), color_odd = RGBf(0.9, 0.9, 0.95), color_selected = RGBf(0.7, 0.85, 1.0), height = 30.0)
+    header = (
+        color = RGBf(0.2, 0.4, 0.6),
+        textcolor = :white, height = 35.0
+    ),
+    cell = (
+        color_even = RGBf(0.95, 0.95, 1.0),
+        color_odd = RGBf(0.9, 0.9, 0.95),
+        color_selected = RGBf(0.7, 0.85, 1.0),
+        height = 30.0
+    )
 )
 
 # Select row 3 by default
@@ -62,8 +66,7 @@ fig
 
 When `max_visible_rows` is set, the table becomes scrollable:
 
-```@figure backend=GLMakie
-
+```@figure
 fig = Figure()
 
 # Large dataset
@@ -85,8 +88,7 @@ fig
 
 You can provide a matrix for `cell.color` and/or `cell.textcolor` to color individual cells:
 
-```@figure backend=GLMakie
-
+```@figure
 fig = Figure()
 
 data = (
@@ -116,8 +118,7 @@ fig
 
 Click on column headers to sort by that column. Click again to toggle between ascending and descending order.
 
-```@figure backend=GLMakie
-
+```@figure
 fig = Figure()
 
 data = (
@@ -141,19 +142,19 @@ fig
 
 ## Interaction events
 
-Subscribe with `on(t, t.row_click)` to tie the listener to the table's lifetime.
+Table includes various event fields which you can subscribe to.
+
+| Field | Payload |
+|:------|:--------|
+| `row_click`, `row_doubleclick` | `(row, data)` with the row's data as a named tuple |
+| `cell_click`, `cell_rightclick` | `(row, column, value)` with the value of the cell |
+| `sort_change` | `(column, direction)` after sorting by clicking a header |
 
 ```julia
 on(t, t.row_click) do click
     println("Clicked row $(click.row): $(click.data)")
 end
 ```
-
-| Event | Payload |
-|:------|:--------|
-| `row_click`, `row_doubleclick` | `(row, data)` with the row's data as a named tuple |
-| `cell_click`, `cell_rightclick` | `(row, column, value)` with the value of the cell |
-| `sort_change` | `(column, direction)` after sorting by clicking a header |
 
 Row indices refer to the source data, even when the table is sorted or scrolled.
 

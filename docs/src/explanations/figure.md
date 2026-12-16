@@ -191,13 +191,16 @@ The `gui` option enables a hover bar that appears at the top of the figure with 
 - **Copy**: Copies the figure to the system clipboard
 - **Reset**: Resets axis limits to automatic values
 
-```julia
+```@figure
 f = Figure(; gui=true)
+w, h = widths(viewport(f.scene)[]) # hide
+events(f).mouseposition[] = (0.5w, h - 50) # hide
+f # hide
 ```
 
 Customize the hover bar appearance:
 
-```julia
+```@figure
 f = Figure(;
     gui=(
         box = (color = (:gray90, 0.95),),
@@ -205,6 +208,9 @@ f = Figure(;
         button = (buttoncolor = RGBf(0.2, 0.4, 0.6),),
     ),
 )
+w, h = widths(viewport(f.scene)[]) # hide
+events(f).mouseposition[] = (0.5w, h - 50) # hide
+f # hide
 ```
 
 Enable globally via theme:

@@ -7,7 +7,6 @@ function initialize_block!(g::HoverMenu)
         error("HoverMenu block must be a child of a Figure.")
     end
 
-    init_layout!(g)
     Box(g[1, 1:3]; g.box..., height = g.height, width = g.width)
     save_button = Button(g[1, 1]; g.button..., label = "Save", width = 60)
     copy_button = Button(g[1, 2]; g.button..., label = "Copy", width = 60)
@@ -47,3 +46,12 @@ function initialize_block!(g::HoverMenu)
 end
 
 free(g::HoverMenu) = empty!(g.layout)
+
+function update_state_before_display!(hm::HoverMenu)
+    mp = events(hm.blockscene).mouseposition[]
+    vp = root(hm.blockscene).viewport[]
+    hover_height = 60
+    rect = Rect2f(0, widths(vp)[2] - hover_height, widths(vp)[1], hover_height)
+    hm.blockscene.visible[] = mp in rect
+    return
+end

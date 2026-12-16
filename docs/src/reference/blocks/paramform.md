@@ -3,13 +3,9 @@
 `ParamForm` builds a labelled, themed form of input widgets from a `NamedTuple`
 specification. Each field maps to a `(default, constraint)` pair; the constraint
 selects the widget type and validation rule. All validated values are always
-available as a live `NamedTuple` from the block's compute graph — no read-back
-step needed.
+available as a live `NamedTuple` from the block's compute graph.
 
-```@example paramform
-using GLMakie
-GLMakie.activate!() # hide
-
+```@figure paramform
 fig = Figure(size = (500, 300))
 
 pf = ParamForm(fig[1, 1], (
@@ -19,11 +15,10 @@ pf = ParamForm(fig[1, 1], (
     verbose    = (false, nothing),
 ); title = "Solver settings")
 
-Label(fig[2, 1], lift(vals -> "tolerance = $(vals.tolerance)",
-                      pf.values); tellwidth = false)
+lbl = lift(vals -> "tolerance = $(vals.tolerance)", pf.values)
+Label(fig[2, 1], lbl; tellwidth = false)
 
 fig
-nothing # hide
 ```
 
 ## Constraint types
@@ -37,9 +32,9 @@ nothing # hide
 
 ## Reading values
 
-`pf.values[]` returns a `NamedTuple` with the same field names as the form
-specification. Each field holds its latest validated value. Subscribe with
-`on` or use `lift` to derive a value from the form.
+`pf.values` contains a `NamedTuple` with the same field names as the form
+specification.
+Each field holds its latest validated value.
 
 ```julia
 on(pf.values) do vals
@@ -54,7 +49,7 @@ end
 ```julia
 modal = Modal(fig; title = "Settings")
 pf    = ParamForm(modal[1, 1], (alpha = (0.5, Between(0.0, 1.0)),))
-on(pf.values) do vals; update_plot!(vals) end
+on(update_plot!, pf.values)
 on(_ -> open!(modal), settings_button.clicks)
 ```
 

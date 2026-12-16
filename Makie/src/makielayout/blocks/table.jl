@@ -445,7 +445,7 @@ function auto_fit_columns!(p::TablePlot)
     max_widths .+= pad[1] + pad[2]
 
     # Update column widths
-    update!(attr; column_widths = max_widths)
+    attr.column_widths[] = max_widths
 
     return p
 end

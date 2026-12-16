@@ -3,8 +3,9 @@
 A tabbed container. Each tab hosts a clipped content area: only the active tab
 is visible, and only the active tab receives mouse and keyboard input. Place
 blocks with `tabs[i][row, col] = Axis(...)` or plot directly into
-`content_scene(tabs, i)`. Tab content is clipped to the tab but does not scroll
-by default — nest a [`ScrollArea`](@ref) in a tab for a scrollable region.
+`content_scene(tabs, i)`.
+Tab content does not scroll by default.
+Use a [`ScrollArea`](@ref) in a tab for a scrollable region.
 
 ```@example tabs
 using GLMakie
@@ -17,9 +18,14 @@ scatter!(
     Axis(tabs[1][1, 1], title = "Drag to pan, scroll to zoom"),
     randn(150), randn(150), color = 1:150, colormap = :viridis
 )
-
-lines!(Axis(tabs[2][1, 1], title = "A random walk"), cumsum(randn(400)), color = :tomato)
-heatmap!(Axis(tabs[3][1, 1], title = "Noise"), randn(30, 30), colormap = :thermal)
+lines!(
+    Axis(tabs[2][1, 1], title = "A random walk"),
+    cumsum(randn(400)), color = :tomato
+)
+heatmap!(
+    Axis(tabs[3][1, 1], title = "Noise"),
+    randn(30, 30), colormap = :thermal
+)
 
 fig
 nothing # hide
@@ -80,13 +86,15 @@ interaction_record(fig, "tabs_example.mp4", events)
 Tabs clip but do not scroll on their own. To make a tab's content scrollable,
 put it inside a [`ScrollArea`](@ref):
 
-```julia
+```@figure
+fig = Figure()
 tabs = Tabs(fig[1, 1], ["Long form"])
 area = ScrollArea(tabs[1][1, 1])
 for i in 1:30
     Label(area[i, 1], "param $i"; halign = :right, tellwidth = false)
     Slider(area[i, 2]; range = 0:100, width = 150)
 end
+fig
 ```
 
 
@@ -95,10 +103,7 @@ end
 Change the set of tabs with `add_tab!`, `remove_tab!` and `set_tab!`, and switch
 the visible tab with the `active` attribute.
 
-```@example tabs_runtime
-using GLMakie
-GLMakie.activate!() # hide
-
+```@figure backend=GLMakie
 fig = Figure(size = (700, 300))
 tabs = Tabs(fig[1, 1], ["First"])
 lines(tabs[1][1, 1], cumsum(randn(100)))
@@ -121,8 +126,8 @@ tabs.active[] = 1
 fig
 ```
 
-In an interactive window these are typically wired to widgets — e.g. an "add
-view" `Button` whose callback calls `add_tab!` — or driven by your application
+In an interactive window these are typically wired to widgets, e.g. an "add
+view" `Button` whose callback calls `add_tab!`, or driven by your application
 logic. Closing a tab through its `×` button calls `remove_tab!` for you.
 
 

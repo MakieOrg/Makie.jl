@@ -3,7 +3,7 @@
 The interactive `Block` widgets (`Button`, `Checkbox`, `Toggle`, `Slider`,
 `IntervalSlider`, `Menu`, `Textbox`) all read their fill, border, and text
 colors from a small set of keys in the theme. This means you can
-recolour every widget at once by adjusting one nested theme block, instead of
+recolor every widget at once by adjusting one nested theme block, instead of
 overriding individual attributes on each Block.
 
 ## The `colors` theme block
@@ -19,30 +19,30 @@ The theme's `colors` entry contains the keys below. Set them through
 | `border` | Idle Textbox border |
 | `text` | Default text (Labels, Axis titles, Button label) |
 | `text_muted` | Placeholder text, dropdown arrow |
-| `text_on_accent` | Text rendered over an accent-coloured fill |
+| `text_on_accent` | Text rendered over an accent-colored fill |
 | `accent` | Active, checked, focused, pressed states |
 | `accent_subtle` | Hover states |
 
 State conventions across all interactive Blocks are uniform: idle = `surface`,
 hover = `accent_subtle`, active/checked/focused = `accent`.
 
-## Deriving a scheme from a few colours
+## Deriving a scheme from a few colors
 
 The helper
-[`Makie.derive_colors`](@ref) builds the full scheme from an accent colour,
-a contrast colour, and a background colour.
+[`Makie.derive_colors`](@ref) builds the full scheme from an accent color,
+a contrast color, and a background color.
 
 ```julia
 Makie.derive_colors(; accent, contrast = automatic, background = :white)
 ```
 
-- `accent` — the primary accent colour, used for active/checked/focused states.
-- `contrast` — the text colour and the colour mixed with `background` to produce neutrals.
+- `accent` — the primary accent color, used for active/checked/focused states.
+- `contrast` — the text color and the color mixed with `background` to produce neutrals.
   `automatic` picks pure black on light backgrounds and pure white on dark
   ones; pass a tinted near-black (or near-white) to bias every neutral towards
   that hue.
 - `background` — the canvas background. Its luminance selects the contrast
-  colour when `contrast = automatic`.
+  color when `contrast = automatic`.
 
 Makie's built-in theme keeps the traditional widget fills and borders. Use
 `derive_colors` to generate a custom scheme.
@@ -101,7 +101,7 @@ with_theme(
 end
 ```
 
-The brown-leaning `contrast` colour tints `surface`, `surface_subtle`, `border`,
+The brown-leaning `contrast` color tints `surface`, `surface_subtle`, `border`,
 and `text_muted`.
 
 ## A dark, greenish theme
@@ -125,14 +125,9 @@ pale green to give the derived neutrals a green tint.
 
 ## Overriding a theme color
 
-Pass the keys you want to update in `colors`.
-
-```julia
-set_theme!(colors = (text = :navy,))
-```
-
-You can override an inherited color for a particular block type by setting its
-attribute in the theme. This sets the idle fill to white for every `Button`.
+You can override any block or plot attribute (not set by kwargs) by adding a nested theme containing the attribute for the respctive plot or block.
+This can be used to override the inherited defaults from `colors` to.
+For example, this sets the idle fill to white for every `Button`.
 
 ```julia
 set_theme!(

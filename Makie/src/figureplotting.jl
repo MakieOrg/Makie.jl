@@ -403,18 +403,18 @@ figurelike_return!(::AbstractAxis, plot::AbstractPlot) = plot
 figurelike_return!(::Union{Plot, Scene}, plot::AbstractPlot) = plot
 
 function update_state_before_display!(f::FigureAxisPlot)
-    update_state_before_display!(f.figure)
     # Apply GUI from theme if enabled (add_gui! handles the theme check internally)
     add_gui!(f)
+    update_state_before_display!(f.figure)
     return
 end
 update_state_before_display!(f::FigureBlock) = update_state_before_display!(f.figure)
 
 function update_state_before_display!(f::Figure)
+    add_gui!(f)
     for c in f.content
         update_state_before_display!(c)
     end
-    add_gui!(f)
     return
 end
 

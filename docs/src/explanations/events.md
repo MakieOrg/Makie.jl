@@ -170,7 +170,7 @@ scene
 
 ### Clicks, drags and hover on a target
 
-`addmouseevents!` turns the mouse events into clicks, drags and hover for one target. The target is a scene, some of its plots, or a bounding box in window pixels. It returns a handle, and each `onmouse...` function subscribes to one type of `MouseEvent`. An event holds the pointer position in data coordinates of the scene as `event.data` and in pixels relative to the scene as `event.px`.
+`addmouseevents!` turns the mouse events into clicks, drags and hover for one target. The target is a scene, one or multiple plots, or a bounding box in window pixels. It returns a handle, and each `onmouse...` function subscribes to one type of `MouseEvent`. An event holds the pointer position in data coordinates of the scene as `event.data` and in pixels relative to the scene as `event.px`.
 
 ```julia
 handle = addmouseevents!(ax.scene, scatterplot)
@@ -186,7 +186,14 @@ onmouseleftdrag(handle) do event
 end
 ```
 
-A press over the target starts a gesture with `leftdown`. Releasing the button ends it with `leftclick` or `leftdoubleclick`. If the pointer moves first, the handle reports `leftdragstart`, `leftdrag` for each move and `leftdragstop` on release. The same events exist for the right and middle button. A drag continues while the pointer is outside the target, and other buttons are ignored until the gesture's button is released. `enter`, `over` and `out` report hover while no gesture is active.
+The `MouseEvent` also holds an event `type` which contextualizes mouse events with the current mouse state.
+A press over the target produces a `leftdown` event.
+Releasing the button produces a `leftclick` or `leftdoubleclick` event depending on timing.
+If the pointer moves first, the handles state changes and produces a `leftdragstart` event.
+On motion `leftdrag` events are emitted, and on release the state resets with a `leftdragstop` event.
+The same events exist for the right and middle mouse button.
+A drag continues while the pointer is outside the target, and other buttons are ignored until the the drag state ends.
+`enter`, `over` and `out` report hover information while no drag is active.
 
 A handle only reacts while its scene can receive input, which `is_mouse_target(scene)` checks for the pointer position. If the scene is hidden or covered by a `Modal` during a gesture, the handle reports `cancel` and neither a click nor a drag stop. Use `onmousecancel` to reset what a press or drag started without applying it.
 
