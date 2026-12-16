@@ -199,11 +199,11 @@ end
 fast_theme_copy(attributes) = merge_theme!(Attributes(), attributes)
 current_default_theme() = CURRENT_DEFAULT_THEME
 
-function modified_default_theme!(target; theme = Theme(), kwargs = NamedTuple())
+function modified_default_theme!(target; theme = Theme(), kwargs = NamedTuple(), default_theme = current_default_theme())
     # merge_theme! prioritizes existing entries (arg 1) over new ones (arg 2)
     merge_theme!(target, Theme(kwargs))
     merge_theme!(target, theme)
-    merge_theme!(target, current_default_theme())
+    merge_theme!(target, default_theme)
     return target
 end
 
@@ -216,7 +216,7 @@ as keyword arguments.
 function set_theme!(new_theme = Attributes(); kwargs...)
     lock(THEME_LOCK) do
         target = empty!(CURRENT_DEFAULT_THEME)
-        modified_default_theme!(target, theme = new_theme, kwargs = kwargs)
+        modified_default_theme!(target, theme = new_theme, kwargs = kwargs, default_theme = MAKIE_DEFAULT_THEME)
     end
     return
 end

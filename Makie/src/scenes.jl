@@ -310,7 +310,7 @@ function Scene(;
 
     bg = let
         # prioritize kwargs over theme
-        init = get(theme_kw, :backgroundcolor, m_theme[:backgroundcolor])
+        init = m_theme[:backgroundcolor]
         map(to_color, convert(Observable{Any}, init), ignore_equal_values = true)
     end
 
