@@ -111,6 +111,43 @@ end
     @test selected_height ≈ initial_height
 end
 
+@testset "Menu opens on a click on its button and closes on Escape" begin
+    fig = Figure()
+    slider = Slider(fig[1, 1])
+    menu = Menu(fig[2, 1], options = ["a", "b"])
+    searchable = Menu(fig[3, 1], options = ["Apple", "Banana"], searchable = true)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    center(block) = (bbox = block.layoutobservables.computedbbox[]; Tuple(Point2d(minimum(bbox) + widths(bbox) / 2)))
+    button(action) = e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, action)
+    click() = foreach(button, (Mouse.press, Mouse.release))
+    escape() = foreach(action -> e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, action), (Keyboard.press, Keyboard.release))
+    # Runs right after the menus, so it sees the releases they do not consume.
+    releases = Ref(0)
+    on(event -> (releases[] += event.action == Mouse.release; Consume(false)), e.mousebutton; priority = 63)
+
+    # A drag that started on the slider ends over the menu.
+    e.mouseposition[] = center(slider)
+    button(Mouse.press)
+    e.mouseposition[] = center(menu)
+    button(Mouse.release)
+    @test !menu.is_open[]
+    @test releases[] == 1
+
+    click()
+    @test menu.is_open[]
+    escape()
+    @test !menu.is_open[]
+
+    e.mouseposition[] = center(searchable)
+    click()
+    e.unicode_input[] = 'B'
+    @test searchable.is_open[]
+    escape()
+    @test !searchable.is_open[]
+    @test searchable.selection[] == "Apple"
+end
+
 @testset "Menu constructed open" begin
     function open_menu(searchable, initially_open)
         fig = Figure(size = (360, 260))
@@ -1262,6 +1299,30 @@ end
     @test type_and_defocus("2.5") == "1.0"
     @test type_and_defocus("2.5"; submit_on_defocus = true) == "2.5"
     @test type_and_defocus("x"; submit_on_defocus = true, validator = s -> tryparse(Float64, s) !== nothing) == "1.0"
+end
+
+@testset "Textbox takes the focus again after Escape" begin
+    f = Figure()
+    tb = Textbox(f[1, 1]; stored_string = "1.0", reset_on_defocus = true)
+    Makie.update_state_before_display!(f)
+    e = events(f)
+    bbox = tb.layoutobservables.computedbbox[]
+    e.mouseposition[] = Tuple(Point2d(minimum(bbox) + widths(bbox) / 2))
+    click() = foreach(action -> e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, action), (Mouse.press, Mouse.release))
+
+    click()
+    @test tb.focused[]
+    e.unicode_input[] = '5'
+    @test tb.editor.arg1[] != "1.0"
+    e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.press)
+    @test !tb.focused[]
+    @test tb.editor.arg1[] == "1.0"
+
+    click()
+    @test tb.focused[]
+    Makie.defocus!(tb)
+    Makie.focus!(tb)
+    @test tb.focused[]
 end
 
 @testset "ParamForm reads a typed value after defocus" begin

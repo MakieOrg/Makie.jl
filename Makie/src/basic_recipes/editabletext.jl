@@ -753,7 +753,7 @@ function attach_editabletext_events!(
                 click_state[] = (count = new_count, time = now, pos = Point2f(mpos))
 
                 chars = chars_obs[]
-                plot.focused[] = true
+                plot.manage_focus[] && (plot.focused[] = true)
 
                 # `new_selection` is what this click would produce on its own;
                 # `ctrl_or_cmd` then decides whether it replaces the existing
@@ -862,6 +862,8 @@ function attach_editabletext_events!(
             end
 
             if key == Keyboard.escape
+                # A parent that owns the focus handles Escape itself.
+                plot.manage_focus[] || return Consume(false)
                 plot.focused[] = false
                 return Consume(true)
 

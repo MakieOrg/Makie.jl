@@ -186,15 +186,14 @@ function initialize_block!(tbox::Textbox)
         return Consume(false)
     end
 
-    # ── Reset on Escape ──────────────────────────────────────────────────────
+    # ── Reset and defocus on Escape ──────────────────────────────────────────
+    # The editor leaves the focus to the Textbox (`manage_focus = false`).
     on(topscene, events(scene).keyboardbutton, priority = 70) do event
-        # Higher priority than EditableText (60) so we get to handle escape
-        # *and* let it pass through to the recipe's defocus path.
-        if event.action == Keyboard.press && event.key == Keyboard.escape &&
-                tbox.focused[] && tbox.reset_on_defocus[] && receives_events(scene)
-            _reset_to_stored!(tbox)
-        end
-        return Consume(false)
+        escape = event.action == Keyboard.press && event.key == Keyboard.escape
+        (escape && tbox.focused[] && receives_events(scene)) || return Consume(false)
+        tbox.reset_on_defocus[] && _reset_to_stored!(tbox)
+        defocus!(tbox)
+        return Consume(true)
     end
 
     # ── Horizontal scroll when content exceeds the visible width ─────────────

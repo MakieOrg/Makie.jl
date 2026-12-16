@@ -59,6 +59,8 @@ function _mouse_up(butt, was_pressed)
     was_pressed[] = false
     return false
 end
+# A mouse move is no click and leaves a press as it is.
+_mouse_up(::Nothing, was_pressed) = false
 
 # TODO: Move to theme?
 const MENU_ZINDEX = 200_000
@@ -331,7 +333,10 @@ function initialize_block!(m::Menu; default = 1)
     was_pressed_options = Ref(false)
     was_pressed_button = Ref(false)
 
-    onany(blockscene, e.mouseposition, e.mousebutton; priority = 64) do position, butt
+    # Updates hover and click state for the button event `butt`, or for a mouse
+    # move if it is `nothing`. Returns whether the menu takes the event, and
+    # whether the pointer is outside of the menu.
+    function pointer_changed(position, butt)
         mp = screen_relative(menuscene, position)
         # track if we have been inside menu/options to clean up if we haven't been
         is_over_options = false
@@ -390,12 +395,6 @@ function initialize_block!(m::Menu; default = 1)
                 was_pressed_button[] = false
             end
         end
-        # Make sure we clean up all was_pressed states, if mouse got released
-        if butt.action == Mouse.release
-            was_pressed_options[] = false
-            was_pressed_button[] = false
-        end
-
         # clean up hovers if we're outside
         if !is_over_options && was_inside_options[] # going from being inside to outside
             was_inside_options[] = false
@@ -405,12 +404,33 @@ function initialize_block!(m::Menu; default = 1)
             was_inside_button[] = false
             button_hovered[] = false
         end
-        # if mouse got over anything else, we close the menu
-        if !is_over_button && !is_inside_menuscene && butt.button == Mouse.left && butt.action == Mouse.press
+        return consume, !is_over_button && !is_inside_menuscene
+    end
+
+    on(blockscene, e.mouseposition; priority = 64) do position
+        return Consume(first(pointer_changed(position, nothing)))
+    end
+
+    on(blockscene, e.mousebutton; priority = 64) do butt
+        consume, outside = pointer_changed(e.mouseposition[], butt)
+        # Make sure we clean up all was_pressed states, if mouse got released
+        if butt.action == Mouse.release
+            was_pressed_options[] = false
+            was_pressed_button[] = false
+        end
+        # if mouse got pressed over anything else, we close the menu
+        if outside && butt.button == Mouse.left && butt.action == Mouse.press
             m.is_open[] = false
         end
-
         return Consume(consume)
+    end
+
+    # Escape closes the list. The search editor leaves the focus to the menu.
+    on(blockscene, e.keyboardbutton; priority = 60) do event
+        escape = event.action == Keyboard.press && event.key == Keyboard.escape
+        (escape && m.is_open[] && receives_events(blockscene)) || return Consume(false)
+        m.is_open[] = false
+        return Consume(true)
     end
 
     on(blockscene, menuscene.events.scroll; priority = 61) do (x, y)
