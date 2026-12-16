@@ -688,16 +688,41 @@ end
 @testset "Mouse positions in an offset viewport" begin
     root = Scene(size = (800, 600))
     scene = Scene(root; viewport = Rect2i(100, 50, 400, 300))
-    widgets = addmouseevents!(scene, Observable(Rect2(150, 100, 120, 80)))
-    plots = addmouseevents!(scene)
+    # The pointer is inside this box in window pixels, but not relative to the scene.
+    box = addmouseevents!(scene, Observable(Rect2(150, 100, 20, 20)))
+    whole = addmouseevents!(scene)
     e = events(root)
 
     e.mouseposition[] = (160, 110)
-    @test widgets.obs[].px == Point2f(160, 110)
-    @test plots.obs[].px == Point2f(60, 60)
-    @test widgets.obs[].data == plots.obs[].data
+    @test box.obs[].type == whole.obs[].type == MouseEventTypes.enter
+    @test box.obs[].px == whole.obs[].px == Point2f(60, 60)
+    @test box.obs[].data == whole.obs[].data
 
-    e.mouseposition[] = (180, 125)
-    @test widgets.obs[].prev_px == Point2f(160, 110)
-    @test plots.obs[].prev_px == Point2f(60, 60)
+    e.mouseposition[] = (165, 115)
+    @test box.obs[].type == whole.obs[].type == MouseEventTypes.over
+    @test box.obs[].px == whole.obs[].px == Point2f(65, 65)
+    @test box.obs[].prev_px == whole.obs[].prev_px == Point2f(60, 60)
+end
+
+@testset "A handle follows its bounding box and the viewport of its scene" begin
+    root = Scene(size = (800, 600))
+    scene = Scene(root; viewport = Rect2i(0, 0, 100, 100))
+    bbox = Observable(Rect2f(0, 0, 50, 50))
+    box = addmouseevents!(scene, bbox)
+    whole = addmouseevents!(scene)
+    e = events(root)
+    entered = Symbol[]
+    onmouseenter(_ -> (push!(entered, :box); Consume(false)), box)
+    onmouseenter(_ -> (push!(entered, :whole); Consume(false)), whole)
+
+    e.mouseposition[] = (300, 300)
+    @test isempty(entered)
+
+    scene.viewport[] = Rect2i(250, 250, 100, 100)
+    e.mouseposition[] = (301, 301)
+    @test entered == [:whole]
+
+    bbox[] = Rect2f(280, 280, 50, 50)
+    e.mouseposition[] = (302, 302)
+    @test entered == [:whole, :box]
 end

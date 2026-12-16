@@ -131,10 +131,11 @@ function initialize_block!(isl::IntervalSlider)
     onmouseleftdrag(mouseevents) do event
 
         dragging[] = true
+        # `endpoints` are positions in the data space of the block scene.
         fraction = if isl.horizontal[]
-            (event.px[1] - endpoints[][1][1]) / (endpoints[][2][1] - endpoints[][1][1])
+            (event.data[1] - endpoints[][1][1]) / (endpoints[][2][1] - endpoints[][1][1])
         else
-            (event.px[2] - endpoints[][1][2]) / (endpoints[][2][2] - endpoints[][1][2])
+            (event.data[2] - endpoints[][1][2]) / (endpoints[][2][2] - endpoints[][1][2])
         end
         fraction = clamp(fraction, 0, 1)
 
@@ -203,7 +204,7 @@ function initialize_block!(isl::IntervalSlider)
 
     onmouseleftdown(mouseevents) do event
 
-        pos = event.px
+        pos = event.data
 
         dim = isl.horizontal[] ? 1 : 2
         frac = clamp(
@@ -242,9 +243,9 @@ function initialize_block!(isl::IntervalSlider)
 
     onmouseover(mouseevents) do event
         fraction = if isl.horizontal[]
-            (event.px[1] - endpoints[][1][1]) / (endpoints[][2][1] - endpoints[][1][1])
+            (event.data[1] - endpoints[][1][1]) / (endpoints[][2][1] - endpoints[][1][1])
         else
-            (event.px[2] - endpoints[][1][2]) / (endpoints[][2][2] - endpoints[][1][2])
+            (event.data[2] - endpoints[][1][2]) / (endpoints[][2][2] - endpoints[][1][2])
         end
         fraction = clamp(fraction, 0, 1)
 

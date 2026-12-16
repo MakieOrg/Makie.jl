@@ -342,7 +342,7 @@ Axis(fig_or_scene; palette = nothing, kwargs...)
     decoration_scene::Scene
     xaxislinks::Vector{Axis}
     yaxislinks::Vector{Axis}
-    mouseeventhandle::MouseEventHandle{Tuple{}}
+    mouseeventhandle::MouseEventHandle
     scrollevents::Observable{ScrollEvent}
     keysevents::Observable{KeysEvent}
     interactions::Dict{Symbol, Tuple{Bool, Any}}
@@ -2062,7 +2062,7 @@ end
 @Block Axis3 <: AbstractAxis begin
     scene::Scene
     finallimits::Observable{Rect3d}
-    mouseeventhandle::MouseEventHandle{Tuple{}}
+    mouseeventhandle::MouseEventHandle
     scrollevents::Observable{ScrollEvent}
     keysevents::Observable{KeysEvent}
     interactions::Dict{Symbol, Tuple{Bool, Any}}

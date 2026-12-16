@@ -186,3 +186,34 @@ end
     # sized to the label, not stretched by the editable text's caret
     @test height(box) < 40
 end
+
+@testset "Sliders in a ScrollArea follow the pointer" begin
+    f = Figure(size = (400, 400))
+    area = ScrollArea(f.scene; bbox = Observable(Rect2f(60, 100, 300, 110)))
+    slider = Slider(area[1, 1]; range = 0:100, width = 200)
+    interval = IntervalSlider(area[2, 1]; range = 0:100, startvalues = (20, 80), width = 200)
+    Makie.update_state_before_display!(f)
+    e = events(f)
+    # The window position at `fraction` of the block's track
+    function at(block, fraction)
+        box = block.layoutobservables.computedbbox[]
+        radius = widths(box)[2] / 2
+        return Tuple(minimum(box) .+ Vec2f(radius + fraction * (widths(box)[1] - 2radius), radius))
+    end
+
+    e.mouseposition[] = at(slider, 0.5)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    @test slider.value[] == 50
+    e.mouseposition[] = at(slider, 0.75)
+    @test slider.value[] == 75
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+
+    # The second move reports `over`, which selects the lower end of the interval.
+    e.mouseposition[] = at(interval, 0.19)
+    e.mouseposition[] = at(interval, 0.2)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = at(interval, 0.4)
+    @test interval.interval[] == (40, 80)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test interval.interval[] == (40, 80)
+end

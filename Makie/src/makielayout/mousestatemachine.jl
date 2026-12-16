@@ -48,11 +48,11 @@ Describes a mouse state change.
 Fields:
 - `type`: MouseEventType
 - `t`: Time of the event
-- `data`: Mouse position in data coordinates
-- `px`: Mouse position in pixels, relative to the scene for plot handlers and to the window for bounding-box handlers
+- `data`: Mouse position in data coordinates of the scene
+- `px`: Mouse position in pixels, relative to the scene
 - `prev_t`: Time of previous event
-- `prev_data`: Previous mouse position in data coordinates
-- `prev_px`: Previous mouse position in the same pixel coordinates as `px`
+- `prev_data`: Previous mouse position in data coordinates of the scene
+- `prev_px`: Previous mouse position in pixels, relative to the scene
 """
 struct MouseEvent
     type::MouseEventType
@@ -71,7 +71,7 @@ is_cancel(event::MouseEvent) = event.type === MouseEventTypes.cancel
     MouseEventHandle
 
 Returned by [`addmouseevents!`](@ref). `obs` is set to each [`MouseEvent`](@ref)
-of the target, which is `area` in `scene`.
+of the target, which is the part of `scene` inside `area`.
 
 The handle follows the pointer's [`MouseGesture`](@ref) through three states:
 
@@ -84,10 +84,12 @@ Releasing the gesture's button ends a press with a click and a drag with a
 drag stop, followed by `up` or `out`. The handle reports `cancel` instead when
 its scene stops receiving events or when the release does not reach it.
 """
-mutable struct MouseEventHandle{Area}
+mutable struct MouseEventHandle
     const scene::Scene
-    # Plots, where an empty tuple stands for the whole scene, or a bounding box in window pixels
-    const area::Area
+    # The target's bounding box in window pixels
+    area::Rect2f
+    # If there are any, the pointer also has to be over one of these plots
+    const plots::Vector{AbstractPlot}
     const obs::Observable{MouseEvent}
     const observerfuncs::Vector{Observables.ObserverFunction}
     gesture::Union{Nothing, MouseGesture}
@@ -100,18 +102,19 @@ mutable struct MouseEventHandle{Area}
     previous::Tuple{Float64, Point2d, Point2f}
 end
 
-function MouseEventHandle(scene::Scene, area; priority)
+function MouseEventHandle(scene::Scene, area::Observable{<:Rect2}, plots = (); priority)
     idle = MouseEvent(MouseEventTypes.out, 0.0, Point2d(0), Point2f(0), 0.0, Point2d(0), Point2f(0))
     handle = MouseEventHandle(
-        scene, area, Observable(idle), Observables.ObserverFunction[],
+        scene, area[], collect(AbstractPlot, plots), Observable(idle), Observables.ObserverFunction[],
         nothing, false, false, (-Inf, Mouse.none), (0.0, Point2d(0), Point2f(0))
     )
     handle.previous = pointer_sample(handle)
     e = events(scene)
-    # The handle takes its turn among the other listeners of these events, in
-    # the order given by `priority`.
+    # The handle takes its turn among the other listeners of the mouse events,
+    # in the order given by `priority`.
     push!(
         handle.observerfuncs,
+        on(rect -> (handle.area = rect; nothing), scene, area),
         on(_ -> pointer_moved!(handle), scene, e.mouseposition; priority),
         on(event -> button_changed!(handle, event), scene, e.mousebutton; priority),
         on(_ -> (holds_gesture!(handle); nothing), scene, e.mousegesture),
@@ -154,12 +157,12 @@ end
 
 
 """
-    addmouseevents!(scene, elements...; priority = 1)
+    addmouseevents!(scene, plots::AbstractPlot...; priority = 1)
     addmouseevents!(scene, bbox::Observable{<:Rect2}; priority = 1)
 
 Returns a `MouseEventHandle` with an observable inside which is triggered by all mouse
-interactions with the `scene`, optionally restricted to the plot objects in
-`elements` or to a bounding box in window pixels.
+interactions with the `scene`, optionally restricted to `plots` or to a
+bounding box in window pixels.
 
 To react to mouse events, use the onmouse... handlers.
 
@@ -184,26 +187,23 @@ The handle runs with the given `priority` among the listeners of
 `events(scene).mouseposition` and `events(scene).mousebutton`. A listener with a
 higher priority that consumes one of these events keeps it from the handle.
 """
-addmouseevents!(scene, elements...; priority = 1) = MouseEventHandle(get_scene(scene), elements; priority)
+function addmouseevents!(scene, plots::AbstractPlot...; priority = 1)
+    scene = get_scene(scene)
+    return MouseEventHandle(scene, viewport(scene), plots; priority)
+end
 addmouseevents!(scene, bbox::Observable{<:Rect2}; priority = 1) = MouseEventHandle(get_scene(scene), bbox; priority)
 
-# Plot handles report pixels relative to their scene. Block geometry such as
-# `computedbbox` is in window pixels, because blockscene cameras are
-# window-absolute, so bounding-box handles test and report in that frame. The
-# two differ once a blockscene inherits an offset viewport, as inside a
-# ScrollArea or Tabs.
-pointer_px(handle::MouseEventHandle) = Point2f(mouseposition_px(handle.scene))
-pointer_px(handle::MouseEventHandle{<:Observable}) = Point2f(events(handle.scene).mouseposition[])
-
 function pointer_over(handle::MouseEventHandle)
-    return is_mouse_target(handle.scene) && (isempty(handle.area) || mouseover(handle.scene, handle.area...))
-end
-function pointer_over(handle::MouseEventHandle{<:Observable})
-    return pointer_px(handle) in handle.area[] && is_mouse_target(handle.scene)
+    scene = handle.scene
+    position = Point2f(events(scene).mouseposition[])
+    (position in handle.area && is_mouse_target(scene)) || return false
+    isempty(handle.plots) && return true
+    plot, _ = pick(scene)
+    return plot in collect_atomic_plots(handle.plots)
 end
 
 pointer_sample(handle::MouseEventHandle) =
-    (1.0e-9 * time_ns(), Point2d(mouseposition(handle.scene)), pointer_px(handle))
+    (1.0e-9 * time_ns(), Point2d(mouseposition(handle.scene)), Point2f(mouseposition_px(handle.scene)))
 
 # Returns whether a listener consumed the event.
 function emit!(handle::MouseEventHandle, type::MouseEventType, sample)

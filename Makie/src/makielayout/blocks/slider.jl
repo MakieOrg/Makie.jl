@@ -119,12 +119,12 @@ function initialize_block!(sl::Slider)
 
     onmouseleftdrag(mouseevents) do event
         dragging[] = true
-        dif = event.px - event.prev_px
+        # `endpoints` are positions in the data space of the block scene.
         fraction = clamp(
             if sl.horizontal[]
-                (event.px[1] - endpoints[][1][1]) / (endpoints[][2][1] - endpoints[][1][1])
+                (event.data[1] - endpoints[][1][1]) / (endpoints[][2][1] - endpoints[][1][1])
             else
-                (event.px[2] - endpoints[][1][2]) / (endpoints[][2][2] - endpoints[][1][2])
+                (event.data[2] - endpoints[][1][2]) / (endpoints[][2][2] - endpoints[][1][2])
             end, 0, 1
         )
 
@@ -159,7 +159,7 @@ function initialize_block!(sl::Slider)
     end
 
     onmouseleftdown(mouseevents) do event
-        pos = event.px
+        pos = event.data
         dim = sl.horizontal[] ? 1 : 2
         frac = (pos[dim] - endpoints[][1][dim]) / (endpoints[][2][dim] - endpoints[][1][dim])
         user_change!(() -> (selected_index[] = closest_fractionindex(sliderrange[], frac)))
