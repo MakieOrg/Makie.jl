@@ -594,7 +594,9 @@ function mesh_program(attr)
         :wgl_uv_transform => attr.wgl_uv_transform,
         :depth_shift => attr.depth_shift,
         :world_normalmatrix => attr.world_normalmatrix,
-        :interpolate_in_fragment_shader => true
+        # Mesh computes this (false for per-mesh colors, so that e.g. ±Inf clip values are
+        # colormapped per vertex rather than interpolated); Image/Heatmap/Surface don't
+        :interpolate_in_fragment_shader => get(attr, :interpolate_in_fragment_shader, true)
     )
 
     handle_color!(data, attr)
@@ -655,6 +657,7 @@ function create_shader(scene::Scene, plot::Makie.Mesh)
         :space,
         # Needs explicit handling
         :uniform_colormap, :uniform_color, :vertex_color, :uniform_colorrange, :pattern,
+        :interpolate_in_fragment_shader,
         :lowclip_color, :highclip_color, :nan_color, :model_f32c, :matcap,
         :diffuse, :specular, :shininess, :backlight, :world_normalmatrix,
         :wgl_uv_transform, :fetch_pixel, :use_shading, :color_mapping_type,
