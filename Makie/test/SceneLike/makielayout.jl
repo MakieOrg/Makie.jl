@@ -1320,9 +1320,9 @@ end
         delete!(c2)
         c2 = nothing
         GC.gc(true)
-        cleanup_size = Base.summarysize(fig)
-        @test_broken cleanup_size == initial_size # +2KB :(
-        initial_size = cleanup_size # maybe the first block creation inits more stuff?
+        # The first child grows the capacity of some vectors, e.g.
+        # `c.layout.content`, which stays after the child is removed.
+        initial_size = Base.summarysize(fig)
 
         c2 = Container(c[1, 1])
         map!(identity, c2, c.test, :test)
@@ -1333,7 +1333,7 @@ end
         c2 = nothing
         GC.gc(true)
         cleanup_size = Base.summarysize(fig)
-        @test_broken cleanup_size == initial_size # still +2KB
+        @test cleanup_size == initial_size
     end
 end
 
