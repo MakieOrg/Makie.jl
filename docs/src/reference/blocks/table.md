@@ -158,30 +158,22 @@ end
 
 Row indices refer to the source data, even when the table is sorted or scrolled.
 
-## Auto-Fit Columns
+## Column widths
 
-You can automatically resize columns to fit their content using `auto_fit_columns!`:
+By default (`column_widths = :auto`) the columns share the table's width evenly.
+With `:fit`, each column is as wide as its widest text over all rows.
+A number gives every column that width, and a vector sets each column's width.
+`column_names` replaces the header texts, in the order of the data's columns.
 
-```julia
-using GLMakie
-
-fig = Figure()
+```@figure
+fig = Figure(size = (600, 200))
 data = (
     name = ["Short", "A much longer name here", "Medium"],
     value = [1, 2, 3]
 )
-
-t = Table(fig[1, 1]; data = data)
-
-# Render once, then auto-fit columns to content
-display(fig)
-auto_fit_columns!(t.plots[1])  # Access the TablePlot
-
+Table(fig[1, 1]; data = data, column_widths = :fit, column_names = ["Name", "Value"])
 fig
 ```
-
-Similarly, `auto_fit_rows!` adjusts row heights to fit text content.
-
 
 ## Attributes
 

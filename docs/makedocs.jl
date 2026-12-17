@@ -70,6 +70,7 @@ pages = [
                 "axis3.md",
                 "box.md",
                 "button.md",
+                "card.md",
                 "checkbox.md",
                 "colorbar.md",
                 "gridlayout.md",

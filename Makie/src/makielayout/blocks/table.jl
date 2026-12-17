@@ -5,12 +5,12 @@ Draws tabular data as cells with a header row. This is the plot behind the
 ## Arguments
 
 * `data` A `NamedTuple` or `Dict{Symbol}` mapping each column name to a vector
-    with one value per row.
+    with one value per row. A `NamedTuple` keeps its column order.
 """
-@recipe TablePlot (data::Dict{Symbol, Any},) begin
+@recipe TablePlot (data::Vector{Pair{Symbol, Any}},) begin
     # Data
     column_names = automatic
-    column_widths = :auto  # :auto (equal), :fit (auto-size), or Vector of widths
+    column_widths = :auto  # :auto (equal), :fit (to content), a number, or a Vector of widths
     row_heights = automatic  # automatic (uniform) or Vector of heights
 
     # Selection & sorting (inputs that can change)
@@ -34,13 +34,10 @@ Draws tabular data as cells with a header row. This is the plot behind the
     mixin_generic_plot_attributes()...
 end
 
-# Convert any tabular data to Dict{Symbol, Any} for type stability
-function convert_arguments(::Type{<:TablePlot}, data::NamedTuple)
-    return (Dict{Symbol, Any}(pairs(data)),)
-end
-
-function convert_arguments(::Type{<:TablePlot}, data::Dict{Symbol})
-    return (Dict{Symbol, Any}(data),)
+# Columns become `name => values` pairs in display order: one concrete type for
+# all tables, so the recipe compiles once.
+function convert_arguments(::Type{<:TablePlot}, data::Union{NamedTuple, AbstractDict{Symbol}})
+    return (Pair{Symbol, Any}[name => column for (name, column) in pairs(data)],)
 end
 
 table_cell_color(color, row, col, fallback) = color
@@ -50,32 +47,25 @@ end
 
 function plot!(plot::TablePlot)
     # Basic dimensions from data
-    map!(plot, :data, :n_cols) do data
-        return length(keys(data))
-    end
-
+    map!(length, plot, :data, :n_cols)
     map!(plot, :data, :n_rows) do data
-        cols = values(data)
-        return isempty(cols) ? 0 : length(first(cols))
+        return isempty(data) ? 0 : length(last(first(data)))
     end
 
-    # Column keys (for consistent ordering with Dict)
-    map!(plot, [:data, :column_names], :col_keys) do data, names
-        return names === automatic ? collect(keys(data)) : collect(Symbol.(names))
-    end
-
-    # Column names for display
-    map!(plot, :col_keys, :col_names) do col_keys
-        return String.(col_keys)
+    # Header texts: the column names, or `column_names` in the same order.
+    map!(plot, [:data, :column_names], :col_names) do data, names
+        names === automatic && return String[string(first(column)) for column in data]
+        length(names) == length(data) ||
+            error("`column_names` has $(length(names)) names for $(length(data)) columns.")
+        return String[string(name) for name in names]
     end
 
     # Sort permutation - recomputed when sort settings or data change
-    map!(plot, [:sort_column, :sort_direction, :data, :n_rows, :col_keys], :sort_perm) do col, dir, data, nr, col_keys
-        if col == 0 || nr == 0 || col > length(col_keys)
+    map!(plot, [:sort_column, :sort_direction, :data, :n_rows], :sort_perm) do col, dir, data, nr
+        if col == 0 || nr == 0 || col > length(data)
             return collect(1:nr)
         end
-        col_data = data[col_keys[col]]
-        return sortperm(col_data; rev = (dir == :descending))
+        return sortperm(last(data[col]); rev = (dir == :descending))
     end
 
     # Visible rows: all, at most `max_visible_rows`, or (`automatic`) as many as
@@ -90,19 +80,35 @@ function plot!(plot::TablePlot)
         return min(nr, max(1, floor(Int, (fit_height - hh) / row_height)))
     end
 
-    # Column widths - computed from bbox and settings
-    # Note: :fit mode requires calling auto_fit_columns! after first render
-    map!(plot, [:bbox, :n_cols, :column_widths], :col_widths) do bbox, nc, cw
-        w = width(bbox)
-        if nc == 0
-            return Float32[]
-        elseif cw === :auto || cw === :fit
-            # :auto and :fit both start with equal widths
-            # :fit is updated by auto_fit_columns! after text is rendered
-            return fill(Float32(w / nc), nc)
-        elseif cw isa Number
-            return fill(Float32(cw), nc)
+    # Widths for `column_widths = :fit`: the widest text of each column plus the
+    # cell padding. All rows count, so the widths stay put while scrolling and
+    # sorting, and headers leave room for the sort indicator.
+    map!(
+        plot, [
+            :column_widths, :data, :col_names, (:header, :fontsize), (:cell, :fontsize),
+            (:header, :show_sort_indicator), (:cell, :padding), :font, :fonts,
+        ], :fit_widths
+    ) do cw, data, names, header_fontsize, cell_fontsize, indicator, pad, font, fonts
+        cw === :fit || return Float32[]
+        font = to_font(fonts, font)
+        header_attributes = TextAttributes(; font, fontsize = header_fontsize)
+        cell_attributes = TextAttributes(; font, fontsize = cell_fontsize)
+        text_width(str, attributes) = widths(layout_text(nothing, str, attributes).bbox)[1]
+        suffix = indicator ? " ↓" : ""
+        return map(enumerate(data)) do (col, (_, values))
+            w = text_width(names[col] * suffix, header_attributes)
+            for value in values
+                w = max(w, text_width(string(value), cell_attributes))
+            end
+            return Float32(w + pad[1] + pad[2])
         end
+    end
+
+    map!(plot, [:bbox, :n_cols, :column_widths, :fit_widths], :col_widths) do bbox, nc, cw, fit
+        nc == 0 && return Float32[]
+        cw === :fit && return fit
+        cw === :auto && return fill(Float32(width(bbox) / nc), nc)
+        cw isa Number && return fill(Float32(cw), nc)
         return Float32.(cw)
     end
 
@@ -147,13 +153,13 @@ function plot!(plot::TablePlot)
     # Using scatter with BezierPath rectangle marker is more efficient than poly for many rects
     map!(
         plot, [
-            :bbox, :data, :col_widths, :col_names, :col_keys, :sort_perm,
+            :bbox, :data, :col_widths, :col_names, :sort_perm,
             :n_cols, :n_rows, :visible_rows, :scroll_offset,
             :row_height_vec, (:header, :height), (:cell, :padding),
             (:grid, :visible), (:grid, :show_horizontal_lines), (:grid, :show_vertical_lines),
             :sort_column, :sort_direction, (:header, :show_sort_indicator),
         ], [:cell_positions, :cell_sizes, :text_positions, :text_strings, :line_points]
-    ) do bbox, data, cw, col_names, col_keys, perm, nc, nr, vr, offset, rhv, hh, pad, show_grid, show_h, show_v, sort_col, sort_dir, show_indicator
+    ) do bbox, data, cw, col_names, perm, nc, nr, vr, offset, rhv, hh, pad, show_grid, show_h, show_v, sort_col, sort_dir, show_indicator
 
         # Empty table
         (nc == 0 || isempty(cw)) && return (Point2f[], Vec2f[], Point2f[], String[], Point2f[])
@@ -188,7 +194,7 @@ function plot!(plot::TablePlot)
             text_str[col] = hdr
         end
 
-        # Cells - use col_keys to access data consistently
+        # Cells
         for row in 1:vr
             actual_row = get(perm, row + offset, row + offset)
             rh = rhv[row]
@@ -199,7 +205,7 @@ function plot!(plot::TablePlot)
                 cell_pos[idx] = Point2f(x, y_cell_top)  # top-left
                 cell_sz[idx] = Vec2f(w, rh)
                 text_pos[idx] = Point2f(x + pad[1], y_cell_top - rh / 2)
-                text_str[idx] = actual_row <= nr ? string(data[col_keys[col]][actual_row]) : ""
+                text_str[idx] = actual_row <= nr ? string(last(data[col])[actual_row]) : ""
             end
         end
 
@@ -323,6 +329,8 @@ function plot!(plot::TablePlot)
         text = plot[:text_strings],
         color = plot[:text_colors],
         fontsize = plot[:text_fontsizes],
+        font = plot.font,
+        fonts = plot.fonts,
         align = (:left, :center),
         inspectable = plot.inspectable
     )
@@ -386,110 +394,16 @@ end
 
 # Get row data as NamedTuple
 function get_row_data(p::TablePlot, row_idx::Int)
-    attr = p.attributes
-    data = attr[:data][]
-    nr = attr[:n_rows][]
-    col_keys = attr[:col_keys][]
-    return row_idx <= nr ? NamedTuple{Tuple(col_keys)}(Tuple(data[k][row_idx] for k in col_keys)) : nothing
+    data = p.data[]
+    row_idx <= p.n_rows[] || return nothing
+    return NamedTuple{Tuple(first.(data))}(Tuple(last(column)[row_idx] for column in data))
 end
 
 # Get cell data at (row, col)
 function get_cell_data(p::TablePlot, row_idx::Int, col_idx::Int)
-    attr = p.attributes
-    data = attr[:data][]
-    nr = attr[:n_rows][]
-    col_keys = attr[:col_keys][]
-    return (row_idx <= nr && col_idx <= length(col_keys)) ? data[col_keys[col_idx]][row_idx] : nothing
+    data = p.data[]
+    return (row_idx <= p.n_rows[] && col_idx <= length(data)) ? last(data[col_idx])[row_idx] : nothing
 end
-
-"""
-    auto_fit_columns!(p::TablePlot)
-
-Automatically resize columns to fit their content based on text bounding boxes.
-Call this after the table has been rendered at least once.
-"""
-function auto_fit_columns!(p::TablePlot)
-    text_plot = p.plots[2]::Text
-
-    attr = p.attributes
-    nc = attr[:n_cols][]
-    vr = attr[:visible_rows][]
-    pad = attr.cell.padding[]
-
-    nc == 0 && return p
-
-    # Get bounding boxes of all text elements
-    bbs = string_boundingboxes(text_plot)
-
-    # Compute max width per column (including header)
-    max_widths = zeros(Float32, nc)
-
-    # Header widths (first nc entries)
-    for col in 1:nc
-        if col <= length(bbs)
-            max_widths[col] = max(max_widths[col], bbs[col].widths[1])
-        end
-    end
-
-    # Cell widths
-    for row in 1:vr
-        for col in 1:nc
-            idx = nc + (row - 1) * nc + col
-            if idx <= length(bbs)
-                max_widths[col] = max(max_widths[col], bbs[idx].widths[1])
-            end
-        end
-    end
-
-    # Add padding
-    max_widths .+= pad[1] + pad[2]
-
-    # Update column widths
-    attr.column_widths[] = max_widths
-
-    return p
-end
-
-"""
-    auto_fit_rows!(p::TablePlot)
-
-Automatically resize rows to fit their content based on text bounding boxes.
-Call this after the table has been rendered at least once.
-"""
-function auto_fit_rows!(p::TablePlot)
-    text_plot = p.plots[2]::Text
-
-    attr = p.attributes
-    nc = attr[:n_cols][]
-    vr = attr[:visible_rows][]
-    pad = attr.cell.padding[]
-
-    vr == 0 && return p
-
-    # Get bounding boxes
-    bbs = string_boundingboxes(text_plot)
-
-    # Compute max height per row
-    max_heights = zeros(Float32, vr)
-
-    for row in 1:vr
-        for col in 1:nc
-            idx = nc + (row - 1) * nc + col
-            if idx <= length(bbs)
-                max_heights[row] = max(max_heights[row], bbs[idx].widths[2])
-            end
-        end
-    end
-
-    # Add padding
-    max_heights .+= pad[3] + pad[4]
-
-    # Update row heights
-    update!(attr; row_heights = max_heights)
-
-    return p
-end
-
 
 ################################################################################
 # TABLE BLOCK INITIALIZATION

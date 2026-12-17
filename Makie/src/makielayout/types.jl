@@ -1602,6 +1602,10 @@ end
 
 
 table_style_attributes() = @DocumentedAttributes begin
+    "Font of the header and cell text."
+    font = :regular
+    "Font collection used to resolve symbolic fonts."
+    fonts = @inherit :fonts
     "Header appearance and geometry."
     header = @attributes begin
         "Background color of the header."
@@ -1700,9 +1704,9 @@ end
 
         "The tabular data to display. Can be a NamedTuple or Dict{Symbol, Any} where each value is a column vector."
         data = (a = [1, 2, 3], b = ["x", "y", "z"])
-        "Custom column names to display. If `automatic`, uses the data's keys."
+        "Header texts, one per column in the data's order. If `automatic`, uses the data's keys."
         column_names = automatic
-        "Column widths. Can be `:auto` (equal widths), `:fit` (auto-fit to content), a number (all same width), or a vector of widths."
+        "Column widths. Can be `:auto` (equal widths), `:fit` (the widest text of the column, over all rows), a number (all same width), or a vector of widths."
         column_widths = :auto
         "Row heights. Can be `automatic` (uniform using `cell.height`), a number, or a vector of heights per row."
         row_heights = automatic

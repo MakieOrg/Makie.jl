@@ -65,17 +65,17 @@ chance), which is what a list selects on.
         "Draw the card as selected — tinted header and an accent outline."
         selected = false
         "Background color of the card body."
-        backgroundcolor = RGBf(0.16, 0.16, 0.18)
+        backgroundcolor = @inherit((:colors, :surface_subtle))
         "Background color of the header bar."
-        headercolor = RGBf(0.22, 0.22, 0.25)
+        headercolor = @inherit((:colors, :surface))
         "Background color of the header bar while selected."
-        headercolor_selected = RGBf(0.26, 0.3, 0.4)
+        headercolor_selected = @inherit((:colors, :accent_subtle))
         "Color of the card's border."
-        strokecolor = RGBf(0.3, 0.3, 0.34)
+        strokecolor = @inherit((:colors, :border))
         "Width of the card's border."
         strokewidth = 1
         "Color of the outline drawn when `selected`."
-        selectioncolor = RGBf(0.4, 0.62, 1.0)
+        selectioncolor = @inherit((:colors, :accent))
         "Width of the selection outline."
         selectionwidth = 2
         "Corner radius of the card and its header."
@@ -83,7 +83,7 @@ chance), which is what a list selects on.
         "Height of the header bar in pixels."
         headerheight = 26
         "Color of the title text."
-        titlecolor = RGBf(0.92, 0.92, 0.94)
+        titlecolor = @inherit((:colors, :text))
         "Font of the title text."
         titlefont = :bold
         "Size of the title text."
@@ -91,7 +91,7 @@ chance), which is what a list selects on.
         "Left inset of the fold arrow and title, in pixels."
         titleoffset = 9
         "Color of the fold arrow."
-        arrowcolor = RGBf(0.72, 0.72, 0.76)
+        arrowcolor = @inherit((:colors, :text_muted))
         "Padding inside the body, as a number or a (left, right, bottom, top) tuple."
         bodypadding = (10, 10, 10, 8)
         "Vertical space below the card. Part of the card, so hiding it removes the space too."
@@ -223,8 +223,10 @@ function initialize_block!(card::Card)
     # The header shares the card's top corners and is SQUARE at the bottom, so
     # it meets the body without a seam — which `roundedrectvertices` cannot do,
     # its corners being all or nothing.
-    map!(card, [:headerrect, :cornerradius], :headerpoly) do r, cr
+    map!(card, [:headerrect, :cardrect, :cornerradius], :headerpoly) do r, cardrect, cr
         rr = min(Float32(cr), min(widths(r)...) / 2)
+        # A folded card is all header, so the header takes all four corners.
+        widths(r)[2] >= widths(cardrect)[2] && return roundedrectvertices(r, rr, 12)
         x0, y0 = Float32.(origin(r))
         x1, y1 = x0 + Float32(widths(r)[1]), y0 + Float32(widths(r)[2])
         pts = [Point2f(x0, y0)]
@@ -251,10 +253,12 @@ function initialize_block!(card::Card)
         visible = card.visible
     )
 
-    # The selection outline is drawn last so it sits over both fills.
+    # The selection outline is drawn last so it sits over both fills. `lines`
+    # does not close a polygon, so the outline repeats its first point.
     map!((s, w) -> s ? Float32(w) : 0.0f0, card, [:selected, :selectionwidth], :cardstrokwidth)
+    map!(points -> [points; points[1:1]], card, :cardpoly, :cardoutline)
     lines!(
-        blockscene, card.cardpoly; color = card.selectioncolor,
+        blockscene, card.cardoutline; color = card.selectioncolor,
         linewidth = card.cardstrokwidth, visible = card.visible
     )
 

@@ -620,3 +620,23 @@ end
     @test doubles == [1]
     @test t.row_doubleclick[] == (row = 1, data = (n = 1,))
 end
+
+@testset "Table column order, names and fit widths" begin
+    f = Figure()
+    t = Table(
+        f[1, 1]; data = (zz = ["a", "a much longer text"], a = [1, 22], m = [3, 4]),
+        column_names = ["Z", "A", "M"], column_widths = :fit
+    )
+    Makie.update_state_before_display!(f)
+    p = t.plot
+    @test p.text_strings[][1:6] == ["Z", "A", "M", "a", "1", "3"]
+    @test Makie.get_row_data(p, 2) == (zz = "a much longer text", a = 22, m = 4)
+
+    # A column is as wide as its widest text plus the cell padding.
+    pad = p.cell.padding[]
+    longest = Makie.string_boundingboxes(p.plots[2])[7]
+    @test p.col_widths[][1] ≈ widths(longest)[1] + pad[1] + pad[2]
+    wide = p.col_widths[][1]
+    t.data = (zz = ["a", "b"], a = [1, 22], m = [3, 4])
+    @test p.col_widths[][1] < wide
+end
