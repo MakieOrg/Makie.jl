@@ -80,6 +80,40 @@ end
     @test isopen(kept)
 end
 
+@testset "Modal closes on its close button and on the backdrop" begin
+    f = Figure(size = (600, 400))
+    m = Modal(f; title = "t", width = 300, height = 200)
+    open!(m)
+    Makie.update_state_before_display!(f)
+    e = events(f)
+    click() = (
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press);
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    )
+    center(r) = Tuple(r.origin .+ r.widths ./ 2)
+
+    e.mouseposition[] = center(m.close_rect[])
+    @test m.close_color[] == Makie.to_color(m.closecolor_hover[])
+    e.mouseposition[] = center(m.body_rect[])
+    @test m.close_color[] == Makie.to_color(m.closecolor[])
+    click()
+    @test isopen(m)
+    e.mouseposition[] = (5.0, 5.0)
+    click()
+    @test !isopen(m)
+    m.dismiss_on_backdrop_click = false
+    open!(m)
+    click()
+    @test isopen(m)
+
+    # The close button follows a size change.
+    m.width = 400
+    Makie.update_state_before_display!(f)
+    e.mouseposition[] = center(m.close_rect[])
+    click()
+    @test !isopen(m)
+end
+
 @testset "Modal auto-sizes to content and honours min/max_size" begin
     f = Figure()
     m = Modal(f; min_size = (200, 60), max_size = (200, 200), title = "t")

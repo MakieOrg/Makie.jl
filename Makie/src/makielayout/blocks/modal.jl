@@ -3,7 +3,7 @@ function initialize_block!(m::Modal)
 
     # Modal floats above the whole figure; it is constructed as `Modal(fig)`
     # without a grid position, so the blockscene's viewport is the full figure.
-    is_open = lift(identity, blockscene, m.open)
+    add_input!(m, :viewport, blockscene.viewport)
 
     # Overlay scene: full-figure, translucent backdrop drawn as a plot. The
     # default `zindex` renders it above regular content.
@@ -11,19 +11,20 @@ function initialize_block!(m::Modal)
     # while visible, so sibling scenes cannot receive pointer events.
     overlay = Scene(
         blockscene; clear = false,
-        viewport = blockscene.viewport, visible = is_open
+        viewport = blockscene.viewport, visible = m.open
     )
     campixel!(overlay; absolute = true)
     overlay.captures_mouse = true
     m.overlay = overlay
 
-    backdrop_rect = lift(vp -> Rect2f(vp), blockscene, blockscene.viewport)
-    backdrop = poly!(overlay, backdrop_rect; color = m.backdrop_color, strokewidth = 0)
+    map!(Rect2f, m, :viewport, :backdrop_rect)
+    backdrop = poly!(overlay, m.backdrop_rect; color = m.backdrop_color, strokewidth = 0)
     translate!(backdrop, 0, 0, -2)
 
     # Body sizing: content-driven (floored at min_size) unless width/height
-    # are fixed numbers. The content autosize comes from the inner ScrollArea.
-    content_autosize = Observable(Vec2f(0, 0); ignore_equal_values = true)
+    # are fixed numbers. The content size comes from the inner ScrollArea,
+    # which is placed in the body and so only exists further down.
+    add_input!(m, :content_autosize, Vec2f(0, 0))
     # place the body along a viewport axis by `halign`/`valign` (`:left`/`:center`/
     # `:right`, `:bottom`/`:center`/`:top`, or a 0..1 fraction), inset by `margin`.
     modaloffset(a::Symbol, avail, sz, margin) =
@@ -31,10 +32,11 @@ function initialize_block!(m::Modal)
         a in (:right, :top) ? max(avail - sz - margin, margin) :
         round((avail - sz) / 2)
     modaloffset(a::Real, avail, sz, margin) = clamp(round(Float32(a) * (avail - sz)), 0.0f0, max(avail - sz, 0.0f0))
-    body_rect = lift(
-        blockscene, blockscene.viewport, content_autosize,
-        m.width, m.height, m.min_size, m.max_size, m.contentpadding, m.header_height,
-        m.halign, m.valign
+    map!(
+        m, [
+            :viewport, :content_autosize, :width, :height, :min_size, :max_size,
+            :contentpadding, :header_height, :halign, :valign,
+        ], :body_rect
     ) do vp, asz, w, h, msz, xsz, pad, hh, ha, va
         bw = w isa Number ? Float32(w) : max(Float32(msz[1]), asz[1] + 2pad)
         bh = h isa Number ? Float32(h) : max(Float32(msz[2]), asz[2] + hh + 2pad)
@@ -47,67 +49,70 @@ function initialize_block!(m::Modal)
         return Rect2f(x, y, bw, bh)
     end
 
-    body_poly = lift(blockscene, body_rect, m.cornerradius, m.cornersegments) do r, cr, cs
+    map!(m, [:body_rect, :cornerradius, :cornersegments], :body_poly) do r, cr, cs
         return roundedrectvertices(r, min(Float32(cr), minimum(widths(r)) / 2), cs)
     end
     body = poly!(
-        overlay, body_poly;
+        overlay, m.body_poly;
         color = m.color, strokecolor = m.strokecolor, strokewidth = m.strokewidth
     )
     translate!(body, 0, 0, -1)
 
     # Header: title, separator line, close ×
-    title_pos = lift(blockscene, body_rect, m.contentpadding, m.header_height) do r, pad, hh
+    map!(m, [:body_rect, :contentpadding, :header_height], :title_pos) do r, pad, hh
         return Point2f(left(r) + pad, top(r) - hh / 2)
     end
     titleplot = text!(
-        overlay, title_pos; text = m.title, font = m.titlefont,
+        overlay, m.title_pos; text = m.title, font = m.titlefont,
         fontsize = m.titlesize, color = m.titlecolor,
         align = (:left, :center)
     )
     translate!(titleplot, 0, 0, 2)
 
-    separator = lift(blockscene, body_rect, m.header_height) do r, hh
+    map!(m, [:body_rect, :header_height], :separator) do r, hh
         y = top(r) - hh
         return Point2f[(left(r), y), (right(r), y)]
     end
-    sep = lines!(overlay, separator; color = m.separator_color, linewidth = 1)
+    sep = lines!(overlay, m.separator; color = m.separator_color, linewidth = 1)
     translate!(sep, 0, 0, 2)
 
-    close_rect = lift(blockscene, body_rect, m.header_height) do r, hh
+    map!(m, [:body_rect, :header_height], :close_rect) do r, hh
         inset = hh / 4
         sz = hh - 2inset
         return Rect2f(right(r) - hh + inset, top(r) - hh + inset, sz, sz)
     end
-    close_segments = lift(blockscene, close_rect) do r
+    map!(m, :close_rect, :close_segments) do r
         pad = widths(r)[1] / 4
         x0, y0 = minimum(r) .+ pad
         x1, y1 = maximum(r) .- pad
         return Point2f[(x0, y0), (x1, y1), (x0, y1), (x1, y0)]
     end
-    close_hovered = Observable(false; ignore_equal_values = true)
-    close_color = lift(blockscene, close_hovered, m.closecolor, m.closecolor_hover) do h, c, ch
+    add_input!(m, :close_hovered, false)
+    map!(m, [:close_hovered, :closecolor, :closecolor_hover], :close_color) do h, c, ch
         return to_color(h ? ch : c)
     end
-    closeplot = linesegments!(overlay, close_segments; color = close_color, linewidth = 1.5)
+    closeplot = linesegments!(overlay, m.close_segments; color = m.close_color, linewidth = 1.5)
     translate!(closeplot, 0, 0, 2)
 
     # Content: a ScrollArea parented under the overlay, so it shares the cover's
     # subtree and keeps receiving events while the modal is open. `scrollable =
     # false` — the body clips to the dialog but doesn't scroll; nest a
     # `ScrollArea` in the content for a scrollable region.
-    content_bbox = lift(blockscene, body_rect, m.contentpadding, m.header_height) do r, pad, hh
+    map!(m, [:body_rect, :contentpadding, :header_height], :content_bbox) do r, pad, hh
         return round_to_IRect2D(
             Rect2f(left(r) + pad, bottom(r) + pad, widths(r)[1] - 2pad, widths(r)[2] - hh - 2pad)
         )
     end
-    content = ScrollArea(overlay; bbox = content_bbox, scrollable = false, visible = is_open, contentpadding = 0)
+    content = ScrollArea(
+        overlay; bbox = ComputePipeline.get_observable!(m.content_bbox),
+        scrollable = false, visible = m.open, contentpadding = 0
+    )
     m.content = content
     m.container = Container(content[1, 1]; halign = :left, valign = :top)
     # Forward `modal[row, col]` to the content layout.
     m.layout = m.container.layout
     on(blockscene, content.contentsize) do cs
-        content_autosize[] = cs
+        cs == m.content_autosize[] || update!(m; content_autosize = cs)
         return
     end
 
@@ -115,16 +120,17 @@ function initialize_block!(m::Modal)
     # on the shared events; inert while closed.
     e = events(blockscene)
     on(blockscene, e.mouseposition; priority = 90) do mp
-        close_hovered[] = is_mouse_target(overlay) && Point2f(mp) in close_rect[]
+        hovered = is_mouse_target(overlay) && Point2f(mp) in m.close_rect[]
+        hovered == m.close_hovered[] || update!(m; close_hovered = hovered)
         return Consume(false)
     end
     on(blockscene, e.mousebutton; priority = 90) do ev
         (ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(overlay)) || return Consume(false)
         mp = Point2f(e.mouseposition[])
-        if mp in close_rect[]
+        if mp in m.close_rect[]
             close!(m)
             return Consume(true)
-        elseif m.dismiss_on_backdrop_click[] && !(mp in body_rect[])
+        elseif m.dismiss_on_backdrop_click[] && !(mp in m.body_rect[])
             close!(m)
             return Consume(true)
         end
