@@ -1288,7 +1288,7 @@ end
 
 @testset "Nested Block cleanup" begin
     fig, c = Container()
-    add_input!(c, :test, 1)
+    Makie.ComputePipeline.add_input!(c, :test, 1)
     c2 = Container(c[1, 1])
     map!(identity, c2, c.test, :test)
 
@@ -1309,7 +1309,7 @@ end
 
     @testset "memory leak" begin
         fig, c = Container()
-        add_input!(c, :test, 1)
+        Makie.ComputePipeline.add_input!(c, :test, 1)
         initial_size = Base.summarysize(fig)
 
         c2 = Container(c[1, 1])
