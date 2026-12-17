@@ -930,7 +930,6 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
         if haskey(graph.inputs, name)
             input = graph.inputs[name]
             input.f = CycleConvert(input.f, scene.theme.palette, graph, name)
-
         end
     end
 
