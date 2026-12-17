@@ -147,45 +147,48 @@ function initialize_block!(card::Card)
     card.headerclicks = Observable(0)
     card.userheight = Base.RefValue{Any}(card.height[])
 
-    is_visible = lift(identity, blockscene, card.visible)
-
     # The header is a Fixed row so the bar has the same height whether or not
     # anything is in its accessory cell. The card's bottom margin is padding on
     # the card's own layout rather than a gap in the parent's — that is what
     # makes the spacing travel with the card when it is hidden.
-    rowsize!(layout, 1, Fixed(card.headerheight[]))
-    on(blockscene, card.headerheight) do h
+    on(blockscene, card.headerheight, update = true) do h
         rowsize!(layout, 1, Fixed(h))
         return
     end
+
     on(blockscene, card.spacing; update = true) do s
         layout.alignmode[] = Outside(0.0f0, 0.0f0, Float32(s), 0.0f0)
         GridLayoutBase.update!(layout)
         return
     end
+
     rowgap!(layout, 0)
     colsize!(layout, 1, Relative(1.0))
 
     # Header and body both inherit the card's visibility. Folding hides the body.
-    contentarea = lift(blockscene, card.layoutobservables.computedbbox, card.spacing) do bb, sp
+    add_input!(card, :computedbbox, card.layoutobservables.computedbbox)
+
+    # The card's rect is its bbox minus the spacing row at the bottom: the
+    # spacing is layout, not paint.
+    map!(card, [:computedbbox, :spacing], :cardrect) do bb, sp
         s = min(Float32(sp), bb.widths[2])
-        return round_to_IRect2D(
-            Rect2f(
-                Point2f(bb.origin[1], bb.origin[2] + s),
-                Vec2f(bb.widths[1], bb.widths[2] - s)
-            )
-        )
+        # y grows upward, so the spacing below the card is at the bottom of the
+        # bbox and the paint starts above it.
+        return Rect2f(Point2f(bb.origin[1], bb.origin[2] + s), Vec2f(bb.widths[1], bb.widths[2] - s))
     end
+
+    map!(round_to_IRect2D, card, :cardrect, :contentarea)
     card.scene = Scene(
-        blockscene; camera = campixel!, viewport = contentarea,
-        visible = is_visible, clear = false
+        blockscene; camera = campixel!, viewport = card.contentarea,
+        visible = card.visible, clear = false
     )
-    bodyarea = lift(blockscene, contentarea, card.headerheight) do ca, hh
+
+    map!(card, [:contentarea, :headerheight], :bodyarea) do ca, hh
         h = max(Float32(ca.widths[2]) - Float32(hh), 0.0f0)
         return round_to_IRect2D(Rect2f(Point2f(ca.origin), Vec2f(ca.widths[1], h)))
     end
     card.bodyscene = Scene(
-        card.scene; camera = campixel!, viewport = bodyarea,
+        card.scene; camera = campixel!, viewport = card.bodyarea,
         visible = lift(identity, blockscene, card.open), clear = false
     )
     card.body.parent = card.bodyscene
@@ -196,6 +199,7 @@ function initialize_block!(card::Card)
     # out of the title's way.
     headergl = GridLayout(layout[1, 1])
     Box(headergl[1, 1]; color = (:transparent, 0.0), strokewidth = 0, width = Auto(), height = 1, tellheight = false)
+
     # inset from the rounded corner, so an accessory button is not flush with it
     card.header = GridLayout(
         headergl[1, 2]; halign = :right, valign = :center,
@@ -206,29 +210,23 @@ function initialize_block!(card::Card)
     colgap!(headergl, 0)
 
     # ---------------------------------------------------------------- geometry
-    # The card's rect is its bbox minus the spacing row at the bottom: the
-    # spacing is layout, not paint.
-    cardrect = lift(blockscene, card.layoutobservables.computedbbox, card.spacing) do bb, sp
-        s = min(Float32(sp), bb.widths[2])
-        # y grows upward, so the spacing below the card is at the bottom of the
-        # bbox and the paint starts above it.
-        return Rect2f(Point2f(bb.origin[1], bb.origin[2] + s), Vec2f(bb.widths[1], bb.widths[2] - s))
-    end
-    headerrect = lift(blockscene, cardrect, card.headerheight) do r, hh
-        h = min(Float32(hh), r.widths[2])
-        return Rect2f(Point2f(r.origin[1], r.origin[2] + r.widths[2] - h), Vec2f(r.widths[1], h))
+
+    map!(card, [:cardrect, :headerheight], :headerrect) do r, hh
+        h = min(Float32(hh), widths(r)[2])
+        return Rect2f(Point2f(origin(r)[1], origin(r)[2] + widths(r)[2] - h), Vec2f(widths(r)[1], h))
     end
 
-    cardpoly = lift(blockscene, cardrect, card.cornerradius) do r, cr
-        return roundedrectvertices(r, min(Float32(cr), min(r.widths...) / 2), 12)
+    map!(card, [:cardrect, :cornerradius], :cardpoly) do r, cr
+        return roundedrectvertices(r, min(Float32(cr), min(widths(r)...) / 2), 12)
     end
+
     # The header shares the card's top corners and is SQUARE at the bottom, so
     # it meets the body without a seam — which `roundedrectvertices` cannot do,
     # its corners being all or nothing.
-    headerpoly = lift(blockscene, headerrect, card.cornerradius) do r, cr
-        rr = min(Float32(cr), min(r.widths...) / 2)
-        x0, y0 = Float32.(r.origin)
-        x1, y1 = x0 + Float32(r.widths[1]), y0 + Float32(r.widths[2])
+    map!(card, [:headerrect, :cornerradius], :headerpoly) do r, cr
+        rr = min(Float32(cr), min(widths(r)...) / 2)
+        x0, y0 = Float32.(origin(r))
+        x1, y1 = x0 + Float32(widths(r)[1]), y0 + Float32(widths(r)[2])
         pts = [Point2f(x0, y0)]
         for t in LinRange(Float32(pi), Float32(pi / 2), 12)     # top-left arc
             push!(pts, Point2f(x0 + rr + rr * cos(t), y1 - rr + rr * sin(t)))
@@ -241,39 +239,42 @@ function initialize_block!(card::Card)
     end
 
     poly!(
-        blockscene, cardpoly; color = card.backgroundcolor, strokecolor = card.strokecolor,
-        strokewidth = card.strokewidth, visible = is_visible
+        blockscene, card.cardpoly; color = card.backgroundcolor, strokecolor = card.strokecolor,
+        strokewidth = card.strokewidth, visible = card.visible
     )
-    headerfill = lift(blockscene, card.selected, card.headercolor, card.headercolor_selected) do sel, plain, chosen
+
+    map!(card, [:selected, :headercolor, :headercolor_selected], :headerfill) do sel, plain, chosen
         return to_color(sel ? chosen : plain)
     end
     poly!(
-        blockscene, headerpoly; color = headerfill, strokewidth = 0,
-        visible = is_visible
+        blockscene, card.headerpoly; color = card.headerfill, strokewidth = 0,
+        visible = card.visible
     )
+
     # The selection outline is drawn last so it sits over both fills.
-    poly!(
-        blockscene, cardpoly; color = (:transparent, 0.0), strokecolor = card.selectioncolor,
-        strokewidth = lift((s, w) -> s ? Float32(w) : 0.0f0, blockscene, card.selected, card.selectionwidth),
-        visible = is_visible
+    map!((s, w) -> s ? Float32(w) : 0.0f0, card, [:selected, :selectionwidth], :cardstrokwidth)
+    lines!(
+        blockscene, card.cardpoly; color = card.selectioncolor,
+        linewidth = card.cardstrokwidth, visible = card.visible
     )
 
-    arrowpos = lift(blockscene, headerrect, card.titleoffset) do r, off
-        return Point2f(r.origin[1] + off, r.origin[2] + r.widths[2] / 2)
+    map!(card, [:headerrect, :titleoffset], :arrowpos) do r, off
+        return Point2f(origin(r)[1] + off, origin(r)[2] + widths(r)[2] / 2)
     end
-    arrowtext = lift(o -> o ? "▾" : "▸", blockscene, card.open)
-    arrowvis = lift(&, blockscene, is_visible, card.foldable)
+    map!(o -> o ? "▾" : "▸", card, :open, :arrowtext)
+    map!(&, card, [:visible, :foldable], :arrowvis)
+
     text!(
-        blockscene, arrowpos; text = arrowtext, align = (:left, :center),
-        color = card.arrowcolor, fontsize = card.titlesize, visible = arrowvis
+        blockscene, card.arrowpos; text = card.arrowtext, align = (:left, :center),
+        color = card.arrowcolor, fontsize = card.titlesize, visible = card.arrowvis
     )
 
-    titlepos = lift(blockscene, headerrect, card.titleoffset, card.foldable) do r, off, fold
-        return Point2f(r.origin[1] + off + (fold ? 15 : 0), r.origin[2] + r.widths[2] / 2)
+    map!(card, [:headerrect, :titleoffset, :foldable], :titlepos) do r, off, fold
+        return Point2f(origin(r)[1] + off + (fold ? 15 : 0), origin(r)[2] + widths(r)[2] / 2)
     end
     text!(
-        blockscene, titlepos; text = card.title, align = (:left, :center), color = card.titlecolor,
-        font = card.titlefont, fontsize = card.titlesize, visible = is_visible
+        blockscene, card.titlepos; text = card.title, align = (:left, :center), color = card.titlecolor,
+        font = card.titlefont, fontsize = card.titlesize, visible = card.visible
     )
 
     # ---------------------------------------------------------------- folding
@@ -317,7 +318,7 @@ function initialize_block!(card::Card)
         card.visible[] || return Consume(false)
         is_mouse_target(blockscene) || return Consume(false)
         pos = Point2f(events(blockscene).mouseposition[])
-        pos in headerrect[] || return Consume(false)
+        pos in card.headerrect[] || return Consume(false)
         # The accessory cell belongs to whatever the user put there — a press
         # over it is that widget's, not the card's. An EMPTY layout reports the
         # default 0..100 box, which would swallow presses on the whole header.

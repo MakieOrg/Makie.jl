@@ -405,7 +405,13 @@ function Scene(
     if camera !== parent.camera
         camera_controls = EmptyCamera()
     end
-    child_px_area = viewport isa Observable ? viewport : Observable(Rect2i(0, 0, 0, 0); ignore_equal_values = true)
+    child_px_area = if viewport isa Observable
+        viewport
+    elseif viewport isa ComputePipeline.Computed
+        ComputePipeline.get_observable!(viewport)
+    else
+        Observable(Rect2i(0, 0, 0, 0); ignore_equal_values = true)
+    end
     lifetime = Observables.ObservableLifetime()
     _visible = Observable(true)
     if visible isa Union{Computed, Observable}
@@ -435,10 +441,8 @@ function Scene(
         map!(identity, child, child_px_area, parent.viewport)
     elseif viewport isa Rect2
         child_px_area[] = Rect2i(viewport)
-    else
-        if !(viewport isa Observable)
-            error("viewport must be an Observable{Rect2} or a Rect2")
-        end
+    elseif !(viewport isa Union{Observable, ComputePipeline.Computed})
+        error("viewport must be an Observable{Rect2}, Computed or Rect2 but is $(typeof(viewport)).")
     end
     return child
 end
