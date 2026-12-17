@@ -1,5 +1,10 @@
 module ComputePipeline
 
+if isdefined(Base, :Experimental)
+    isdefined(Base.Experimental, Symbol("@optlevel")) && Base.Experimental.@optlevel 1
+    isdefined(Base.Experimental, Symbol("@max_methods")) && Base.Experimental.@max_methods 1
+end
+
 using Preferences
 
 const ENABLE_COMPUTE_CHECKS = @load_preference("ENABLE_COMPUTE_CHECKS", false)
@@ -94,6 +99,12 @@ struct ComputeEdge{T} <: AbstractEdge
     # edges, that rely on outputs from this edge
     # Mainly needed for mark_dirty!(edge) to propagate to all dependents
     dependents::Vector{ComputeEdge{T}}
+    # whether the edge has been resolved at least once (unlike got_resolved
+    # this is never reset). The first resolve runs the callback dynamically;
+    # the TypedEdge island is only built on the first re-resolve, so edges
+    # that never update (most plots are static) never pay for inferring the
+    # typed resolve chain.
+    resolved_once::RefValue{Bool}
     typed_edge::RefValue{TypedEdge}
 end
 
@@ -101,12 +112,12 @@ end
 function ComputeEdge(f, graph::T, input::Computed, output::Computed) where {T}
     return ComputeEdge{ComputeGraph}(
         graph, f, [input], [true], [output], RefValue(false),
-        ComputeEdge[], RefValue{TypedEdge}()
+        ComputeEdge[], RefValue(false), RefValue{TypedEdge}()
     )
 end
 
 function _get_named_change(::NamedTuple{Names}, dirty) where {Names}
-    values = ntuple(i -> dirty[i], length(Names))
+    values = ntuple(i -> dirty[i], Val(length(Names)))
     return NamedTuple{Names, NTuple{length(Names), Bool}}(values)
 end
 
@@ -120,27 +131,32 @@ function TypedEdge(edge::ComputeEdge)
     return Base.invokelatest(TypedEdge, edge, edge.callback, inputs)
 end
 
+Base.@nospecializeinfer @noinline function throw_invalid_result_types(edge::ComputeEdge, @nospecialize(result::Tuple))
+    invalid_results = [output.name => value for (output, value) in zip(edge.outputs, result) if !is_node_value_valid(value)]
+    strings = map(kv -> "$(kv[1]) = ::$(typeof(kv[2]))", invalid_results)
+    str = join(strings, ", ")
+    error("Edge callback returned invalid types for outputs: [$str]")
+end
+
+Base.@nospecializeinfer @noinline function throw_length_mismatch(edge::ComputeEdge, @nospecialize(result::Tuple))
+    m = first(methods(edge.callback))
+    line = string(m.file, ":", m.line)
+    error("Result needs to have same length. Found: $(result), for func $(line)")
+end
+
+Base.@nospecializeinfer @noinline throw_invalid_result(@nospecialize(result::Any)) =
+    error("Wrong type as result $(typeof(result)). Needs to be Tuple with one element per output or nothing. Value: $result")
+
 function TypedEdge(edge::ComputeEdge, f, inputs)
     dirty = _get_named_change(inputs, edge.inputs_dirty)
 
     result = f(map(getindex, inputs), dirty, nothing)
 
     if result isa Tuple
+        all(is_node_value_valid, result) || throw_invalid_result_types(edge, result)
+        length(result) == length(edge.outputs) || throw_length_mismatch(edge, result)
 
-        if !all(is_node_value_valid, result)
-            invalid_results = [output.name => value for (output, value) in zip(edge.outputs, result) if !is_node_value_valid(value)]
-            strings = map(kv -> "$(kv[1]) = ::$(typeof(kv[2]))", invalid_results)
-            str = join(strings, ", ")
-            error("Edge callback returned invalid types for outputs: [$str]")
-        end
-
-        if length(result) != length(edge.outputs)
-            m = first(methods(edge.callback))
-            line = string(m.file, ":", m.line)
-            error("Result needs to have same length. Found: $(result), for func $(line)")
-        end
-
-        outputs = ntuple(length(result)) do i
+        outputs = ntuple(Val(length(result))) do i
             v = result[i] isa RefValue ? result[i] : RefValue(result[i])
             edge.outputs[i].value = v # initialize to fully typed RefValue
             return v
@@ -157,7 +173,7 @@ function TypedEdge(edge::ComputeEdge, f, inputs)
         foreach(node -> node.dirty = false, edge.outputs)
 
     else
-        error("Wrong type as result $(typeof(result)). Needs to be Tuple with one element per output or nothing. Value: $result")
+        throw_invalid_result(result)
     end
     return TypedEdge(f, inputs, edge.inputs_dirty, outputs, edge.outputs)
 end
@@ -184,9 +200,9 @@ end
 Base.setproperty!(::Input, ::Symbol, ::Observable) = error("Setting the value of an ::Input to an Observable is not allowed")
 Base.setproperty!(::Input, ::Symbol, ::Computed) = error("Setting the value of an ::Input to a Computed is not allowed")
 
-function Input(graph, name, value, f, output)
+function Input(graph, name, value, f::Function, output)
     validate_node_value(value)
-    return Input{ComputeGraph}(graph, name, value, f, output, true, ComputeEdge[])
+    return Input{ComputeGraph}(graph, name, value, f, output, true, ComputeEdge{ComputeGraph}[])
 end
 
 
@@ -316,7 +332,7 @@ end
 function ComputeEdge(f, graph::ComputeGraph, inputs::Vector{Computed})
     return ComputeEdge{ComputeGraph}(
         graph, f, inputs, fill(true, length(inputs)), Computed[], RefValue(false),
-        ComputeEdge[], RefValue{TypedEdge}()
+        ComputeEdge[], RefValue(false), RefValue{TypedEdge}()
     )
 end
 
@@ -462,7 +478,7 @@ function update_observables!(obs_to_update::Vector{Observable})
     return
 end
 
-function Base.setindex!(computed::Computed, value)
+function Base.setindex!(computed::Computed, @nospecialize(value))
     if computed.parent isa Input
         return setindex!(computed.parent, value)
     else
@@ -473,7 +489,7 @@ function Base.setindex!(computed::Computed, value)
     end
 end
 
-function Base.setindex!(input::Input, value)
+function Base.setindex!(input::Input, @nospecialize(value))
     if is_same(input.value, value)
         # Skip if the value is the same as before
         return value
@@ -484,7 +500,7 @@ function Base.setindex!(input::Input, value)
     return value
 end
 
-function _setproperty!(attr::ComputeGraph, key::Symbol, value)
+function _setproperty!(attr::ComputeGraph, key::Symbol, @nospecialize(value))
     input = attr.inputs[key]
     # Skip if the value is the same as before
     is_same(input.value, value) && return value
@@ -495,7 +511,7 @@ function _setproperty!(attr::ComputeGraph, key::Symbol, value)
     return value
 end
 
-function Base.setproperty!(attr::ComputeGraph, key::Symbol, value)
+function Base.setproperty!(attr::ComputeGraph, key::Symbol, @nospecialize(value))
     return lock(attr.lock) do
         _setproperty!(attr, key, value)
         foreach(notify, attr.obs_to_update)
@@ -626,20 +642,18 @@ function resolve!(edge::TypedEdge)
     if any(edge.inputs_dirty) # only call if inputs changed
         dirty = _get_named_change(edge.inputs, edge.inputs_dirty)
         vals = map(getindex, edge.outputs)
-        names = ntuple(length(vals)) do i
+        names = ntuple(Val(length(vals))) do i
             edge.output_nodes[i].name
         end
         last = NamedTuple{names}(vals)
         result = edge.callback(map(getindex, edge.inputs), dirty, last)
         if result isa Tuple
-            if length(result) != length(edge.outputs)
-                error("Did not return correct length: $(result), $(edge.callback)")
-            end
+            length(result) == length(edge.outputs) || throw_length_mismatch(edge, result)
             set_result!(edge, result)
         elseif isnothing(result)
             foreach(x -> x.dirty = false, edge.output_nodes)
         else
-            error("Needs to return a Tuple with one element per output, or nothing")
+            throw_invalid_result(result)
         end
     end
     return
@@ -660,14 +674,61 @@ function _resolve!(computed::Computed)
     return computed.value[]
 end
 
+# Resolve once without specializing the typed update path for a static plot.
+# Dispatching on the callback lets a callback bring its own first resolve.
+dynamic_resolve!(edge::ComputeEdge) = dynamic_resolve!(edge.callback, edge)
+
+function dynamic_resolve!(@nospecialize(callback), edge::ComputeEdge)
+    names = Tuple(Symbol[input.name for input in edge.inputs])
+    values = Tuple(Any[input.value[] for input in edge.inputs])
+    dirty = Tuple(Bool[d for d in edge.inputs_dirty])
+    result = Base.invokelatest(callback, NamedTuple{names}(values), NamedTuple{names}(dirty), nothing)
+    return set_result!(edge, result)
+end
+
+# These run for every result type, so they must not specialize on it. That is
+# also why validity isn't checked with `all`, which compiles per tuple type.
+function set_result!(edge::ComputeEdge, @nospecialize(result::Tuple))
+    for value in result
+        is_node_value_valid(value) || throw_invalid_result_types(edge, result)
+    end
+    length(result) == length(edge.outputs) || throw_length_mismatch(edge, result)
+    for i in eachindex(edge.outputs)
+        r = result[i]
+        node = edge.outputs[i]
+        node.value = r isa RefValue ? r : RefValue(r)
+        node.dirty = true
+    end
+    return
+end
+
+function set_result!(edge::ComputeEdge, ::Nothing)
+    for node in edge.outputs
+        node.value = RefValue(nothing)
+        node.dirty = false
+    end
+    return
+end
+
+set_result!(::ComputeEdge, @nospecialize(result)) = throw_invalid_result(result)
+
 function resolve!(edge::ComputeEdge)
     isdirty(edge) || return false
     return lock(edge.graph.lock) do
         # Resolve inputs first
         foreach(_resolve!, edge.inputs)
         if !isassigned(edge.typed_edge)
-            # constructor does first resolve to determine fully typed outputs
-            edge.typed_edge[] = TypedEdge(edge)
+            if edge.resolved_once[]
+                # First re-resolve: build the typed island from the values the
+                # dynamic first resolve produced (without calling back), then
+                # resolve it normally so the callback sees correct changed
+                # flags and cached values (incl. skip-via-nothing semantics).
+                edge.typed_edge[] = TypedEdge_no_call(edge)
+                resolve!(edge.typed_edge[])
+            else
+                dynamic_resolve!(edge)
+                edge.resolved_once[] = true
+            end
         else
             resolve!(edge.typed_edge[])
         end
@@ -717,7 +778,7 @@ function add_input!(conversion_func, attr::ComputeGraph, key::Symbol, value)
     return _add_input!(InputFunctionWrapper(key, conversion_func), attr, key, value)
 end
 
-function _add_input!(func, attr::ComputeGraph, key::Symbol, value)
+function _add_input!(func::Function, attr::ComputeGraph, key::Symbol, value)
     @assert !(value isa Computed)
     if haskey(attr.inputs, key) || haskey(attr.outputs, key)
         error("Cannot attach input with name $key - already exists!")
@@ -754,6 +815,19 @@ function TypedEdge(edge::ComputeEdge, f::typeof(compute_identity), inputs)
     end
 
     return TypedEdge(f, inputs, edge.inputs_dirty, inputs, edge.outputs)
+end
+
+function dynamic_resolve!(::typeof(compute_identity), edge::ComputeEdge)
+    if length(edge.inputs) != length(edge.outputs)
+        error("A `compute_identity` callback requires the length of inputs and outputs to match.")
+    end
+
+    # use input refs as output refs like the typed edge above
+    for i in eachindex(edge.inputs)
+        edge.outputs[i].value = edge.inputs[i].value
+        edge.outputs[i].dirty = true
+    end
+    return
 end
 
 function resolve!(edge::TypedEdge{IT, OT, typeof(compute_identity)}) where {IT, OT}
@@ -884,7 +958,7 @@ end
 
 See also: [`add_input!`](@ref), [`map!`](@ref)
 """
-function register_computation!(f, attr::ComputeGraph, inputs::Vector{Symbol}, outputs::Vector{Symbol})
+Base.@nospecializeinfer function register_computation!(@nospecialize(f::Base.Callable), attr::ComputeGraph, inputs::Vector{Symbol}, outputs::Vector{Symbol})
     if !all(k -> haskey(attr.outputs, k), inputs)
         missing_keys = filter(k -> !haskey(attr.outputs, k), inputs)
         error("Could not register computation: Inputs $missing_keys not found.")
@@ -895,7 +969,7 @@ function register_computation!(f, attr::ComputeGraph, inputs::Vector{Symbol}, ou
 end
 
 # [computed, symbol] is an Any Vector so no eltype here
-function register_computation!(f, attr::ComputeGraph, inputs::Vector, outputs::Vector{Symbol})
+Base.@nospecializeinfer function register_computation!(@nospecialize(f::Base.Callable), attr::ComputeGraph, inputs::Vector, outputs::Vector{Symbol})
     _inputs = Computed[k isa Symbol ? attr.outputs[k] : k for k in inputs]
     register_computation!(f, attr, _inputs, outputs)
     return
@@ -962,7 +1036,7 @@ function assert_same_computation(@nospecialize(f), attr::ComputeGraph, inputs, o
     return
 end
 
-function register_computation!(f, attr::ComputeGraph, inputs::Vector{Computed}, outputs::Vector{Symbol})
+Base.@nospecializeinfer function register_computation!(@nospecialize(f::Function), attr::ComputeGraph, inputs::Vector{Computed}, outputs::Vector{Symbol})
     @ifelse_enabled(check_boxed_values(f))
 
     if any(k -> haskey(attr.outputs, k), outputs)
@@ -1165,7 +1239,8 @@ result = graph[:filtered_image][]
 """
 function map_latest!(f, attr::ComputeGraph, inputs::Vector{Symbol}, outputs::Vector{Symbol}; spawn = false, init = nothing)
     update_key = Symbol(:_update_trigger_, string(hash((inputs, outputs))))
-    add_input!(attr, update_key, time())
+    add_input!(attr, update_key, 0)
+    input_node = attr.inputs[update_key]
     # TODO, should both channels be size 1?
     # Channel for input requests
     input_channel = Channel{Any}(2)
@@ -1180,7 +1255,7 @@ function map_latest!(f, attr::ComputeGraph, inputs::Vector{Symbol}, outputs::Vec
                 # Put result in the result channel
                 put!(result_channel, result)
                 # Notify that we got a new value, for the below computation to run
-                update!(attr, update_key => time())
+                update!(attr, update_key => input_node.value::Int + 1)
             catch e
                 @error "Error in background computation task" exception = (e, catch_backtrace())
             end
@@ -1381,6 +1456,7 @@ function unsafe_init!(node::Computed, value)
         foreach(_resolve!, edge.inputs)
         edge.typed_edge[] = TypedEdge_no_call(edge)
         edge.got_resolved[] = true
+        edge.resolved_once[] = true
         fill!(edge.inputs_dirty, false)
         for dep in edge.dependents
             mark_input_dirty!(edge, dep)
