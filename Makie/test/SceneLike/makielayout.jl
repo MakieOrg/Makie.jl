@@ -1026,6 +1026,15 @@ end
     end
 end
 
+@testset "Subpixel axis viewports" begin
+    # This aims to prevent an infinite loop in layouting, see #5939/#5950.
+    fig = Figure()
+    for (bbox, aspect) in ((BBox(0, 1, 0, 2), 2), (BBox(0, 2, 0, 1), 0.5))
+        ax = Axis(fig, bbox = bbox, aspect = AxisAspect(aspect))
+        @test ax.scene.viewport[].widths == Vec2i(1, 1)
+    end
+end
+
 # issue #5909
 @testset "Axis aspect with scales" begin
     viewport_aspect(ax) = ((w, h) = ax.scene.viewport[].widths; w / h)
