@@ -1452,6 +1452,13 @@ function prepare_graph_for_attributes!(
     # Might as well filter out unnested attributes
     filter!(kv -> !in(kv[1], exclude) && (kv[2] > 0), graph.nesting.keytables[1])
 
+    # We will add around `length(attr.merged_keys)` compute nodes here, some
+    # more argument conversions in plots and likely many more for attribute
+    # processing in plots and Blocks. A low estimate is:
+    sizehint!(graph.outputs, length(attr.merged_keys) + 10)
+    # graph.inputs could be completely empty depending on how much passthrough
+    # we have.
+
     if restrict_types
         for (indices, type) in zip(attr.type_indices, attr.types)
             add_typed_nodes!(graph, attr, indices, type, exclude)
