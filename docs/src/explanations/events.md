@@ -170,7 +170,7 @@ scene
 
 ### Clicks, drags and hover on a target
 
-`addmouseevents!` turns the mouse events into clicks, drags and hover for one target. The target is a scene, one or multiple plots, or a bounding box in window pixels. It returns a handle, and each `onmouse...` function subscribes to one type of `MouseEvent`. An event holds the pointer position in data coordinates of the scene as `event.data` and in pixels relative to the scene as `event.px`.
+`addmouseevents!` turns the mouse events into clicks, drags and hover for one target. The target is a scene, one or multiple plots, or a bounding box in pixels of the scene. These are relative to the scene's viewport, or window pixels for a scene set up with `campixel!(scene; absolute = true)` like the scenes of blocks. It returns a handle, and each `onmouse...` function subscribes to one type of `MouseEvent`. An event holds the pointer position in data coordinates of the scene as `event.data` and in pixels relative to the scene as `event.px`.
 
 ```julia
 handle = addmouseevents!(ax.scene, scatterplot)

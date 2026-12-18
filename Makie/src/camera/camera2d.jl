@@ -319,9 +319,29 @@ function add_restriction!(cam, window, rarea::Rect2, minwidths::Vec)
     return restrict_action
 end
 
-struct PixelCamera <: AbstractCamera end
+"""
+    PixelCamera(absolute = false)
+
+Controls of a scene set up with [`campixel!`](@ref). With `absolute = true` its
+data space is in window pixels instead of pixels relative to the viewport.
+"""
+struct PixelCamera <: AbstractCamera
+    absolute::Bool
+end
+PixelCamera() = PixelCamera(false)
 get_space(::PixelCamera) = :pixel
 is3D(::PixelCamera) = false
+
+"""
+    pixel_offset(scene)
+
+Offset from pixels relative to the viewport of `scene` to the pixel coordinates
+of `scene`: the viewport origin for `campixel!(scene; absolute = true)`, which
+block scenes use, and zero otherwise.
+"""
+pixel_offset(scene::Scene) = pixel_offset(cameracontrols(scene), scene)
+pixel_offset(::AbstractCamera, ::Scene) = Vec2f(0)
+pixel_offset(cam::PixelCamera, scene::Scene) = cam.absolute ? Vec2f(minimum(viewport(scene)[])) : Vec2f(0)
 
 struct UpdatePixelCam
     camera::Camera
@@ -365,7 +385,7 @@ function campixel!(scene::Scene; nearclip = -10_000.0, farclip = 10_000.0, absol
     update_once = Observable(false)
     closure = UpdatePixelCam(camera(scene), nearclip, farclip, absolute)
     on(closure, camera(scene), viewport(scene))
-    cam = PixelCamera()
+    cam = PixelCamera(absolute)
     # update once
     closure(viewport(scene)[])
     cameracontrols!(scene, cam)

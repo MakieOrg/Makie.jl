@@ -687,21 +687,35 @@ end
 
 @testset "Mouse positions in an offset viewport" begin
     root = Scene(size = (800, 600))
-    scene = Scene(root; viewport = Rect2i(100, 50, 400, 300))
+    viewport = Rect2i(100, 50, 400, 300)
+    # A bounding box is relative to the viewport of its scene, or in window
+    # pixels for a window-absolute pixel camera as block scenes use.
+    scene = Scene(root; viewport)
+    pixelscene = Scene(root; viewport, camera = campixel!)
+    blockscene = Scene(root; viewport)
+    campixel!(blockscene; absolute = true)
+    box = addmouseevents!(scene, Observable(Rect2(50, 50, 20, 20)))
+    pixelbox = addmouseevents!(pixelscene, Observable(Rect2(50, 50, 20, 20)))
+    blockbox = addmouseevents!(blockscene, Observable(Rect2(150, 100, 20, 20)))
     # The pointer is inside this box in window pixels, but not relative to the scene.
-    box = addmouseevents!(scene, Observable(Rect2(150, 100, 20, 20)))
+    windowbox = addmouseevents!(scene, Observable(Rect2(150, 100, 20, 20)))
     whole = addmouseevents!(scene)
+    handles = (box, pixelbox, blockbox, whole)
     e = events(root)
 
     e.mouseposition[] = (160, 110)
-    @test box.obs[].type == whole.obs[].type == MouseEventTypes.enter
-    @test box.obs[].px == whole.obs[].px == Point2f(60, 60)
+    @test all(h -> h.obs[].type == MouseEventTypes.enter, handles)
+    @test all(h -> h.obs[].px == Point2f(60, 60), handles)
     @test box.obs[].data == whole.obs[].data
+    @test pixelbox.obs[].data ≈ Point2d(60, 60)
+    @test blockbox.obs[].data ≈ Point2d(160, 110)
+    @test windowbox.obs[].type == MouseEventTypes.out
+    @test windowbox.obs[].t == 0
 
     e.mouseposition[] = (165, 115)
-    @test box.obs[].type == whole.obs[].type == MouseEventTypes.over
-    @test box.obs[].px == whole.obs[].px == Point2f(65, 65)
-    @test box.obs[].prev_px == whole.obs[].prev_px == Point2f(60, 60)
+    @test all(h -> h.obs[].type == MouseEventTypes.over, handles)
+    @test all(h -> h.obs[].px == Point2f(65, 65), handles)
+    @test all(h -> h.obs[].prev_px == Point2f(60, 60), handles)
 end
 
 @testset "A handle follows its bounding box and the viewport of its scene" begin
@@ -722,7 +736,7 @@ end
     e.mouseposition[] = (301, 301)
     @test entered == [:whole]
 
-    bbox[] = Rect2f(280, 280, 50, 50)
+    bbox[] = Rect2f(30, 30, 50, 50)
     e.mouseposition[] = (302, 302)
     @test entered == [:whole, :box]
 end
