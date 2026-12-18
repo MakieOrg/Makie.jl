@@ -9,13 +9,8 @@
         rticklabelplot = po.overlay.plots[1]
 
         # Mostly for verification that we got the right plot
-        @test po.overlay.plots[1].arg1[] == [
-            ("1.00", Point2f(0.5, 0.0)),
-            ("1.25", Point2f(0.625, 0.0)),
-            ("1.50", Point2f(0.75, 0.0)),
-            ("1.75", Point2f(0.875, 0.0)),
-            ("2.00", Point2f(1.0, 0.0)),
-        ]
+        @test po.overlay.plots[1].arg1[] == Point2f.([0.5, 0.625, 0.75, 0.875, 1.0], 0)
+        @test po.overlay.plots[1].text[] == ["1.00", "1.25", "1.50", "1.75", "2.00"]
         f
 
         angles = [
@@ -240,8 +235,7 @@
         ax = PolarAxis(fig[1, 1])
         scatter!(ax, [0.0, 1.0], [1.0e6, -1.0e6])
         reset_limits!(ax)
-        labels = first.(ax.overlay.plots[1].arg1[])
-        @test labels[2] == "0"
-        @test labels[1] isa Makie.RichText
+        @test ax.overlay.plots[1].text[][2] == "0"
+        @test ax.overlay.plots[1].text[][1] isa Makie.RichText
     end
 end

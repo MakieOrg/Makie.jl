@@ -56,7 +56,8 @@ function TextBuffer(
         kw_args...
     ) where {N}
     return text!(
-        scene, tuple.(String[" "], [Point{N, Float32}(0)]);
+        scene, [Point{N, Float32}(0)];
+        text = String[""],
         rotation = rotation,
         color = color,
         fontsize = fontsize,
@@ -88,18 +89,20 @@ function finish!(tb::Makie.Text)
 end
 
 function push!(tb::Makie.Text, text::String, position::VecTypes{N}; kw_args...) where {N}
-    return append!(tb, [(String(text), Point{N, Float32}(position))]; kw_args...)
-end
-
-function append!(tb::Makie.Text, text::Vector{String}, positions::Vector{Point{N, Float32}}; kw_args...) where {N}
-    text_positions = convert_arguments(Makie.Text, tuple.(text, positions))[1]
-    append!(tb, text_positions; kw_args...)
-    return
+    return append!(tb, [Point{N, Float32}(position)], text = [String(text)]; kw_args...)
 end
 
 function append!(tb::Makie.Text, text_positions::Vector{Tuple{String, Point{N, Float32}}}; kw_args...) where {N}
+    return append!(tb, last.(text_positions), text = first.(text_positions); kw_args...)
+end
+
+function append!(tb::Makie.Text, text::Vector{String}, positions::Vector{Point{N, Float32}}; kw_args...) where {N}
+    return append!(tb, positions; text = text, kw_args...)
+end
+
+function append!(tb::Makie.Text, positions::Vector{Point{N, Float32}}; kw_args...) where {N}
     attr = tb.attributes
-    append!(attr.inputs[:arg1].value, text_positions)
+    append!(attr.inputs[:arg1].value, positions)
     kw = to_dict(kw_args)
     for key in (:color, :rotation, :fontsize, :font, :align)
         val = get(kw, key) do
