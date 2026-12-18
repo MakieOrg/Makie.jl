@@ -369,6 +369,8 @@ dirty and `resolve!(child)` will cause `parent` to be resolved.
 This can be used for detecting loops ahead of time. If a connection `a -> b` is
 considered it will create a loop if `b -> ... -> a` already exists, i.e. if
 `is_child_of(a, b)`.
+
+See also: [`trace_path_from_child_to_parent`](@ref)
 """
 function is_child_of(child::Computed, parent::Computed)
     return hasparent(parent) && _is_child_of(child, parent.parent)
@@ -385,6 +387,42 @@ function is_child_of(child::Computed, edge::ComputeEdge{ComputeGraph})
     any(node -> node === child, edge.outputs) && return true
     for dep in edge.dependents
         if is_child_of(child, dep)
+            return true
+        end
+    end
+    return false
+end
+
+"""
+    trace_path_from_child_to_parent(child, parent)
+
+Return vector of compute edges connecting a `child` node to a `parent` node. If
+they don't connect the vector will be empty. Only one path will be returned
+
+See also: [`is_child_of`](@ref)
+"""
+function trace_path_from_child_to_parent(child::Computed, parent::Computed)
+    trace = ComputeEdge{ComputeGraph}[]
+    trace_path_from_child_to_parent(child, parent.parent, trace)
+    return reverse(trace)
+end
+function trace_path_from_child_to_parent(child::Computed, edge::AbstractEdge, trace)
+    # Skip pushing the parent computation of the parent node
+    for dep in edge.dependents::Vector{ComputeEdge{ComputeGraph}}
+        if trace_path_from_child_to_parent(child, dep, trace)
+            return true
+        end
+    end
+    return false
+end
+function trace_path_from_child_to_parent(child::Computed, edge::ComputeEdge{ComputeGraph}, trace)
+    if any(node -> node === child, edge.outputs)
+        push!(trace, edge)
+        return true
+    end
+    for dep in edge.dependents::Vector{ComputeEdge{ComputeGraph}}
+        if trace_path_from_child_to_parent(child, dep, trace)
+            push!(trace, edge)
             return true
         end
     end
