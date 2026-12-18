@@ -106,7 +106,7 @@ end
             @test p.levels[] == 4
             @test length(p.computed_levels[]) == 5
             @test p.nlevels[] == 4
-            @test length(p.base_colormap[]) == 4 # endpoint colors are reserved
+            @test length(p.base_colormap[]) == 256 # not downsampled to remove extendlow/high
             @test collect(p.computed_colormap[]) == resample_cmap(p.base_colormap[], 4)
         end
 
@@ -142,7 +142,7 @@ end
             @test length(p.levels[]) == 5
             @test length(p.computed_levels[]) == 5
             @test p.nlevels[] == 4
-            @test length(p.base_colormap[]) == 4 # endpoint colors are reserved
+            @test length(p.base_colormap[]) == 256 # not downsampled to remove extendlow/high
             @test collect(p.computed_colormap[]) == resample_cmap(p.base_colormap[], 4)
         end
 
@@ -186,10 +186,11 @@ end
             high = band_colors(levels, (extendhigh = :auto,))
             both = band_colors(levels, (extendlow = :auto, extendhigh = :auto))
 
-            @test low == plain
-            @test high == plain
-            @test both == plain
             @test midpoint(low) == midpoint(plain)
+            @test midpoint(high) == midpoint(plain)
+            @test midpoint(both) == midpoint(plain)
+            @test low == high
+            @test high == both
         end
     end
 
