@@ -1897,9 +1897,11 @@ function process_attribute_deprecations!(graph, attr::DocumentedAttributes, set_
         depmsg = attr.leaf_docstring[old_idx]
 
         if old_idx == new_idx # @deprecate old
+            val = graph[old_key][]
             edge = graph[old_key].parent
             callback = DeprecatedAttributeCallback(depmsg, ComputePipeline.callback(edge))
             ComputePipeline.modify_edge!(edge, callback = callback)
+            old_idx in set_by_user || ComputePipeline.mark_resolved!(graph[old_key])
 
         else # @deprecate old new
             new_key = attr.merged_keys[new_idx]
