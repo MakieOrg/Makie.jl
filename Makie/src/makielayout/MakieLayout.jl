@@ -12,7 +12,6 @@ include("defaultattributes.jl")
 include("lineaxis.jl")
 include("interactions.jl")
 include("scrollbar.jl")
-include("rebuild.jl")
 
 include("blocks/axis.jl")
 include("blocks/axis3d.jl")
