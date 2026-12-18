@@ -90,6 +90,54 @@ end
     # With unique=true and merge=true, should have fewer entries
 end
 
+@testset "A labeled plot added after display gets a legend" begin
+    count_legends(f) = count(x -> x isa Legend, f.content)
+    entry_labels(legend) = [entry.label for entry in legend.entrygroups[][1][2]]
+
+    # No plots when the figure is displayed
+    f = Figure(; legend = (position = :lt,))
+    ax = Axis(f[1, 1])
+    Makie.update_state_before_display!(f)
+    @test isnothing(f.gui_state.legend)
+    # Displaying again doesn't wait twice
+    listener = f.gui_state.legend_listener
+    Makie.update_state_before_display!(f)
+    @test f.gui_state.legend_listener === listener
+    scatter!(ax, rand(5); label = "first")
+    @test f.gui_state.legend isa Legend
+    @test entry_labels(f.gui_state.legend) == ["first"]
+    lines!(ax, rand(5); label = "second")
+    @test count_legends(f) == 1
+    @test entry_labels(f.gui_state.legend) == ["first", "second"]
+
+    # Only unlabeled plots at display: no empty legend takes layout space
+    f2, ax2, _ = lines(rand(5); figure = (; legend = (position = (1, 2),)))
+    Makie.update_state_before_display!(f2)
+    @test isnothing(f2.gui_state.legend)
+    @test size(f2.layout) == (1, 1)
+    scatter!(ax2, rand(5); label = "late")
+    @test f2.gui_state.legend isa Legend
+    @test size(f2.layout) == (1, 2)
+
+    # remove_gui! stops waiting
+    f3 = Figure(; legend = true)
+    ax3 = Axis(f3[1, 1])
+    Makie.update_state_before_display!(f3)
+    Makie.remove_gui!(f3)
+    scatter!(ax3, rand(5); label = "a")
+    @test isnothing(f3.gui_state.legend)
+    @test count_legends(f3) == 0
+
+    # Deleting the axis removes the waiting listener
+    f4 = Figure(; legend = true)
+    ax4 = Axis(f4[1, 1])
+    Makie.update_state_before_display!(f4)
+    onplot = ax4.scene.onplot
+    @test length(Makie.Observables.listeners(onplot)) == 1
+    delete!(ax4)
+    @test isempty(Makie.Observables.listeners(onplot))
+end
+
 @testset "Colorbar attributes" begin
     # Test colorbar with label
     f, ax, pl = heatmap(

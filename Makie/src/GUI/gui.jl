@@ -13,6 +13,26 @@ function create_gui_legend!(fig::Figure, ax; position = :rt, title = nothing, un
     end
 end
 
+# Creates the legend once `ax` has a labeled plot. Until then a listener waits for
+# one, so labeled plots added after display still get a legend, while an axis
+# without labels doesn't get an empty one.
+function add_gui_legend!(fig::Figure, ax)
+    gui_state = fig.gui_state
+    isnothing(gui_state.legend_options) && return
+    isnothing(gui_state.legend) || return
+    isnothing(gui_state.legend_listener) || return
+    gui_state.legend = create_gui_legend!(fig, ax; gui_state.legend_options...)
+    isnothing(gui_state.legend) || return
+    # Stays registered until `remove_gui!` or until the axis is deleted. Removing
+    # it from inside the callback would skip the next listener of the running notify.
+    gui_state.legend_listener = on(ax.scene, ax.scene.onplot) do _
+        isnothing(gui_state.legend) || return
+        gui_state.legend = create_gui_legend!(fig, ax; gui_state.legend_options...)
+        return
+    end
+    return
+end
+
 function gui_grid_position(fig::Figure, position, kwargs)
     haskey(kwargs, :margin) && error(
         "`margin` is only valid for overlay positioning (Symbol like :rt). For grid positions, use padding on the layout instead."
@@ -43,7 +63,8 @@ end
     add_gui!(fig::Figure, ax, plot::Union{AbstractPlot, Nothing}) -> nothing
 
 Add GUI elements (hover bar, legend, colorbar) to a figure.
-When `plot` is `nothing`, only the hover bar is added (legend and colorbar require a plot).
+The legend appears once the axis has a labeled plot, including plots added later.
+When `plot` is `nothing`, no colorbar is added.
 The GUI is only added once per figure - subsequent calls are ignored.
 
 Options are read from:
@@ -112,10 +133,8 @@ function add_gui!(fig::Figure, ax::Union{AbstractAxis, Nothing}, plot::Union{Abs
     end
 
     isnothing(ax) && return
+    add_gui_legend!(fig, ax)
     isnothing(plot) && return
-    if !isnothing(gui_state.legend_options) && isnothing(gui_state.legend)
-        gui_state.legend = create_gui_legend!(fig, ax; gui_state.legend_options...)
-    end
     if !isnothing(gui_state.colorbar_options) && isnothing(gui_state.colorbar)
         gui_state.colorbar = create_gui_colorbar!(fig, ax, plot; gui_state.colorbar_options...)
     end
@@ -144,7 +163,11 @@ function remove_gui!(fig::Figure)
         gui_state.hovermenu = nothing
     end
 
-    # Delete legend if it exists
+    # Stop waiting for a labeled plot, then delete the legend if it exists
+    if !isnothing(gui_state.legend_listener)
+        off(gui_state.legend_listener)
+        gui_state.legend_listener = nothing
+    end
     if !isnothing(gui_state.legend)
         delete!(gui_state.legend)
         gui_state.legend = nothing

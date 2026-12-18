@@ -866,6 +866,8 @@ Created elements (nothing until added):
 - `hovermenu::Union{Nothing, Any}`: Reference to the hover menu elements if created
 - `legend::Union{Nothing, Block}`: Reference to the legend if created
 - `colorbar::Union{Nothing, Block}`: Reference to the colorbar if created
+- `legend_listener::Union{Nothing, ObserverFunction}`: Waits for the first labeled plot
+  when the axis had none as the GUI was added
 """
 mutable struct GUIState
     # Options (nothing = disabled)
@@ -876,10 +878,11 @@ mutable struct GUIState
     hovermenu::Union{Nothing, Any}
     legend::Union{Nothing, Block}
     colorbar::Union{Nothing, Block}
+    legend_listener::Union{Nothing, ObserverFunction}
 end
 
 function GUIState(; hovermenu_options = nothing, legend_options = nothing, colorbar_options = nothing)
-    return GUIState(hovermenu_options, legend_options, colorbar_options, nothing, nothing, nothing)
+    return GUIState(hovermenu_options, legend_options, colorbar_options, nothing, nothing, nothing, nothing)
 end
 
 struct Figure
