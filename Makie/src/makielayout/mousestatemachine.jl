@@ -83,6 +83,7 @@ The handle follows the pointer's [`MouseGesture`](@ref) through three states:
 Releasing the gesture's button ends a press with a click and a drag with a
 drag stop, followed by `up` or `out`. The handle reports `cancel` instead when
 its scene stops receiving events or when the release does not reach it.
+A release over the target also reports `up` if the press started elsewhere.
 """
 mutable struct MouseEventHandle
     const scene::Scene
@@ -319,6 +320,10 @@ function button_changed!(handle::MouseEventHandle, event::MouseButtonEvent; doub
     else
         # The pointer is free again, so hover resumes for handles outside the gesture.
         consumed = update_hover!(handle, sample)
+        # A release over the target reports `up` even if the press started
+        # elsewhere. That `up` does not consume the release, which belongs to
+        # the handles that hold the gesture.
+        handle.inside && emit!(handle, buttonevent(MouseEventTypes.leftup, gesture.button), sample)
     end
     handle.previous = sample
     return Consume(consumed)

@@ -111,6 +111,23 @@ end
     @test selected_height ≈ initial_height
 end
 
+@testset "A slider drag that ends over a button" begin
+    fig = Figure()
+    # The button handles the release first, and its `up` must not take the release from the slider.
+    button = Button(fig[1, 2]; label = "b")
+    slider = Slider(fig[1, 1]; range = 0:10, startvalue = 0, update_while_dragging = false)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    center(block) = (bbox = block.layoutobservables.computedbbox[]; Tuple(Point2d(minimum(bbox) + widths(bbox) / 2)))
+
+    e.mouseposition[] = center(slider)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = center(button)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    @test slider.value[] == 10
+    @test button.clicks[] == 0
+end
+
 @testset "Menu opens on a click on its button and closes on Escape" begin
     fig = Figure()
     slider = Slider(fig[1, 1])

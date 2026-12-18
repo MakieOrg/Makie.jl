@@ -396,7 +396,7 @@ end
     @test trace == [MouseEventTypes.leftdown, MouseEventTypes.cancel]
     consume[] = false
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
-    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.over]
+    @test trace == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.over, MouseEventTypes.leftup]
 end
 
 @testset "A repeated press of the gesture's button does not restart it" begin
@@ -441,9 +441,24 @@ end
         MouseEventTypes.leftdrag, MouseEventTypes.leftdrag, MouseEventTypes.leftdragstop, MouseEventTypes.out,
     ]
     @test crossed == [MouseEventTypes.downoutside]
-    @test ended_on == [MouseEventTypes.downoutside, MouseEventTypes.enter]
+    @test ended_on == [MouseEventTypes.downoutside, MouseEventTypes.enter, MouseEventTypes.leftup]
     e.mouseposition[] = (21.0, 71.0)
     @test last(ended_on) == MouseEventTypes.over
+end
+
+@testset "An up for a press that started elsewhere leaves the release to the press" begin
+    scene = Scene(size = (100, 100))
+    e = events(scene)
+    # Runs first and consumes its `up`, like a Button.
+    ended_on = addmouseevents!(scene, Observable(Rect2f(50, 0, 40, 40)); priority = 2)
+    onmouseleftup(_ -> Consume(true), ended_on)
+    _, pressed = traced_target(scene, Observable(Rect2f(0, 0, 40, 40)))
+
+    e.mouseposition[] = (20.0, 20.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = (70.0, 20.0)
+    e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+    @test pressed[(end - 1):end] == [MouseEventTypes.leftdragstop, MouseEventTypes.out]
 end
 
 @testset "A scene that captures the mouse cancels gestures outside it" begin
@@ -464,7 +479,7 @@ end
     cover.visible[] = false
     @test covered == [MouseEventTypes.leftdown, MouseEventTypes.cancel]
     e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
-    @test covered == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.over]
+    @test covered == [MouseEventTypes.leftdown, MouseEventTypes.cancel, MouseEventTypes.over, MouseEventTypes.leftup]
     @test inside == [MouseEventTypes.downoutside]
 
     cover.visible[] = true
@@ -545,18 +560,24 @@ function follows_protocol!(p::TargetProtocol, type, input, gesture_button, dragg
     elseif kind in (:click, :doubleclick)
         p.stage === :pressed && releases && !dragged && over, :clicked, true
     elseif kind === :up
-        releases && (p.stage in (:stopped, :clicked) || (p.stage === :pressed && dragged)) && over, :idle, true
+        own = releases && (p.stage in (:stopped, :clicked) || (p.stage === :pressed && dragged))
+        # A release over the target also reports `up` if the press started elsewhere.
+        elsewhere = p.stage === :idle && input == (:release, gesture_button)
+        (own || elsewhere) && button == last(input) && over, :idle, true
     else
         kind === :cancel && p.stage in (:pressed, :dragging), :idle, p.inside
     end
-    allowed &= button in (Mouse.none, p.button) || kind === :down
+    allowed &= button in (Mouse.none, p.button) || kind in (:down, :up)
     kind === :down && (p.button = button)
     p.stage, p.inside = stage, inside
     return allowed
 end
 
 @testset "Random input keeps the events of every target consistent" begin
-    rng = MersenneTwister(1)
+    # Input from seed 1 happens to contain no right double click
+    rng = MersenneTwister(2)
+    # Separate from `rng`, so that the input does not depend on how many events the targets report
+    consume_rng = MersenneTwister(1)
     root = Scene(size = (100, 100))
     e = events(root)
     hidden = Scene(root)
@@ -565,6 +586,7 @@ end
     consume = Ref(false)
     on(_ -> Consume(consume[]), root, e.mousebutton; priority = 2)
     on(_ -> Consume(consume[]), root, e.mouseposition; priority = 2)
+    target_consumes = Ref(true)
     targets = [
         addmouseevents!(Scene(root)),
         addmouseevents!(hidden, Observable(Rect2f(20, 20, 40, 40))),
@@ -590,7 +612,7 @@ end
             follows_protocol!(protocol, event.type, input[], gesture_button[], dragged[], target) ||
                 push!(violations, (target = i, stage, event = event.type, input = input[]))
             # The first target sometimes keeps an event from the others
-            return Consume(i == 1 && rand(rng) < 0.1)
+            return Consume(i == 1 && target_consumes[] && rand(consume_rng) < 0.1)
         end
     end
 
@@ -636,10 +658,11 @@ end
         end
     end
     @test isempty(violations)
-    @test seen == Set(instances(MouseEventTypes.MouseEventType))
+    @test isempty(setdiff(instances(MouseEventTypes.MouseEventType), seen))
 
     # Every target still completes a click afterwards
     consume[] = false
+    target_consumes[] = false
     for button in collect(pressed)
         e.mousebutton[] = MouseButtonEvent(button, Mouse.release)
     end

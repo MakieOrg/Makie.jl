@@ -188,11 +188,12 @@ end
 
 The `MouseEvent` also holds an event `type` which contextualizes mouse events with the current mouse state.
 A press over the target produces a `leftdown` event.
-Releasing the button produces a `leftclick` or `leftdoubleclick` event depending on timing.
+Releasing the button produces a `leftclick` or `leftdoubleclick` event depending on timing, followed by `leftup`.
+A release over the target also produces `leftup` if the press started elsewhere, for example at the end of a drag that started on another widget.
 If the pointer moves first, the handles state changes and produces a `leftdragstart` event.
 On motion `leftdrag` events are emitted, and on release the state resets with a `leftdragstop` event.
 The same events exist for the right and middle mouse button.
-A drag continues while the pointer is outside the target, and other buttons are ignored until the the drag state ends.
+A drag continues while the pointer is outside the target, and other buttons are ignored until the drag state ends.
 `enter`, `over` and `out` report hover information while no drag is active.
 
 A handle only reacts while its scene can receive input, which `is_mouse_target(scene)` checks for the pointer position. If the scene is hidden or covered by a `Modal` during a gesture, the handle reports `cancel` and neither a click nor a drag stop. Use `onmousecancel` to reset what a press or drag started without applying it.
