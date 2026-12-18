@@ -297,6 +297,8 @@ end
 
 logging_id(e::TypedEdge) = logging_id(e.output_nodes[1].parent)
 logging_id(e::ComputeEdge) = logging_id(e.callback, e.inputs, e.outputs)
+callback(e::ComputeEdge) = e.callback
+callback(e::TypedEdge) = e.callback
 
 function _get_named_change(::NamedTuple{Names}, dirty) where {Names}
     values = ntuple(i -> dirty[i], Val(length(Names)))
@@ -440,6 +442,7 @@ end
 
 Base.setproperty!(::Input, ::Symbol, ::Observable) = error("Setting the value of an ::Input to an Observable is not allowed")
 Base.setproperty!(::Input, ::Symbol, ::Computed) = error("Setting the value of an ::Input to a Computed is not allowed")
+callback(e::Input) = e.f
 
 function Input(graph, name, @nospecialize(value), f, output, force_update = false)
     return Input{ComputeGraph}(

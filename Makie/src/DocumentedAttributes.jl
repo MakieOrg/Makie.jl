@@ -293,6 +293,9 @@ The default value of the deprecated attribute can be defined with a normal entry
 `old = ...` before the `@deprecate old new` entry. If omitted, the attribute
 will default to the same value as its replacement.
 
+Attributes can also be deprecated without a `new` value. In this case they must
+have a normal `old = ...` entry.
+
 ## Macro Examples
 
 The macro itself is typically only used in "mixin" functions:
@@ -480,7 +483,11 @@ function build_documented_attributes!(output::Vector, expr::Expr, local_vars)
             end
             push!(output, mixin_expr)
 
-        elseif MacroTools.@capture(attr, @deprecate old_ new_)
+        elseif MacroTools.@capture(attr, @deprecate oldnew__)
+            if !MacroTools.@capture(attr, @deprecate old_ new_)
+                MacroTools.@capture(attr, @deprecate old_)
+                new = old
+            end
             dep = quote
                 Makie._add_deprecated_attribute!(
                     attr, state,
@@ -719,8 +726,17 @@ function _add_deprecated_attribute!(attr, state, old::Tuple, new::Tuple, default
     if has_nested_key(attr, current_layer, new)
         new_idx = nested_key_to_index(attr, new, current_layer)
 
+        if isnothing(docs)
+            docstring = if old === new
+                "$old has been deprecated without a replacement."
+            else
+                "$old has been deprecated in favor of $new."
+            end
+        else
+            docstring = docs
+        end
+
         # Allow `old = ...` to exist so different defaults can be set
-        docstring = something(docs, "$old has been deprecated in favor of $new.")
         if has_nested_key(attr, current_layer, old)
             old_idx = nested_key_to_index(attr, old, current_layer)
             attr.leaf_docstring[old_idx] = docstring
@@ -1847,9 +1863,14 @@ function process_attribute_deprecations!(graph, attr::DocumentedAttributes, kwar
     return
 end
 
-struct DeprecatedAttributeCallback <: Function
+struct DeprecatedAttributeCallback{FT} <: Function
     depmsg::String
+    f::FT
 end
+
+DeprecatedAttributeCallback(depmsg) = DeprecatedAttributeCallback(depmsg, nothing)
+
+# for @deprecate old new, merging sources
 function (cb::DeprecatedAttributeCallback)((old, new), changed, @nospecialize(cached))
     if changed[2]
         return (new,)
@@ -1859,59 +1880,78 @@ function (cb::DeprecatedAttributeCallback)((old, new), changed, @nospecialize(ca
     end
 end
 
+# for @deprecate old, always warning
+function (cb::DeprecatedAttributeCallback)(old)
+    @warn cb.depmsg
+    return cb.f(old)
+end
+function (cb::DeprecatedAttributeCallback{typeof(ComputePipeline.compute_identity)})(old)
+    @warn cb.depmsg
+    return old
+end
+
+
 function process_attribute_deprecations!(graph, attr::DocumentedAttributes, set_by_user::Vector{Int})
     for (old_idx, new_idx) in attr.deprecation_indices
         old_key = attr.merged_keys[old_idx]
-        new_key = attr.merged_keys[new_idx]
         depmsg = attr.leaf_docstring[old_idx]
 
-        intermediate_name = Symbol(:_, new_key)
-        intermediate_node = ComputePipeline.add_node!(graph, intermediate_name)
+        if old_idx == new_idx # @deprecate old
+            edge = graph[old_key].parent
+            callback = DeprecatedAttributeCallback(depmsg, ComputePipeline.callback(edge))
+            ComputePipeline.modify_edge!(edge, callback = callback)
 
-        # If we init (old = ...) and resolve, the new input will use its default
-        # value. This may fix its type to something incompatible with old / the
-        # merged node and cause an error when changed later (incompatible type).
-        # To avoid, set Any here.
-        edge = graph[new_key].parent
-        if edge isa ComputePipeline.Input
-            ComputePipeline.modify_edge!(edge, output = intermediate_node)
-            ComputePipeline.set_type!(intermediate_node, Any, true)
-        else
-            ComputePipeline.modify_edge!(edge, outputs = [intermediate_node])
-            # If parent is a ComputeEdge, the type may already get fixed beforehand
-            # in the parent graph. Let ComputePipeline use that type.
-            if edge.callback === ComputePipeline.compute_identity
-                # will use the same (===) ref, no need to change anything
-            else # e.g. conversion function
-                T = attr.types[attr.type_index[new_idx]]
-                ComputePipeline.set_type!(intermediate_node, T, true)
+        else # @deprecate old new
+            new_key = attr.merged_keys[new_idx]
+
+            intermediate_name = Symbol(:_, new_key)
+            intermediate_node = ComputePipeline.add_node!(graph, intermediate_name)
+
+            # If we init (old = ...) and resolve, the new input will use its default
+            # value. This may fix its type to something incompatible with old / the
+            # merged node and cause an error when changed later (incompatible type).
+            # To avoid, set Any here.
+            edge = graph[new_key].parent
+            if edge isa ComputePipeline.Input
+                ComputePipeline.modify_edge!(edge, output = intermediate_node)
+                ComputePipeline.set_type!(intermediate_node, Any, true)
+            else
+                ComputePipeline.modify_edge!(edge, outputs = [intermediate_node])
+                # If parent is a ComputeEdge, the type may already get fixed beforehand
+                # in the parent graph. Let ComputePipeline use that type.
+                if edge.callback === ComputePipeline.compute_identity
+                    # will use the same (===) ref, no need to change anything
+                else # e.g. conversion function
+                    T = attr.types[attr.type_index[new_idx]]
+                    ComputePipeline.set_type!(intermediate_node, T, true)
+                end
             end
-        end
 
-        # Same thing for the old node after new resolve
-        if graph[old_key].parent isa ComputePipeline.Input
-            ComputePipeline.set_type!(graph[old_key], Any, true)
-        end
-
-        register_computation!(
-            DeprecatedAttributeCallback(depmsg), graph, [old_key, intermediate_name], [new_key]
-        )
-
-        # On init both old and new would be considered changed
-        init = intermediate_node[]
-        oldval = graph[old_key][]
-        # trigger depwarn if user set deprecated attribute
-        if old_idx in set_by_user
-            @warn depmsg
-            # only prioritize deprecated attribute if replacement has not been set
-            if !in(new_idx, set_by_user)
-                init = oldval
+            # Same thing for the old node after new resolve
+            if graph[old_key].parent isa ComputePipeline.Input
+                ComputePipeline.set_type!(graph[old_key], Any, true)
             end
-        end
 
-        # TODO: What is initializing this early?
-        T = eltype(intermediate_node.value) # Union of both? typejoin? always Any?
-        ComputePipeline.unsafe_init!(graph[new_key], Ref{T}(init), true)
+            register_computation!(
+                DeprecatedAttributeCallback(depmsg), graph, [old_key, intermediate_name], [new_key]
+            )
+
+            # On init both old and new would be considered changed
+            init = intermediate_node[]
+            oldval = graph[old_key][]
+            # trigger depwarn if user set deprecated attribute
+            if old_idx in set_by_user
+                @warn depmsg
+                # only prioritize deprecated attribute if replacement has not been set
+                if !in(new_idx, set_by_user)
+                    init = oldval
+                end
+            end
+
+            # TODO: What is initializing this early?
+            T = eltype(intermediate_node.value) # Union of both? typejoin? always Any?
+            ComputePipeline.unsafe_init!(graph[new_key], Ref{T}(init), true)
+        end
     end
     return
 end
