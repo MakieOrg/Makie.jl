@@ -29,13 +29,13 @@ similar to how [`surface`](@ref) works.
     mode = :normal
     """
     In `:normal` mode, if you want to show a band from `-Inf` to the low edge,
-    set `extendlow` to `:auto` to give the extension the same color as the first level,
+    set `extendlow` to `:auto` to use the lower end of the colormap for the extension,
     or specify a color directly (default `nothing` means no extended band).
     """
     extendlow = nothing
     """
     In `:normal` mode, if you want to show a band from the high edge to `Inf`, set `extendhigh`
-    to `:auto` to give the extension the same color as the last level, or specify a color directly
+    to `:auto` to use the upper end of the colormap for the extension, or specify a color directly
     (default `nothing` means no extended band).
     """
     extendhigh = nothing
@@ -204,15 +204,9 @@ function register_contourf_computations!(graph, argname)
         return combined_colorrange(scale, colorrange, extrema_nan(levels))
     end
 
-    map!(graph, [:nlevels, :colormap, :extendlow, :extendhigh], :base_colormap) do n, cmap, elow, ehigh
-        _cmap = to_colormap(cmap)
-
-        if elow === :auto || ehigh === :auto
-            # Reserve both endpoint colors so the remaining colors don't depend on which extension is used.
-            return cgrad(_cmap, n + 2; categorical = true)[2:(end - 1)]
-        else
-            return _cmap
-        end
+    map!(graph, [:nlevels, :colormap], :base_colormap) do n, cmap
+        # Reserve both endpoint colors for automatic extensions so extensions don't change the interior colors.
+        return cgrad(to_colormap(cmap), n + 2; categorical = true)[2:(end - 1)]
     end
     map!(graph, [:base_colormap, :computed_levels], :computed_colormap) do base_cmap, edges
         edges_scaled = (edges .- minimum(edges)) ./ (maximum(edges) - minimum(edges))
