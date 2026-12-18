@@ -32,6 +32,8 @@ jobs:
           # dev mono repo versions
           pkg"registry up"
           Pkg.update()
+          include(abspath("tooling/ci_lifetime_dependencies.jl"))
+          install_ci_lifetime_dependencies(; bonito = true)
           pkg"dev ./Makie ./WGLMakie ./ReferenceTests ./ComputePipeline"
       - name: Run the tests
         continue-on-error: true

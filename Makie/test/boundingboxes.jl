@@ -23,6 +23,17 @@
     @test data_limits(p2) ≈ Rect3f(Point3f(NaN, 0.5, 0), Vec3f(NaN, 0, 0))
     @test data_limits(p3) ≈ Rect3f(Point3f(0.25, NaN, 0), Vec3f(0.5, NaN, 0))
     @test data_limits(p4) ≈ Rect3f(Point3f(NaN, 0.25, 0), Vec3f(NaN, 0.5, 0))
+
+    # No spans: the empty rect, which autolimits skip, instead of an error.
+    # Compared exactly, since the ≈ overrides in these tests don't handle ±Inf.
+    empty_v = data_limits(vspan!(ax, Float64[], Float64[]))
+    empty_h = data_limits(hspan!(ax, Float64[], Float64[]))
+    @test isequal(origin(empty_v), Point3d(Inf, NaN, 0))
+    @test isequal(widths(empty_v), Vec3d(-Inf, NaN, 0))
+    @test isequal(origin(empty_h), Point3d(NaN, Inf, 0))
+    @test isequal(widths(empty_h), Vec3d(NaN, -Inf, 0))
+    @test_nowarn Makie.update_state_before_display!(fig)
+    @test all(isfinite, ax.finallimits[].origin)
 end
 
 @testset "boundingbox(plot)" begin

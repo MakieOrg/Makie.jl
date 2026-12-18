@@ -72,6 +72,135 @@ end
     @test optiontexts.text[] == ["Apple", "Apricot", "Banana"]
 end
 
+@testset "Searchable Menu: Enter picks the top match" begin
+    fig = Figure()
+    m = Menu(fig[1, 1], options = ["Apple", "Apricot", "Banana"], searchable = true)
+    Makie.update_state_before_display!(fig)
+    m.is_open[] = true
+    e = events(fig)
+    for c in "ban"
+        e.unicode_input[] = c
+    end
+    e.keyboardbutton[] = Makie.KeyEvent(Keyboard.enter, Keyboard.press)
+    @test m.selection[] == "Banana"
+    @test !m.is_open[]
+    # Enter without a query keeps the selection.
+    m.is_open[] = true
+    e.keyboardbutton[] = Makie.KeyEvent(Keyboard.enter, Keyboard.press)
+    @test m.selection[] == "Banana"
+end
+
+@testset "Searchable Menu sizes to the selected label after a click" begin
+    fig = Figure()
+    m = Menu(fig[1, 1], options = ["Apple", "Apricot", "Banana"], searchable = true)
+    Makie.update_state_before_display!(fig)
+    initial_width, initial_height = m.layoutobservables.autosize[]
+
+    m.is_open[] = true
+    e = events(fig)
+    option = m.menuscene.plots[1].converted[][1][2]
+    center = minimum(option) + widths(option) / 2 + minimum(viewport(m.menuscene)[])
+    e.mouseposition[] = Tuple(Point2d(center))
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+
+    @test !m.is_open[]
+    @test m.selection[] == "Apricot"
+    selected_width, selected_height = m.layoutobservables.autosize[]
+    @test selected_width > initial_width
+    @test selected_height ≈ initial_height
+end
+
+@testset "A slider drag that ends over a button" begin
+    fig = Figure()
+    # The button handles the release first, and its `up` must not take the release from the slider.
+    button = Button(fig[1, 2]; label = "b")
+    slider = Slider(fig[1, 1]; range = 0:10, startvalue = 0, update_while_dragging = false)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    center(block) = (bbox = block.layoutobservables.computedbbox[]; Tuple(Point2d(minimum(bbox) + widths(bbox) / 2)))
+
+    e.mouseposition[] = center(slider)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+    e.mouseposition[] = center(button)
+    e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    @test slider.value[] == 10
+    @test button.clicks[] == 0
+end
+
+@testset "Menu opens on a click on its button and closes on Escape" begin
+    fig = Figure()
+    slider = Slider(fig[1, 1])
+    menu = Menu(fig[2, 1], options = ["a", "b"])
+    searchable = Menu(fig[3, 1], options = ["Apple", "Banana"], searchable = true)
+    Makie.update_state_before_display!(fig)
+    e = events(fig)
+    center(block) = (bbox = block.layoutobservables.computedbbox[]; Tuple(Point2d(minimum(bbox) + widths(bbox) / 2)))
+    button(action) = e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, action)
+    click() = foreach(button, (Mouse.press, Mouse.release))
+    escape() = foreach(action -> e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, action), (Keyboard.press, Keyboard.release))
+    # Runs right after the menus, so it sees the releases they do not consume.
+    releases = Ref(0)
+    on(event -> (releases[] += event.action == Mouse.release; Consume(false)), e.mousebutton; priority = 63)
+
+    # A drag that started on the slider ends over the menu.
+    e.mouseposition[] = center(slider)
+    button(Mouse.press)
+    e.mouseposition[] = center(menu)
+    button(Mouse.release)
+    @test !menu.is_open[]
+    @test releases[] == 1
+
+    click()
+    @test menu.is_open[]
+    escape()
+    @test !menu.is_open[]
+
+    e.mouseposition[] = center(searchable)
+    click()
+    e.unicode_input[] = 'B'
+    @test searchable.is_open[]
+    escape()
+    @test !searchable.is_open[]
+    @test searchable.selection[] == "Apple"
+end
+
+@testset "Menu constructed open" begin
+    function open_menu(searchable, initially_open)
+        fig = Figure(size = (360, 260))
+        menu = Menu(
+            fig[1, 1]; options = ["Apple", "Apricot", "Banana"],
+            default = "Apricot", searchable, is_open = initially_open
+        )
+        Box(fig[2, 1])
+        initially_open || (menu.is_open[] = true)
+        Makie.update_state_before_display!(fig)
+        return fig, menu
+    end
+
+    @testset for searchable in (false, true)
+        fig, menu = open_menu(searchable, true)
+        _, opened_after = open_menu(searchable, false)
+        @test menu.selection[] == "Apricot"
+        @test menu.layoutobservables.autosize[] == opened_after.layoutobservables.autosize[]
+        @test height(menu.layoutobservables.computedbbox[]) ≈ height(opened_after.layoutobservables.computedbbox[])
+
+        editor = only(plot for plot in menu.blockscene.plots if plot isa Makie.EditableText)
+        if searchable
+            @test isempty(editor.text[])
+            events(fig).unicode_input[] = 'b'
+            @test editor.text[] == "b"
+            events(fig).keyboardbutton[] = Makie.KeyEvent(Keyboard.enter, Keyboard.press)
+            @test menu.selection[] == "Banana"
+            @test !menu.is_open[]
+        else
+            @test editor.text[] == "Apricot"
+            menu.i_selected[] = 1
+            @test editor.text[] == "Apple"
+        end
+    end
+end
+
 @testset "Menu option text colors" begin
     fig = Figure()
     m = Menu(fig[1, 1], options = ["a", "b", "c"], default = "b", textcolor_hover = :red)
@@ -120,6 +249,58 @@ end
     @test !m.is_open[]
     @test m.selection[] == "b"
     @test to_color(selectionpoly.color[]) == to_color(:red)
+end
+
+@testset "Menu options with values that can't be deepcopied" begin
+    # Option values are handed back as-is: a Module can't be deepcopied, and a mutable
+    # value must arrive as the user's object, not a copy
+    fig = Figure()
+    d = Dict(:x => 1)
+    m = Menu(fig[1, 1], options = [("base", Base), ("core", Core), ("dict", d)])
+    seen = Any[]
+    on(s -> push!(seen, s), m.selection)
+    m.i_selected = 2
+    @test m.selection[] === Core
+    @test seen == [Core]
+    m.i_selected = 3
+    @test m.selection[] === d
+    @test last(seen) === d
+end
+
+@testset "empty! resets an emptied GridLayout" begin
+    # A rebuilt layout must not inherit the sizes of the rows and columns it had
+    fig = Figure()
+    gl = GridLayout(fig[1, 1])
+    Label(gl[1, 1], "a")
+    Label(gl[2, 1], "b")
+    rowsize!(gl, 2, Auto(false))
+    colsize!(gl, 1, Fixed(80))
+    empty!(gl)
+    @test isempty(gl.content)
+    @test gl.rowsizes == [Auto()]
+    @test gl.colsizes == [Auto()]
+end
+
+@testset "empty! and delete! remove nested GridLayouts" begin
+    fig = Figure()
+    gl = GridLayout(fig[1, 1])
+    label = Label(gl[1, 1], "a")
+    inner = GridLayout(gl[2, 1])
+    button = Button(inner[1, 1])
+    empty!(gl)
+    @test isempty(gl.content)
+    @test isempty(inner.content)
+    @test inner.parent === nothing
+    @test label.parent === nothing
+    @test button.parent === nothing
+    @test gl in contents(fig.layout)
+
+    inner = GridLayout(gl[1, 1])
+    Label(inner[1, 1], "b")
+    delete!(gl)
+    @test isempty(gl.content)
+    @test isempty(inner.content)
+    @test !(gl in contents(fig.layout))
 end
 
 @testset "Generic Block functionality" begin
@@ -226,6 +407,45 @@ end
     @test ax.targetlimits[] == BBox(-5, 11, 5, 7)
     @test ax.finallimits[] == BBox(-5, 11, 5, 7)
     @test_throws MethodError limits!(f[1, 1], -1, 1, -1, 1)
+end
+
+@testset "reset_limits! with xauto/yauto = false" begin
+    f = Figure()
+    ax = Axis(f[1, 1], xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
+    scatter!(ax, Point2f[(1, 1), (10, 20)])
+    # as the zoom and pan interactions set limits
+    zoom!() = (ax.localxlimits[] = (2.0, 3.0); ax.localylimits[] = (4.0, 5.0))
+
+    # the dimension that is not reset keeps its limits, the other follows the data
+    zoom!()
+    @test ax.finallimits[] == BBox(2, 3, 4, 5)
+    reset_limits!(ax, xauto = false)
+    @test ax.finallimits[] == BBox(2, 3, 1, 20)
+    zoom!()
+    reset_limits!(ax, yauto = false)
+    @test ax.finallimits[] == BBox(1, 10, 4, 5)
+    zoom!()
+    reset_limits!(ax, xauto = false, yauto = false)
+    @test ax.finallimits[] == BBox(2, 3, 4, 5)
+    reset_limits!(ax)
+    @test ax.finallimits[] == BBox(1, 10, 1, 20)
+
+    # a bound given in `limits` is used, an open one keeps its value
+    ax.limits = ((0, nothing), nothing)
+    ax.localxlimits[] = (2.0, 3.0)
+    reset_limits!(ax, xauto = false)
+    @test ax.limits[] == ((0, nothing), nothing)
+    @test ax.finallimits[] == BBox(0, 3, 1, 20)
+
+    # the kept limits also stay on a linked axis
+    autolimits!(ax)
+    ax2 = Axis(f[2, 1], xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
+    scatter!(ax2, Point2f[(5, 50), (6, 60)])
+    linkxaxes!(ax, ax2)
+    ax.localxlimits[] = (2.0, 3.0)
+    reset_limits!(ax2, xauto = false)
+    @test ax2.finallimits[] == BBox(2, 3, 50, 60)
+    @test ax.finallimits[] == BBox(2, 3, 1, 20)
 end
 
 # issue 3240
@@ -1082,6 +1302,58 @@ end
     @test isempty(limits.listeners)
 end
 
+
+@testset "Nested Block cleanup" begin
+    fig, c = Container()
+    Makie.ComputePipeline.add_input!(c, :test, 1)
+    c2 = Container(c[1, 1])
+    map!(identity, c2, c.test, :test)
+
+    @test !isempty(c.layout.content)
+
+    # check premise: the map crosses from one graph to another
+    @assert c2.test.parent.graph === c2.attributes
+    @assert only(c2.test.parent.inputs) in values(c.attributes.outputs)
+    @assert !in(only(c2.test.parent.inputs), values(c2.attributes.outputs))
+    @assert only(c2.test.parent.outputs) in values(c2.attributes.outputs)
+    @assert !in(only(c2.test.parent.outputs), values(c.attributes.outputs))
+
+    delete!(c2)
+
+    # check that compute graph connection is cut
+    @test isempty(c.layout.content)
+    @test isempty(c2.test.parent.inputs)
+
+    @testset "memory leak" begin
+        fig, c = Container()
+        Makie.ComputePipeline.add_input!(c, :test, 1)
+        initial_size = Base.summarysize(fig)
+
+        c2 = Container(c[1, 1])
+        map!(identity, c2, c.test, :test)
+        increased_size = Base.summarysize(fig)
+        @assert increased_size > initial_size
+
+        delete!(c2)
+        c2 = nothing
+        GC.gc(true)
+        # The first child grows the capacity of some vectors, e.g.
+        # `c.layout.content`, which stays after the child is removed.
+        initial_size = Base.summarysize(fig)
+
+        c2 = Container(c[1, 1])
+        map!(identity, c2, c.test, :test)
+        increased_size = Base.summarysize(fig)
+        @assert increased_size > initial_size
+
+        delete!(c2)
+        c2 = nothing
+        GC.gc(true)
+        cleanup_size = Base.summarysize(fig)
+        @test cleanup_size == initial_size
+    end
+end
+
 @testset "Toggle" begin
     f = Figure()
     t = Toggle(f[1, 1])
@@ -1103,6 +1375,65 @@ end
     @test isnothing(Makie.set!(tb, "hi"))
     @test_throws ErrorException Makie.set!(tb, "there")
     @test isnothing(Makie.unsafe_set!(tb, "there"))
+end
+
+@testset "Textbox submit_on_defocus" begin
+    # Type into the box and defocus without submitting, as a click elsewhere does
+    function type_and_defocus(text; kwargs...)
+        f = Figure()
+        tb = Textbox(f[1, 1]; stored_string = "1.0", kwargs...)
+        Makie.focus!(tb)
+        tb.editor.arg1 = text
+        Makie.defocus!(tb)
+        return tb.stored_string[]
+    end
+    @test type_and_defocus("2.5") == "1.0"
+    @test type_and_defocus("2.5"; submit_on_defocus = true) == "2.5"
+    @test type_and_defocus("x"; submit_on_defocus = true, validator = s -> tryparse(Float64, s) !== nothing) == "1.0"
+end
+
+@testset "Textbox takes the focus again after Escape" begin
+    f = Figure()
+    tb = Textbox(f[1, 1]; stored_string = "1.0", reset_on_defocus = true)
+    Makie.update_state_before_display!(f)
+    e = events(f)
+    bbox = tb.layoutobservables.computedbbox[]
+    e.mouseposition[] = Tuple(Point2d(minimum(bbox) + widths(bbox) / 2))
+    click() = foreach(action -> e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, action), (Mouse.press, Mouse.release))
+
+    click()
+    @test tb.focused[]
+    e.unicode_input[] = '5'
+    @test tb.editor.arg1[] != "1.0"
+    e.keyboardbutton[] = Makie.KeyEvent(Keyboard.escape, Keyboard.press)
+    @test !tb.focused[]
+    @test tb.editor.arg1[] == "1.0"
+
+    click()
+    @test tb.focused[]
+    Makie.defocus!(tb)
+    Makie.focus!(tb)
+    @test tb.focused[]
+end
+
+@testset "ParamForm reads a typed value after defocus" begin
+    f = Figure()
+    pf = ParamForm(f[1, 1], (x = (1.0, nothing),))
+    tb = pf.widgets[:x]
+    Makie.focus!(tb)
+    tb.editor.arg1 = "2.5"
+    Makie.defocus!(tb)
+    @test pf.values[].x == 2.5
+end
+
+@testset "ParamForm integer sliders use integer ticks" begin
+    f = Figure()
+    pf = ParamForm(f[1, 1], (iterations = (50, Between(1, 200)), fixed = (3, Between(2.5, 3.5))))
+    @test pf.values[] === (iterations = 50, fixed = 3)
+    @test all(isinteger, pf.widgets[:iterations].range[])
+    set_close_to!(pf.widgets[:iterations], 123)
+    @test pf.values[].iterations === 123
+    @test Makie.fraction_at_index(pf.widgets[:fixed].range[], 1) == 0
 end
 
 @testset "No user plots in empty axis" begin
@@ -1212,6 +1543,21 @@ end
     end
 end
 
+@testset "axislegend with explicit contents" begin
+    f = Figure()
+    ax = Axis(f[1, 1])
+    lines!(ax, 1:10)
+    leg = axislegend(
+        ax, [LineElement(color = :red), LineElement(color = :blue)], ["a", "b"];
+        position = :lt
+    )
+    @test leg.parent === f
+    @test leg.margin[] == (6, 6, 6, 6)
+    @test length(only(leg.entrygroups[])[2]) == 2
+    titled = axislegend(ax, [LineElement(color = :red)], ["a"], "title"; margin = (1, 2, 3, 4))
+    @test titled.margin[] == (1, 2, 3, 4)
+end
+
 # issue 2415
 @testset "themeable axislegend" begin
     f = Figure()
@@ -1235,6 +1581,41 @@ end
         leg = @test_nowarn axislegend(ax; margin = (4, 3, 2, 1))
         @test leg.margin[] == (4, 3, 2, 1)
     end
+end
+
+@testset "word-wrapped Label honours justification" begin
+    # A word-wrapped Label fills the width it is given, so its text is centred
+    # in that width. `justification` used to only align the wrapped lines
+    # against each other, leaving the block itself floating in the middle —
+    # a left-justified paragraph then looked mis-indented beside unwrapped
+    # labels sharing its column.
+    text = "left justified wrapped text that is long enough to wrap here"
+    glyph_inset(l) = begin
+        bb = l.layoutobservables.computedbbox[]
+        Makie.boundingbox(only(l.blockscene.plots)).origin[1] - bb.origin[1]
+    end
+
+    f = Figure(size = (400, 300))
+    left = Label(
+        f[1, 1], text; word_wrap = true, justification = :left,
+        tellwidth = false
+    )
+    auto = Label(f[2, 1], text; word_wrap = true, tellwidth = false)
+    right = Label(
+        f[3, 1], text; word_wrap = true, justification = :right,
+        tellwidth = false
+    )
+    Makie.update_state_before_display!(f)
+
+    @test glyph_inset(left) ≈ 0 atol = 1.0e-4
+    @test glyph_inset(auto) > 1          # automatic still centres
+    @test glyph_inset(right) > glyph_inset(auto)
+
+    # Without wrapping the box hugs the text, so justification must not move it.
+    g = Figure(size = (400, 300))
+    plain = Label(g[1, 1], "short"; justification = :left, tellwidth = false)
+    Makie.update_state_before_display!(g)
+    @test glyph_inset(plain) ≈ 0 atol = 1.0e-4
 end
 
 @testset "Legend onplot updates" begin

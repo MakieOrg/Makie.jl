@@ -89,3 +89,45 @@ end
         display(edisplay, App(nothing))
     end
 end
+
+@testset "Ancestor viewports clip rendering and picking" begin
+    root = Scene(size = (200, 200), backgroundcolor = :white)
+    parent = Scene(root, Recti(40, 40, 90, 90))
+    child = Scene(parent, Recti(100, 100, 60, 60); camera = campixel!)
+    plot = mesh!(child, Rect2f(0, 0, 60, 60); color = :red, shading = NoShading)
+    try
+        display(edisplay, App(root))
+        screen = Makie.getscreen(root, WGLMakie)
+        @test Bonito.wait_for(() -> isready(screen.plot_initialized); timeout = 20) == :success
+        root_id = WGLMakie.js_uuid(root)
+        child_id = WGLMakie.js_uuid(child)
+        plot_id = WGLMakie.js_uuid(plot)
+        function check(x, y)
+            return Bonito.evaljs_value(
+                screen.session, js"""
+                $(WGLMakie.WGL).then(WGL => {
+                    const root = WGL.find_scene($root_id);
+                    const child = WGL.find_scene($child_id);
+                    const { renderer, px_per_unit } = root.screen;
+                    WGL.render_scene(root);
+                    const gl = renderer.getContext();
+                    const color = new Uint8Array(4);
+                    gl.readPixels(Math.round($x * px_per_unit), Math.round($y * px_per_unit),
+                        1, 1, gl.RGBA, gl.UNSIGNED_BYTE, color);
+                    const picked = WGL.pick_native(child, $x, $y, 1, 1)[0].data[0][0];
+                    return [color[0] > 200 && color[1] < 30, picked === $plot_id];
+                })
+                """
+            )
+        end
+        @test check(115, 115) == [true, true]
+        @test check(145, 145) == [false, false]
+
+        parent.viewport[] = Recti(40, 40, 115, 115)
+        @test Bonito.wait_for(() -> check(145, 145) == [true, true]; timeout = 10) == :success
+        parent.visible[] = false
+        @test Bonito.wait_for(() -> check(115, 115) == [false, false]; timeout = 10) == :success
+    finally
+        display(edisplay, App(nothing))
+    end
+end

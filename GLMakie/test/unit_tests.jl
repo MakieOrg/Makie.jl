@@ -309,6 +309,45 @@ end
     GLMakie.destroy!(screen)
 end
 
+@testset "adding a scene while another screen's context is current" begin
+    fig = Figure()
+    Label(fig[1, 1], "a")
+    screen = display(GLMakie.Screen(visible = false), fig)
+    other = display(GLMakie.Screen(visible = false), scatter(1:4))
+    colorbuffer(other) # leaves `other`'s context current
+    scenes = length(screen.render_context.scenes)
+    Label(fig[2, 1], "b") # its scene gets inserted into `screen`
+    @test length(screen.render_context.scenes) > scenes
+    @test colorbuffer(screen) isa AbstractMatrix
+    close(other)
+    close(screen)
+end
+
+@testset "a scene the screen cannot take leaves scene tree and screen as they were" begin
+    fig = Figure()
+    first_label = Label(fig[1, 1], "a")
+    Label(fig[2, 1], "b")
+    screen = display(GLMakie.Screen(visible = false), fig)
+    ctx = screen.render_context
+    parent = first_label.blockscene # not last in render order: an insertion shifts later scenes
+    state() = (
+        length(ctx.scenes), sort!(collect(values(ctx.scene_to_gl_scene))),
+        length(parent.children), length(Makie.Observables.listeners(parent.visible)),
+    )
+    before = state()
+
+    graph = Makie.default_render_graph()
+    popfirst!(graph.stages) # without its InputStage, no render plan can be built for the scene
+    @test_throws "must start with an `InputStage" Scene(parent; render_graph = graph)
+    @test state() == before
+
+    Scene(parent)
+    @test length(ctx.scenes) == before[1] + 1
+    @test colorbuffer(screen) isa AbstractMatrix
+    close(screen)
+    @test !isopen(screen)
+end
+
 @testset "stresstest multi displays" begin
     GLMakie.closeall()
     set_theme!()

@@ -52,6 +52,7 @@ Events from the backend are stored in Observables within the `Events` struct. Yo
 - `entered_window::Observable{Bool}`: Contains true if the mouse is within the window (regardless of whether it is focused), i.e. when it is hovered.
 - `mousebutton::Observable{MouseButtonEvent}`: Contains the most recent `MouseButtonEvent` which holds the relevant `button::Mouse.Button` and `action::Mouse.Action`.
 - `mousebuttonstate::Set{Mouse.Button}`: Contains all currently pressed mouse buttons.
+- `mousegesture::Observable{Makie.MouseGesture}`: Contains the press that owns the pointer until its button is released, with its `button`, the `origin` it started at and whether it has `dragged`. Makie updates it from `mousebutton` and `mouseposition`.
 - `mouseposition::Observable{NTuple{2, Float64}}`: Contains the most recent cursor position in pixel units relative to the root scene/window.
 - `scroll::Observable{NTuple{2, Float64}}`: Contains the most recent scroll offset.
 - `keyboardbutton::Observable{KeyEvent}`: Contains the most recent `KeyEvent` which holds the relevant `key::Keyboard.Button` and `action::Keyboard.Action`.
@@ -166,6 +167,38 @@ end
 
 scene
 ```
+
+### Clicks, drags and hover on a target
+
+`addmouseevents!` turns the mouse events into clicks, drags and hover for one target. The target is a scene, one or multiple plots, or a bounding box in pixels of the scene. These are relative to the scene's viewport, or window pixels for a scene set up with `campixel!(scene; absolute = true)` like the scenes of blocks. It returns a handle, and each `onmouse...` function subscribes to one type of `MouseEvent`. An event holds the pointer position in data coordinates of the scene as `event.data` and in pixels relative to the scene as `event.px`.
+
+```julia
+handle = addmouseevents!(ax.scene, scatterplot)
+
+onmouseleftclick(handle) do event
+    println("Clicked at ", event.data)
+    return Consume(false)
+end
+
+onmouseleftdrag(handle) do event
+    println("Dragged by ", event.px - event.prev_px, " pixels")
+    return Consume(true)
+end
+```
+
+The `MouseEvent` also holds an event `type` which contextualizes mouse events with the current mouse state.
+A press over the target produces a `leftdown` event.
+Releasing the button produces a `leftclick` or `leftdoubleclick` event depending on timing, followed by `leftup`.
+A release over the target also produces `leftup` if the press started elsewhere, for example at the end of a drag that started on another widget.
+If the pointer moves first, the handles state changes and produces a `leftdragstart` event.
+On motion `leftdrag` events are emitted, and on release the state resets with a `leftdragstop` event.
+The same events exist for the right and middle mouse button.
+A drag continues while the pointer is outside the target, and other buttons are ignored until the drag state ends.
+`enter`, `over` and `out` report hover information while no drag is active.
+
+A handle only reacts while its scene can receive input, which `is_mouse_target(scene)` checks for the pointer position. If the scene is hidden or covered by a `Modal` during a gesture, the handle reports `cancel` and neither a click nor a drag stop. Use `onmousecancel` to reset what a press or drag started without applying it.
+
+The handle runs among the other listeners of `mousebutton` and `mouseposition` with the priority passed to `addmouseevents!(...; priority = 1)`. A listener with a higher priority that consumes one of these events keeps it from the handle.
 
 ## Keyboard Interaction
 
