@@ -207,11 +207,8 @@ function register_contourf_computations!(graph, argname)
     map!(graph, [:nlevels, :colormap, :extendlow, :extendhigh], :base_colormap) do n, cmap, elow, ehigh
         _cmap = to_colormap(cmap)
 
-        if elow === :auto && ehigh !== :auto
-            return cgrad(_cmap, n + 1; categorical = true)[2:end]
-        elseif ehigh === :auto && elow !== :auto
-            return cgrad(_cmap, n + 1; categorical = true)[1:(end - 1)]
-        elseif ehigh === :auto && elow === :auto
+        if elow === :auto || ehigh === :auto
+            # Reserve both endpoint colors so the remaining colors don't depend on which extension is used.
             return cgrad(_cmap, n + 2; categorical = true)[2:(end - 1)]
         else
             return _cmap
