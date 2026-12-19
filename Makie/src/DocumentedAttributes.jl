@@ -1114,10 +1114,24 @@ function lookup_default(attr::DocumentedAttributes, scene, name, kwargs, keys::S
         got && return result2
     end
 
-    # Probably better to avoid type checking Inherit
+    return lookup_default(attr, default_theme, keys...)
+end
+
+function lookup_default(attr::DocumentedAttributes, keys::Symbol...)
     idx = nested_key_to_index(attr, keys...)
+    # Probably better to avoid type checking Inherit
     if idx in attr.inherit
-        return inherit_default(attr.defaults[idx]::Inherit, default_theme)
+        return (attr.defaults[idx]::Inherit).fallback
+    else
+        return attr.defaults[idx]
+    end
+end
+
+function lookup_default(attr::DocumentedAttributes, theme::Theme, keys::Symbol...)
+    idx = nested_key_to_index(attr, keys...)
+    # Probably better to avoid type checking Inherit
+    if idx in attr.inherit
+        return inherit_default(attr.defaults[idx]::Inherit, theme)
     else
         return attr.defaults[idx]
     end
