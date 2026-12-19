@@ -900,7 +900,9 @@ end
 ### Utilities
 ################################################################################
 
-function Base.show(io::IO, attr::DocumentedAttributes)
+Base.show(io::IO, ::DocumentedAttributes) = print(io, "DocumentedAttributes()")
+
+function Base.show(io::IO, ::MIME"text/plain", attr::DocumentedAttributes)
     println(io, "@DocumentedAttributes begin")
     show_documented_attributes(io, attr)
     print(io, "end")
