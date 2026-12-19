@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.24.18] - 2026-12-17
+
+### Breaking
+
+- WGLMakie now requires Bonito 5.3 and Julia 1.11 or later for session ownership and browser-listener cleanup. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+
+### Changed
+
+- Improved `contourf` performance for data with many contour rings. [#5918](https://github.com/MakieOrg/Makie.jl/pull/5918)
+- Reduced WGLMakie first-display compilation and Axis construction work, and added an optional full precompile workload. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Switched WGLMakie browser tests to ElectronCall and enabled rendering on demand by default. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Pasted text in WGLMakie is inserted in one edit without triggering character input listeners. [#5866](https://github.com/MakieOrg/Makie.jl/pull/5866)
+- Added `horizontal` to `SliderGrid` so grids can lay out vertical labeled sliders in columns (`horizontal = false`) [#5819](https://github.com/MakieOrg/Makie.jl/pull/5819)
+- Changed `Axis` spines to end exactly at the axis corners and use a `:square` linecap, so exported figures stay aligned when restroked in an external editor. [#5765](https://github.com/MakieOrg/Makie.jl/pull/5765)
+- Added clear validation error for invalid `Legend` orientation values. [#5937](https://github.com/MakieOrg/Makie.jl/pull/5937)
+- Changed WGLMakie to allow independently mounted figures to add missing glyphs without waiting. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Changed WGLMakie to allow plots to be inserted or deleted without blocking while the screen is disconnected. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Notebook outputs removed during asynchronous initialization no longer create WebGL scenes for detached canvases. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Cached figures retain correct glyph metrics on fresh pages; reconnects preserve later plot insertions without accumulating scene bindings or render timers. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Glyph batches travel on the plot's own session, so an offline page that shows several figures in a row (Documenter, Pluto export) renders all of them. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+
+### Fixed
+
+- Fixed `arrows2d` erroring when `color`, `tailcolor`, `shaftcolor`, or `tipcolor` is set to `Cycled(i)`. [#5944](https://github.com/MakieOrg/Makie.jl/pull/5944)
+- Fixed numeric `color` values in `errorbars` and `rangebars` erroring when used with `colorrange`. [#5933](https://github.com/MakieOrg/Makie.jl/pull/5933)
+- Fixed float precision issues with `contourf` and `tricontourf`. [#5918](https://github.com/MakieOrg/Makie.jl/pull/5918)
+- Fixed `DataAspect()` and `autolimitaspect` ignoring nonlinear axis scales such as `log10`. [#5910](https://github.com/MakieOrg/Makie.jl/pull/5910)
+- Fixed `N0f8` volumes uploading with a larger float type in WGLMakie. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Fixed WGLMakie not finding its shader sources in relocated (PackageCompiler) apps. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Fixed delayed cleanup of WebGL contexts. [#5584](https://github.com/MakieOrg/Makie.jl/pull/5584)
+- Fixed repeated layout updates when an axis with a fixed aspect ratio is squeezed into less than one pixel in either dimension. [#5950](https://github.com/MakieOrg/Makie.jl/pull/5950)
+- Fixed multi-group `Legend` without `titles` building a single group with vector labels instead of untitled groups. [#5942](https://github.com/MakieOrg/Makie.jl/pull/5942)
+- Fixed a `DomainError` when autolimit margins pushed limits outside of the `defined_interval` of an axis scale function. [#5938](https://github.com/MakieOrg/Makie.jl/pull/5938)
+- Fixed black `nan_color` artifacts in the `extendlow`/`extendhigh` bands of `contourf` in WGLMakie, caused by interpolating `±Inf` color values across mesh triangles. [#5934](https://github.com/MakieOrg/Makie.jl/pull/5934)
+- Fixed GLMakie rejecting OpenGL contexts owned by other toolkits when GLFW is uninitialized. This fixes Gtk4Makie precompilation with GLFW 4. [#5926](https://github.com/MakieOrg/Makie.jl/pull/5926)
+- Fixed emptying of clip planes breaking rendering and causing `colorbuffer` to time out in WGLMakie. [#5917](https://github.com/MakieOrg/Makie.jl/pull/5917)
+- Fixed empty Samplers erroring in WGLMakie and empty `voxels` erroring in every backend. [#5888](https://github.com/MakieOrg/Makie.jl/pull/5888)
+- Fixed categorical `datashader` drawing every category with stale canvas bounds. [#5881](https://github.com/MakieOrg/Makie.jl/pull/5881)
+- Fixed pasting into a `Textbox` in WGLMakie, which read the clipboard of the machine running Julia instead of the browser's, and stopped Ctrl/Cmd shortcuts from also typing their letter, such as the `v` of Ctrl/Cmd+V. [#5866](https://github.com/MakieOrg/Makie.jl/pull/5866)
+- Fixed WGLMakie HTML widget `Menu` (`use_html_widgets = true`) not reflecting runtime changes to `menu.options`. The dropdown entries now rebuild so added/removed options stay in sync with `menu.options`. [#5827](https://github.com/MakieOrg/Makie.jl/pull/5827)
+- Fixed `tickalign` so that `0.5` centers ticks on the spine and `1` starts them at the inner spine edge, and added `tickalign` values `:out_spine` and `:in_spine`. [#5765](https://github.com/MakieOrg/Makie.jl/pull/5765)
+- Fixed trimmed and untrimmed `Axis` spine ends on reversed axes. [#5765](https://github.com/MakieOrg/Makie.jl/pull/5765)
+
 ## [0.24.17] - 2026-10-30
 
 - Fixed a camera synchronization issue that may cause plots to not update their position on windows. [#5875](https://github.com/MakieOrg/Makie.jl/pull/5875)
@@ -1154,7 +1197,8 @@ All other changes are collected [in this PR](https://github.com/MakieOrg/Makie.j
 - Fixed rendering of `heatmap`s with one or more reversed ranges in CairoMakie, as in `heatmap(1:10, 10:-1:1, rand(10, 10))` [#1100](https://github.com/MakieOrg/Makie.jl/pull/1100).
 - Fixed volume slice recipe and added docs for it [#1123](https://github.com/MakieOrg/Makie.jl/pull/1123).
 
-[Unreleased]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.17...HEAD
+[Unreleased]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.18...HEAD
+[0.24.18]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.17...v0.24.18
 [0.24.17]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.16...v0.24.17
 [0.24.16]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.15...v0.24.16
 [0.24.15]: https://github.com/MakieOrg/Makie.jl/compare/v0.24.14...v0.24.15
