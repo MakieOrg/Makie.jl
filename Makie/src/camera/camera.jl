@@ -342,7 +342,7 @@ end
 function _register_common_camera_matrices!(plot_graph::ComputeGraph, scene_graph::ComputeGraph)
     output_names = [:view, :projection, :projectionview]
     index_names = [:view_idx, :projection_idx, :projectionview_idx]
-    matrix_nodes = getindex.(Ref(scene_graph), CAMERA_MATRIX_NAMES)
+    matrix_nodes = getindex.(Ref(scene_graph.outputs), CAMERA_MATRIX_NAMES)
 
     # Prepare nodes with indices into matrix_nodes for select
     if haskey(plot_graph, :markerspace)

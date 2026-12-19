@@ -1705,8 +1705,8 @@ function add_theme!(plot::Plot{Func}, attr, scene, exclude, kwargs, cycle) where
     # update anything that's an input and not excluded
     for (i, key) in enumerate(attr.merged_keys)
         if !(key in exclude) && haskey(graph.inputs, key)
-            # We can only get an Observable from user passed kwargs, which already
-            # got connected in add_from_kwargs!. So here we just update values.
+            # TODO: If we guarantee that Themes only contain values (no Observables)
+            # then we can skip the to_value here. (kwargs are processed earlier)
             val = to_value(defaults[i])
 
             # Skipping setproperty/setindex from ComputePipeline to

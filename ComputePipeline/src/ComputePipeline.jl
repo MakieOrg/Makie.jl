@@ -691,8 +691,7 @@ function mark_dirty!(computed::Computed, obs_to_update)
     return
 end
 
-mark_dirty!(x::AbstractEdge) = mark_dirty!(x, x.graph.obs_to_update)
-function mark_dirty!(x::ComputeEdge, obs_to_update)
+function mark_dirty!(x::ComputeEdge, obs_to_update = x.graph.obs_to_update)
     @lock GLOBAL_LOCK begin
         if !any(x.inputs_dirty) # make sure the edge will actually resolve
             x.inputs_dirty .= true
@@ -703,7 +702,7 @@ function mark_dirty!(x::ComputeEdge, obs_to_update)
     return
 end
 
-function mark_dirty!(x::Input, obs_to_update)
+function mark_dirty!(x::Input, obs_to_update = (x.graph::ComputeGraph).obs_to_update)
     @lock GLOBAL_LOCK begin
         locked_mark_dirty!(x, obs_to_update)
     end
@@ -718,7 +717,6 @@ Marks a compute node or edge and all its dependents dirty. This assumes the
 compute graph is already locked and that observables are updated outside of this
 function. This should not be used externally.
 """
-locked_mark_dirty!(x::AbstractEdge) = locked_mark_dirty!(x, x.graph.obs_to_update)
 function locked_mark_dirty!(x::Computed, obs_to_update = x.parent.graph.obs_to_update)
     # if a node is dirty its parents dependents should be marked dirty
     x.dirty = true
@@ -734,7 +732,7 @@ function locked_mark_dirty!(x::Computed, obs_to_update = x.parent.graph.obs_to_u
     return
 end
 
-function locked_mark_dirty!(edge::ComputeEdge, obs_to_update::Vector{Observable})
+function locked_mark_dirty!(edge::ComputeEdge, obs_to_update::Vector{Observable} = edge.graph.obs_to_update)
     if edge.got_resolved[]
         # Assumes this is the same graph as edge.outputs (for parent -> child graph edges)
         g = edge.graph
@@ -751,7 +749,7 @@ function locked_mark_dirty!(edge::ComputeEdge, obs_to_update::Vector{Observable}
     return
 end
 
-function locked_mark_dirty!(input::Input, obs_to_update::Vector{Observable})
+function locked_mark_dirty!(input::Input, obs_to_update::Vector{Observable} = (input.graph::ComputeGraph).obs_to_update)
     push!(input.graph.onchange.val, input.name)
     if !(input.graph.onchange in obs_to_update)
         push!(obs_to_update, input.graph.onchange)
