@@ -175,7 +175,8 @@ the same content is created, so that this connection is severed.
 """
 function merge_theme!(target::Attributes, source::Attributes)
     dict = attributes(target)
-    for (key, value) in source
+    for (key, maybe_obs_like) in source
+        value = to_value(maybe_obs_like)
         if haskey(dict, key)
             # merge nested theme
             if dict[key] isa Attributes && value isa Attributes
@@ -186,7 +187,9 @@ function merge_theme!(target::Attributes, source::Attributes)
                 # different Attributes object so modifying target doesn't affect source
                 dict[key] = merge_theme!(Attributes(), value)
             else
-                dict[key] = to_value(value)
+                # TODO: Should this deepcopy values to avoid mutable structures
+                # being shared between themes?
+                dict[key] = value
             end
         end
     end
@@ -196,6 +199,14 @@ end
 fast_theme_copy(attributes) = merge_theme!(Attributes(), attributes)
 current_default_theme() = CURRENT_DEFAULT_THEME
 
+function modified_default_theme!(target; theme = Theme(), kwargs = NamedTuple(), default_theme = current_default_theme())
+    # merge_theme! prioritizes existing entries (arg 1) over new ones (arg 2)
+    merge_theme!(target, Theme(kwargs))
+    merge_theme!(target, theme)
+    merge_theme!(target, default_theme)
+    return target
+end
+
 """
     set_theme!(theme; kwargs...)
 
@@ -204,14 +215,8 @@ as keyword arguments.
 """
 function set_theme!(new_theme = Attributes(); kwargs...)
     lock(THEME_LOCK) do
-        empty!(CURRENT_DEFAULT_THEME)
-        # Globally defined themes should not be changed by changing anything in
-        # a scene.theme, so they should deepcopy Observables. The passed theme
-        # might be a globally define done, MAKIE_DEFAULT_THEME is one.
-        # TODO: Should we deepcopy everything?
-        resolved_theme = merge_theme!(fast_theme_copy(new_theme), MAKIE_DEFAULT_THEME)
-        resolved_theme = mergeleft!(Theme(kwargs), resolved_theme)
-        merge!(CURRENT_DEFAULT_THEME, resolved_theme)
+        target = empty!(CURRENT_DEFAULT_THEME)
+        modified_default_theme!(target, theme = new_theme, kwargs = kwargs, default_theme = MAKIE_DEFAULT_THEME)
     end
     return
 end

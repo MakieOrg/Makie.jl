@@ -134,10 +134,6 @@ function run_stage(screen, fb, glscenes, ::ScreenClearStage, parent)
     glClearColor(0, 0, 0, 0)
     glClearStencil(0)
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
-
-    # prepare for stencil being used
-    # glEnable(GL_STENCIL_TEST)
-    # glStencilFunc(GL_EQUAL, 0, 0xff)
     return
 end
 
@@ -145,36 +141,6 @@ end
 struct SceneProxyStage <: GLRenderStage end
 
 construct(::Val{:SceneProxy}, screen, inputs, parent) = SceneProxyStage()
-
-# Runs on the screen stencil buffer with the full viewport.
-function prepare_stencil!()
-    glDisable(GL_SCISSOR_TEST)
-    glDisable(GL_STENCIL_TEST)
-    glClearStencil(0)
-    glClear(GL_STENCIL_BUFFER_BIT)
-
-    # prepare for stencil being used
-    glEnable(GL_STENCIL_TEST)
-    glEnable(GL_SCISSOR_TEST)
-    glStencilFunc(GL_EQUAL, 0, 0xff)
-    return
-end
-
-# Runs on the screen stencil buffer with the scene viewport and scissor.
-function update_stencil!(glscene)
-    # draw 1 to stencil buffer for every cleared scene viewport
-    glStencilFunc(GL_ALWAYS, 0, 0xff)
-    glClearStencil(1)
-    if glscene.scene.visible[] && glscene.scene.clear[]
-        glClear(GL_STENCIL_BUFFER_BIT)
-    end
-
-    # And reset to a useful stencil function
-    glStencilFunc(GL_EQUAL, 0, 0xff)
-
-    return
-end
-
 
 function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, capture)
     require_context(screen.glscreen)
@@ -193,51 +159,6 @@ function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, cap
 
     glDisable(GL_SCISSOR_TEST)
 
-    #=
-    TODO: Stencil to avoid drawing in occluded areas. This requires handling
-    scene clearing beforehand in back to front order, as clear commands don't
-    care about the stencil buffer.
-
-    prepare_stencil!(stage.framebuffer)
-
-    glEnable(GL_SCISSOR_TEST)
-    glEnable(GL_STENCIL_TEST)
-    ppu = screen.px_per_unit[]
-
-    # render cleared scenes back to front so we can skip covered regions
-    start = length(glscenes) + 1
-    while start > 1
-        # Find current clear = [true, false, ..., false] block
-        stop = start - 1
-        for i in stop:-1:1
-            if (i == 1) || glscenes[i].scene.clear[]
-                start = i
-                break
-            end
-        end
-
-        # render each scene with its own render graph back to front to get
-        # correct scene-by-scene coverage on top of the cleared scene
-        for glscene in view(glscenes, start:stop)
-            scene = glscene.scene
-            scene.visible[] || continue
-
-            a = viewport(scene)[]
-            rt = (round.(Int, ppu .* minimum(a))..., round.(Int, ppu .* widths(a))...)
-            glScissor(rt...)
-            glViewport(rt...)
-
-            render_frame(screen, glscene, glscene.render_plan)
-        end
-
-        # update the stencil buffer to skip rendering in the space covered by
-        # the cleared scene
-        update_stencil!(screen, glscenes[start], stage.framebuffer)
-    end
-
-    glDisable(GL_STENCIL_TEST)
-    glDisable(GL_SCISSOR_TEST)
-    =#
     return
 end
 

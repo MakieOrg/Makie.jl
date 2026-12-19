@@ -809,6 +809,10 @@ Plots one or multiple texts passed via the `text` keyword.
     textsize = @inherit textsize 16
     "`textsize` has been renamed to `fontsize` in Makie v0.19. Please change all occurrences of `textsize` to `fontsize` or revert back to an earlier version."
     @deprecate textsize fontsize
+    """
+    The `position` attribute has been deprecated in favor of using arguments. Use `text!(parent, position, text = strings)` rather than `text!(parent, strings, position = position)`.
+    """
+    @deprecate position
 end
 
 """

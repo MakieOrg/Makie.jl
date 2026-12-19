@@ -887,6 +887,25 @@ end
         graph.in2 = 2
         @test graph.out[] == 3
         check_compute_identity(graph.out1.parent, first_resolve = false, reuse_refs = true)
+
+        # And this
+        graph = ComputeGraph()
+        add_input!(graph, :in1, 1)
+        ComputePipeline.alias!(graph, :in1, :out1)
+        @assert !isdefined(graph.out1, :value) "Test Condition invalid"
+
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = identity)
+        @test !isdefined(graph.out1, :value) # mainly don't throw
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = ComputePipeline.compute_identity)
+        @test !isdefined(graph.out1, :value) # mainly don't throw
+
+        ComputePipeline.set_type!(graph.out1, Any)
+        @assert isdefined(graph.out1, :value) && !isassigned(graph.out1.value) "Test Condition invalid"
+
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = identity)
+        @test !isassigned(graph.out1.value) # mainly don't throw
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = ComputePipeline.compute_identity)
+        @test !isassigned(graph.out1.value) # mainly don't throw
     end
 
     @testset "preserved callbacks" begin

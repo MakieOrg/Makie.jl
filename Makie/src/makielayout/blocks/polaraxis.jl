@@ -601,7 +601,6 @@ function _tick_angle(theta_0, dir, ps, mirror)
 end
 
 function draw_axis!(po::PolarAxis)
-    rtick_pos_lbl = Observable(Tuple{Any, Point2f}[])
     rticklabelalign = Observable{Point2f}()
     rticklabeloffset = Observable{Point2f}()
     rticklabelrotation = Observable{Float32}()
@@ -619,7 +618,8 @@ function draw_axis!(po::PolarAxis)
     end
 
     rticklabelplot = text!(
-        po.overlay, rtick_pos_lbl;
+        po.overlay, Point2f[];
+        text = Any[],
         fontsize = po.rticklabelsize,
         font = po.rticklabelfont,
         color = po.rticklabelcolor,
@@ -644,7 +644,7 @@ function draw_axis!(po::PolarAxis)
         _rtickvalues, _rticklabels = get_ticks(rticks, identity, rtickformat, rlims...)
         _rtickradius = (_rtickvalues .- target_r0) .* rmaxinv
         _rtickangle = _default_rtickangle(rtickangle, dir, thetalims, rmirror)
-        rtick_pos_lbl[] = tuple.(_rticklabels, Point2f.(_rtickradius, _rtickangle))
+        update!(rticklabelplot, arg1 = Point2f.(_rtickradius, _rtickangle), text = _rticklabels)
 
         # For grid lines
         thetas = LinRange(thetalims..., sample_density)
@@ -698,7 +698,6 @@ function draw_axis!(po::PolarAxis)
     end
 
 
-    thetatick_pos_lbl = Observable(Tuple{Any, Point2f}[])
     thetaticklabelalign = Point2f[]
     thetaticklabeloffset = Point2f[]
     thetagridpoints = Observable{Vector{Point2f}}()
@@ -711,7 +710,8 @@ function draw_axis!(po::PolarAxis)
     end
 
     thetaticklabelplot = text!(
-        po.overlay, thetatick_pos_lbl[];
+        po.overlay, Point2f[];
+        text = Any[],
         fontsize = po.thetaticklabelsize,
         font = po.thetaticklabelfont,
         color = po.thetaticklabelcolor,
@@ -753,10 +753,13 @@ function draw_axis!(po::PolarAxis)
         rmin = (rlims[1] - r0) / (rlims[2] - r0)
 
         r = ifelse(mirror, rmin, 1)
-        thetatick_pos_lbl[] = tuple.(_thetaticklabels, Point2f.(r, _thetatickvalues))
 
         # synchronized update
-        update!(thetaticklabelplot, arg1 = thetatick_pos_lbl[], align = thetaticklabelalign, offset = thetaticklabeloffset)
+        update!(
+            thetaticklabelplot,
+            arg1 = Point2f.(r, _thetatickvalues), text = _thetaticklabels,
+            align = thetaticklabelalign, offset = thetaticklabeloffset
+        )
 
         # Grid lines
         thetagridpoints[] = [Point2f(r, theta) for theta in _thetatickvalues for r in (rmin, 1)]
@@ -904,7 +907,7 @@ function draw_axis!(po::PolarAxis)
 
 
     # ((r, theta), lbl) -> (r, theta) -> theta
-    rtickpos = map(ps -> last.(ps), po.blockscene, rtick_pos_lbl)
+    rtickpos = ComputePipeline.get_observable!(rticklabelplot.attributes, :arg1)
     rtickrotation = map(_tick_angle, po.blockscene, po.target_theta_0, po.direction, rtickpos, po.rticksmirrored)
     rtickplot = scatter!(
         po.overlay, rtickpos,
@@ -916,7 +919,7 @@ function draw_axis!(po::PolarAxis)
         visible = po.rticksvisible
     )
 
-    thetatickpos = map(ps -> last.(ps), po.blockscene, thetatick_pos_lbl)
+    thetatickpos = ComputePipeline.get_observable!(thetaticklabelplot.attributes, :arg1)
     thetatickrotation = map(po.blockscene, po.target_theta_0, po.direction, thetatickpos, po.thetaticksmirrored) do t0, d, p, m
         return _tick_angle(t0 + d * pi / 2, d, p, m)
     end

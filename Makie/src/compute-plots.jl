@@ -599,12 +599,12 @@ function add_convert_kwargs!(graph, user_kw, P, args)
     conv_attributes = used_attributes(P, args...)
     conv_attr_input = Symbol[]
     for key in conv_attributes
-        if !haskey(graph.inputs, key)
+        if !haskey(graph.outputs, key)
             default = pop!(user_kw, key, key === :space ? :data : nothing)
             add_input!(graph, key, default)
             ComputePipeline.set_type!(graph[key], Any)
-            push!(conv_attr_input, key)
         end
+        push!(conv_attr_input, key)
     end
     register_computation!(graph, conv_attr_input, [:convert_kwargs]) do inputs, @nospecialize(changed), @nospecialize(last)
         return (_filter(!isnothing, inputs),)
@@ -930,7 +930,6 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
         if haskey(graph.inputs, name)
             input = graph.inputs[name]
             input.f = CycleConvert(input.f, scene.theme.palette, graph, name)
-
         end
     end
 
