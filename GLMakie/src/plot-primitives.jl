@@ -282,7 +282,7 @@ function assemble_scatter_robj!(data, screen::Screen, attr, args, input2glname)
 
     # TODO: allowing user supplied atlas for e.g. sprite animations would be nice...
     data[:distancefield] = marker_shape === Cint(DISTANCEFIELD) ? get_texture!(screen.glscreen, Makie.get_texture_atlas()) : nothing
-    data[:shape] = marker_shape
+    data[input2glname[:sdf_marker_shape]] = marker_shape
 
     add_color_attributes!(screen, attr, data, color, colormap, colornorm)
 
@@ -350,7 +350,8 @@ function draw_atomic(screen::Screen, scene::Scene, plot::Scatter)
         :alpha_colormap, :scaled_color, :scaled_colorrange,
         :sdf_marker_shape,
     ]
-    if attr[:marker][] isa FastPixel
+    fast_pixel = attr[:marker][] isa FastPixel
+    if fast_pixel
         register_computation!(attr, [:markerspace], [:gl_markerspace]) do (space,), changed, last
             space == :pixel && return (Int32(0),)
             space == :data  && return (Int32(1),)
@@ -392,7 +393,7 @@ function draw_atomic(screen::Screen, scene::Scene, plot::Scatter)
         :alpha_colormap => :color_map,
         :scaled_colorrange => :color_norm,
         :scaled_color => :color,
-        :sdf_marker_shape => :shape,
+        :sdf_marker_shape => (fast_pixel ? :marker_shape : :shape),
         :sdf_uv => :uv_offset_width,
         :gl_markerspace => :markerspace,
         :quad_scale => :scale, :gl_image => :image,
