@@ -507,7 +507,13 @@ function modify_edge!(edge::ComputeEdge{ComputeGraph}; kwargs...)
     # make sure that inputs and outputs can actually hold different values.
     if edge.callback === compute_identity
         for node in edge.outputs
-            node.value = Ref{eltype(node.value)}(node.value[])
+            if isdefined(node, :value)
+                if isassigned(node.value)
+                    node.value = Ref{eltype(node.value)}(node.value[])
+                else
+                    node.value = Ref{eltype(node.value)}()
+                end
+            end
         end
         _update_refs_in_dependents!(edge)
     end
@@ -597,7 +603,9 @@ function modify_edge!(edge::ComputeEdge{ComputeGraph}; kwargs...)
         if new_edge.callback === compute_identity
             # create (input_ref === out_ref) state
             for (input, output) in zip(new_edge.inputs, new_edge.outputs)
-                output.value = input.value
+                if isdefined(input, :value)
+                    output.value = input.value
+                end
             end
             _update_refs_in_dependents!(new_edge)
         end
