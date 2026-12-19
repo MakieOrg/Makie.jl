@@ -172,6 +172,28 @@ end
         end
     end
 
+    @testset "extendlow/high preserve the colormap midpoint" begin
+        colormap = [:black, :red, :white, :blue, :green]
+        midpoint(colors) = colors[(length(colors) + 1) ÷ 2]
+        function band_colors(levels, kwargs)
+            _, _, p = contourf(data; levels = levels, colormap = colormap, kwargs...)
+            return collect(p.computed_colormap[])
+        end
+
+        for levels in (5, 0.0:0.2:1.0)
+            plain = band_colors(levels, NamedTuple())
+            low = band_colors(levels, (extendlow = :auto,))
+            high = band_colors(levels, (extendhigh = :auto,))
+            both = band_colors(levels, (extendlow = :auto, extendhigh = :auto))
+
+            @test midpoint(low) == midpoint(plain)
+            @test midpoint(high) == midpoint(plain)
+            @test midpoint(both) == midpoint(plain)
+            @test low == high
+            @test high == both
+        end
+    end
+
 end
 
 @testset "contourf constant field" begin
