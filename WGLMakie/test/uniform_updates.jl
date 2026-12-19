@@ -66,6 +66,36 @@
     end
 end
 
+@testset "Volume model updates rescale rendered data" begin
+    function redcount(image)
+        return count(image) do color
+            r, g, b = Float64(color.r), Float64(color.g), Float64(color.b)
+            return r > 0.2 && r > 1.35g + 0.05 && r > 1.35b + 0.05
+        end
+    end
+
+    r = LinRange(-2, 2, 40)
+    manifold = Float32[x^4 + y^4 + z^4 + 5x * y * z - 1 for x in r, y in r, z in r]
+    f = Figure(size = (500, 400), backgroundcolor = :white)
+    ax = Axis3(f[1, 1], aspect = :data)
+    volume!(
+        ax, -2 .. 2, -2 .. 2, -2 .. 2, manifold,
+        algorithm = :iso, isovalue = 0.0, isorange = 0.08, colormap = [:red]
+    )
+    try
+        display(edisplay, App(f))
+        @test Bonito.wait_for(() -> events(f).window_open[]; timeout = 20) == :success
+        initial_count = redcount(copy(colorbuffer(f)))
+        @test initial_count > 1_000
+
+        limits!(ax, -4 .. 4, -4 .. 4, -4 .. 4)
+        zoomed_out_count = redcount(copy(colorbuffer(f)))
+        @test 0.1 * initial_count < zoomed_out_count < 0.7 * initial_count
+    finally
+        display(edisplay, App(nothing))
+    end
+end
+
 @testset "Compressed line attribute updates" begin
     points = Point2f[(0, 0), (0.5, 1), (1, 0)]
     widths = Float32[2, 4, 6]

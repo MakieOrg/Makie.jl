@@ -730,7 +730,7 @@ function create_volume_shader(attr)
         :diffuse => attr.diffuse,
         :specular => attr.specular,
         :shininess => attr.shininess,
-        :model => attr.uniform_model,
+        :uniform_model => attr.uniform_model,
         :depth_shift => attr.depth_shift,
         :samples => attr.samples,
 
