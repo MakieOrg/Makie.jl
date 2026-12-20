@@ -52,7 +52,6 @@ Events from the backend are stored in Observables within the `Events` struct. Yo
 - `entered_window::Observable{Bool}`: Contains true if the mouse is within the window (regardless of whether it is focused), i.e. when it is hovered.
 - `mousebutton::Observable{MouseButtonEvent}`: Contains the most recent `MouseButtonEvent` which holds the relevant `button::Mouse.Button` and `action::Mouse.Action`.
 - `mousebuttonstate::Set{Mouse.Button}`: Contains all currently pressed mouse buttons.
-- `mousegesture::Observable{Makie.MouseGesture}`: Contains the press that owns the pointer until its button is released, with its `button`, the `origin` it started at and whether it has `dragged`. Makie updates it from `mousebutton` and `mouseposition`.
 - `mouseposition::Observable{NTuple{2, Float64}}`: Contains the most recent cursor position in pixel units relative to the root scene/window.
 - `scroll::Observable{NTuple{2, Float64}}`: Contains the most recent scroll offset.
 - `keyboardbutton::Observable{KeyEvent}`: Contains the most recent `KeyEvent` which holds the relevant `key::Keyboard.Button` and `action::Keyboard.Action`.

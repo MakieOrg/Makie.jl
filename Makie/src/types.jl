@@ -141,6 +141,8 @@ struct Events
     pressed. Notifies when a gesture starts and when a scene is shown or hidden
     during an active one, so that handlers can drop a gesture they no longer own.
     Makie updates this Observable itself.
+
+    Warning: This event is still experimental and may be reworked in the near future.
     """
     mousegesture::Observable{MouseGesture}
     """
