@@ -57,7 +57,12 @@ function sceneareanode!(finalbbox, limits, aspect, xscale, yscale)
 
         newbbox = BBox(l, l + mw, b, b + mh)
         if all(isfinite, (newbbox.widths..., newbbox.origin...))
-            area_obs[] = round_to_IRect2D(newbbox)
+            pixelbox = round_to_IRect2D(newbbox)
+            # Positive subpixel spans can round to coincident axis endpoints.
+            if mw > 0 && mh > 0
+                pixelbox = Rect2i(pixelbox.origin, max.(1, pixelbox.widths))
+            end
+            area_obs[] = pixelbox
         end
         return
     end
