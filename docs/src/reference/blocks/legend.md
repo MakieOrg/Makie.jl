@@ -366,8 +366,8 @@ GLMakie.activate!() # hide
 
 fig = Figure(size = (600, 450))
 ax = Axis(fig[1, 1])
-lines!(ax, Rect2f(-1,-1,2,2), linewidth = 5, color = RGBf(0.3, 0.5, 1), label = "blue line")
-scatter!(ax, Rect2f(-1,-1,2,2), markersize = 30, color = :orange, label = "orange scatter")
+lines!(ax, Rect2f(-1, -1, 2, 2), linewidth = 5, color = RGBf(0.3, 0.5, 1), label = "blue line")
+scatter!(ax, Rect2f(-1, -1, 2, 2), markersize = 30, color = :orange, label = "orange scatter")
 lines!(ax, Circle(Point2f(0), 1), linewidth = 5, color = :darkgreen, label = "green circle")
 leg = axislegend(ax, position = (:center, :center))
 fig

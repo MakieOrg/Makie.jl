@@ -201,7 +201,7 @@ for (; title, px_per_units, sizes) in sets
         end; px_per_unit = ppu)
         bm = rotr90(bitmap)
         npix = Base.size(bm, 1)
-        interval = (1, npix) .- (npix+1)/2
+        interval = (1, npix) .- (npix + 1) / 2
 
         ax, im = image(f[1, i], interval, interval, bm, interpolate = false, axis = (; autolimitaspect = 1))
 
@@ -231,8 +231,8 @@ for (; title, px_per_units, sizes) in sets
     linkaxes!(pixel_axes...)
     rowsize!(f.layout, 1, Aspect(1, 1))
 
-    Label(f[1, 0], "Relative bitmap size", font = :bold, rotation = pi/2, tellheight = false)
-    Label(f[2, 0], "Scaled to same apparent size", font = :bold, rotation = pi/2, tellheight = false)
+    Label(f[1, 0], "Relative bitmap size", font = :bold, rotation = pi / 2, tellheight = false)
+    Label(f[2, 0], "Scaled to same apparent size", font = :bold, rotation = pi / 2, tellheight = false)
 
     save("$title.png", f)
 end

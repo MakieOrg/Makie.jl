@@ -116,7 +116,7 @@ colgap!(gd, 10)
 
 for (i, label) in enumerate(["sleep", "awake", "test"])
     Box(gd[i, 3], color = :gray90)
-    Label(gd[i, 3], label, rotation = pi/2, tellheight = false)
+    Label(gd[i, 3], label, rotation = pi / 2, tellheight = false)
 end
 
 colgap!(gd, 2, 0)

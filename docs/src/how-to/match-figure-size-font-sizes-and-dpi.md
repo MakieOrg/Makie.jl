@@ -20,7 +20,7 @@ using Typst_jll
 
 # these are relative to 1 CSS px
 inch = 96
-pt = 4/3
+pt = 4 / 3
 cm = inch / 2.54
 
 f1 = Figure(size = (4inch, 3inch), fontsize = 12pt)
@@ -40,8 +40,8 @@ for (f, title) in zip([f1, f2, f3], titles)
     lines!(ax, data)
 end
 
-save("figure1.png", f1, px_per_unit = 100/inch)
-save("figure2.png", f2, px_per_unit = 300/inch)
+save("figure1.png", f1, px_per_unit = 100 / inch)
+save("figure2.png", f2, px_per_unit = 300 / inch)
 save("figure3.svg", f3)
 
 typst_code = """

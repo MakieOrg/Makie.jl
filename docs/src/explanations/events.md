@@ -404,7 +404,7 @@ In this example, we sample from the Scene `scene` for 10 seconds, at a rate of 1
 fps = 10
 record(scene, "test.mp4"; framerate = fps) do io
     for i = 1:100
-        sleep(1/fps)
+        sleep(1 / fps)
         recordframe!(io)
     end
 end
