@@ -29,6 +29,12 @@ end
 end
 
 @testset "zero-width dashed lines don't invalidate the Cairo context (#5946)" begin
+    # Only all-zero patterns are normalized away. Individual zero-length
+    # entries preserve the dash/gap phase and must not be filtered out.
+    @test CairoMakie.to_cairo_linestyle([0.0, 3.0, 6.0], 0.0) == Float64[]
+    @test CairoMakie.to_cairo_linestyle([0.0, 3.0], 2.0) == [6.0, 0.0]
+    @test CairoMakie.to_cairo_linestyle([0.0, 4.0, 4.0, 8.0, 12.0], 2.0) == [8.0, 0.0, 8.0, 8.0]
+
     redish(px) = Makie.red(px) > 0.8 && Makie.green(px) < 0.3 && Makie.blue(px) < 0.3
     blueish(px) = Makie.blue(px) > 0.8 && Makie.red(px) < 0.3 && Makie.green(px) < 0.3
 
