@@ -52,7 +52,7 @@ function demofigure()
         xticks = (1:6, labels),
         xlabel = "company",
         ylabel = "gain (\$)",
-        xticklabelrotation = pi/6)
+        xticklabelrotation = pi / 6)
     for i in 1:6
         data = randn(1)
         barplot!([i], data)

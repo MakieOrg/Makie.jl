@@ -47,7 +47,7 @@ Locally, WGLMakie should just work out of the box for Pluto/IJulia. However, if 
 begin
     using Bonito
     some_forwarded_port = 8080
-    Page(listen_url="0.0.0.0", listen_port=some_forwarded_port)
+    Page(listen_url = "0.0.0.0", listen_port = some_forwarded_port)
 end
 ```
 
@@ -78,7 +78,7 @@ WGLMakie shows a loading spinner while the scene is being initialized. By defaul
 To remove the spinner entirely, pass `nothing`:
 
 ```julia
-WGLMakie.activate!(; spinner=nothing)
+WGLMakie.activate!(; spinner = nothing)
 ```
 
 #### Styling the Default Spinner
@@ -89,13 +89,13 @@ The default `CircleSpinner` accepts several styling options:
 using WGLMakie
 # Customize the spinner's appearance
 spinner = WGLMakie.CircleSpinner(;
-    size=100,                                    # diameter in pixels
-    stroke=10,                                   # border width in pixels
-    color="red",                       # color of the spinning part
-    background_color="rgba(1, 0, 0, 0.9)",      # color of the background circle
-    duration=1                                  # rotation speed in seconds
+    size = 100,                                 # diameter in pixels
+    stroke = 10,                                # border width in pixels
+    color = "red",                              # color of the spinning part
+    background_color = "rgba(1, 0, 0, 0.9)",    # color of the background circle
+    duration = 1                                # rotation speed in seconds
 )
-WGLMakie.activate!(; spinner=spinner)
+WGLMakie.activate!(; spinner = spinner)
 ```
 
 #### Using a Custom Spinner
@@ -129,12 +129,12 @@ function Bonito.jsrender(session::Bonito.Session, spinner::TextSpinner)
             "font-size" => "14px",
         )
     )
-    return Bonito.jsrender(session, Bonito.DOM.div(container_styles, spinner.message; class="wglmakie-spinner"))
+    return Bonito.jsrender(session, Bonito.DOM.div(container_styles, spinner.message; class = "wglmakie-spinner"))
 end
 
 # Use the custom spinner
 custom_spinner = TextSpinner("Loading visualization...", "rgba(0, 0, 0, 0.7)")
-WGLMakie.activate!(; spinner=custom_spinner)
+WGLMakie.activate!(; spinner = custom_spinner)
 ```
 
 Note: The `wglmakie-spinner` class is required as WGLMakie uses it to find and remove the spinner once the scene is fully loaded.
@@ -171,8 +171,8 @@ WGLMakie.activate!(; use_html_widgets = true)
 
 fig = Figure()
 ax = Axis(fig[1, 1])
-sl = Makie.Slider(fig[2, 1], range = 0:0.1:10, startvalue = 5, tellwidth=false)
-btn = Makie.Button(fig[3, 1], label = "Click me", tellwidth=false)
+sl = Makie.Slider(fig[2, 1], range = 0:0.1:10, startvalue = 5, tellwidth = false)
+btn = Makie.Button(fig[3, 1], label = "Click me", tellwidth = false)
 x = 0:10
 lines!(ax, x, map(y -> sin.(y .* x), sl.value))
 fig # Will get rendered with HTML widgets
@@ -182,7 +182,7 @@ You can also use this locally in a Bonito app:
 
 ```julia
 App() do
-    DOM.div(WGLMakie.WithConfig(fig; use_html_widget=true))
+    DOM.div(WGLMakie.WithConfig(fig; use_html_widget = true))
 end
 ```
 
@@ -207,7 +207,7 @@ using Bonito, Markdown
 Page() # for Franklin, you still need to configure
 WGLMakie.activate!()
 Makie.inline!(true) # Make sure to inline plots into Documenter output!
-scatter(1:4, color=1:4)
+scatter(1:4, color = 1:4)
 ```
 
 As you can see, the output is completely static, because we don't have a running Julia server, as would be the case with e.g. Pluto.
@@ -218,12 +218,12 @@ As you can see, the interactivity already keeps working for 3D:
 N = 60
 function xy_data(x, y)
     r = sqrt(x^2 + y^2)
-    r == 0.0 ? 1f0 : (sin(r)/r)
+    r == 0.0 ? 1f0 : (sin(r) / r)
 end
 l = range(-10, stop = 10, length = N)
 z = Float32[xy_data(x, y) for x in l, y in l]
 surface(
-    -1..1, -1..1, z,
+    -1 .. 1, -1 .. 1, z,
     colormap = :Spectral
 )
 ```
@@ -259,9 +259,9 @@ App() do session::Session
     end
     fig = Figure()
     ax, cplot = contour(fig[1, 1], volume)
-    rectplot = linesegments!(ax, Rect(-1, -1, 12, 12), linewidth=2, color=:red)
+    rectplot = linesegments!(ax, Rect(-1, -1, 12, 12), linewidth = 2, color = :red)
     on(index_slider) do idx
-        translate!(rectplot, 0,0,idx)
+        translate!(rectplot, 0, 0, idx)
     end
     heatmap(fig[1, 2], slice)
     slider = DOM.div("z-index: ", index_slider, index_slider.value)
@@ -376,7 +376,7 @@ This means, we actually need to use `Bonito.App` to return a `DOM` object:
 
 ```@example wglmakie
 App() do session
-    f, ax, pl = scatter(1:4, markersize=100, color=Float32[0.3, 0.4, 0.5, 0.6])
+    f, ax, pl = scatter(1:4, markersize = 100, color = Float32[0.3, 0.4, 0.5, 0.6])
     custom_info = ["a", "b", "c", "d"]
     on_click_callback = js"""(plot, index) => {
         // the plot object is currently just the raw THREEJS mesh
@@ -396,7 +396,7 @@ App() do session
     """
 
     # ToolTip(figurelike, js_callback; plots=plots_you_want_to_hover)
-    tooltip = WGLMakie.ToolTip(f, on_click_callback; plots=pl)
+    tooltip = WGLMakie.ToolTip(f, on_click_callback; plots = pl)
     return DOM.div(f, tooltip)
 end
 ```
@@ -406,7 +406,7 @@ with no custom CSS:
 
 ```julia
 App() do session
-    f, ax, pl = scatter(1:4, markersize=20, color=Float32[0.3, 0.4, 0.5, 0.6])
+    f, ax, pl = scatter(1:4, markersize = 20, color = Float32[0.3, 0.4, 0.5, 0.6])
     cb = js"""(plot, index) => {
         const a = plot.geometry.attributes.wgl_positions;
         const i = index * a.itemSize;
@@ -414,8 +414,8 @@ App() do session
         if (a.itemSize > 2) s += `\nz: ${a.array[i+2].toFixed(3)}`;
         return s;
     }"""
-    tooltip = WGLMakie.ToolTip(f, cb; plots=pl,
-                               class="datainspector-popup", css=WGLMakie.DATAINSPECTOR_CSS)
+    tooltip = WGLMakie.ToolTip(f, cb; plots = pl,
+                               class = "datainspector-popup", css = WGLMakie.DATAINSPECTOR_CSS)
     return DOM.div(f, tooltip)
 end
 ```
@@ -426,7 +426,7 @@ square white box instead (your stylesheet must style both the class and its .sho
 
 ```@example wglmakie
 App() do session
-    f, ax, pl = scatter(1:4, markersize=20, color=Float32[0.3, 0.4, 0.5, 0.6])
+    f, ax, pl = scatter(1:4, markersize = 20, color = Float32[0.3, 0.4, 0.5, 0.6])
     style = DOM.style("""
         .mytip {
             position: absolute; display: none;
@@ -437,7 +437,7 @@ App() do session
         .mytip.show { display: block; }
     """)
     cb = js"""(plot, index) => "point " + index"""
-    tooltip = WGLMakie.ToolTip(f, cb; plots=pl, class="mytip", css=style)
+    tooltip = WGLMakie.ToolTip(f, cb; plots = pl, class = "mytip", css = style)
     return DOM.div(f, tooltip)
 end
 ```
@@ -455,7 +455,7 @@ Bonito also offers the `Styles` type, which allows to define whole stylesheets a
 That's how Bonito creates styleable components:
 
 ```julia
-Rows(args...) = DOM.div(args..., style=Styles(
+Rows(args...) = DOM.div(args..., style = Styles(
     "display" => "grid",
     "grid-template-rows" => "fr",
     "grid-template-columns" => "repeat($(length(args)), fr)",
@@ -471,7 +471,7 @@ using Bonito
 
 App() do session::Session
     hue_slider = Slider(0:360)
-    color_swatch = DOM.div(class="h-6 w-6 p-2 m-2 rounded shadow")
+    color_swatch = DOM.div(class = "h-6 w-6 p-2 m-2 rounded shadow")
     onjs(session, hue_slider.value, js"""function (hue){
         $(color_swatch).style.backgroundColor = "hsl(" + hue + ",60%,50%)"
     }""")
@@ -486,13 +486,13 @@ using Markdown
 
 App() do session::Session
     # We can now use this wherever we want:
-    fig = Figure(size=(300, 300))
-    contour(fig[1,1], rand(4,4))
+    fig = Figure(size = (300, 300))
+    contour(fig[1, 1], rand(4, 4))
     card = Card(Grid(
-        Centered(DOM.h1("Hello"); style=Styles("grid-column" => "1 / 3")),
-        StylableSlider(1:100; style=Styles("grid-column" => "1 / 3")),
-        DOM.img(src="https://julialang.org/assets/infra/logo.svg"),
-        fig; columns="1fr 1fr", justify_items="stretch"
+        Centered(DOM.h1("Hello"); style = Styles("grid-column" => "1 / 3")),
+        StylableSlider(1:100; style = Styles("grid-column" => "1 / 3")),
+        DOM.img(src = "https://julialang.org/assets/infra/logo.svg"),
+        fig; columns = "1fr 1fr", justify_items = "stretch"
     ))
     # Markdown creates a DOM as well, and you can interpolate
     # arbitrary jsrender'able elements in there:
@@ -518,18 +518,18 @@ open("index.html", "w") do io
         </head>
         <body>
     """)
-    Page(exportable=true, offline=true)
+    Page(exportable = true, offline = true)
     # Then, you can just inline plots or whatever you want :)
     # Of course it would make more sense to put this into a single app
     app = App() do
-        C(x;kw...) = Card(x; height="fit-content", width="fit-content", kw...)
-        figure = (; size=(300, 300))
+        C(x; kw...) = Card(x; height = "fit-content", width = "fit-content", kw...)
+        figure = (; size = (300, 300))
         f1 = scatter(1:4; figure)
         f2 = mesh(load(assetpath("brain.stl")); figure)
         C(DOM.div(
             Bonito.StylableSlider(1:100),
             Row(C(f1), C(f2))
-        ); padding="30px", margin="15px")
+        ); padding = "30px", margin = "15px")
     end
     show(io, MIME"text/html"(), app)
     # or anything else from Bonito, or that can be displayed as html:

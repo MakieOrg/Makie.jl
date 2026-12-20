@@ -289,10 +289,10 @@ function plot_part!(scene, parent, name::String)
         translate!(child, -ptrans.translation[])
     end
     # plot the part with transformation & color
-    return mesh!(scene, m; color=color, transformation=child)
+    return mesh!(scene, m; color = color, transformation = child)
 end
 
-function plot_lego_figure(s, floor=true)
+function plot_lego_figure(s, floor = true)
     # Plot hierarchical mesh and put all parts into a dictionary
     figure = Dict()
     figure["torso"] = plot_part!(s, s, "torso")
@@ -309,7 +309,7 @@ function plot_lego_figure(s, floor=true)
     # lift the little guy up
     translate!(figure["torso"], 0, 0, 20)
     # add some floor
-    floor && mesh!(s, Rect3f(Vec3f(-400, -400, -2), Vec3f(800, 800, 2)), color=:white)
+    floor && mesh!(s, Rect3f(Vec3f(-400, -400, -2), Vec3f(800, 800, 2)), color = :white)
     return figure
 end
 
@@ -319,15 +319,15 @@ end
 
 using RPRMakie
 # iterate rendering 200 times, to get less noise and more light
-RPRMakie.activate!(iterations=200)
+RPRMakie.activate!(iterations = 200)
 
 radiance = 50000
 # Note, that only RPRMakie supports `EnvironmentLight` so far
 lights = [
     EnvironmentLight(1.5, rotl90(load(assetpath("sunflowers_1k.hdr"))')),
-    PointLight(Vec3f(50, 0, 200), RGBf(radiance, radiance, radiance*1.1)),
+    PointLight(Vec3f(50, 0, 200), RGBf(radiance, radiance, radiance * 1.1)),
 ]
-s = Scene(size=(500, 500), lights=lights)
+s = Scene(size = (500, 500), lights = lights)
 cam3d!(s)
 c = cameracontrols(s)
 c.near[] = 5
@@ -335,7 +335,7 @@ c.far[] = 1000
 update_cam!(s, c, Vec3f(100, 30, 80), Vec3f(0, 0, -10))
 figure = plot_lego_figure(s)
 
-rot_joints_by = 0.25*pi
+rot_joints_by = 0.25 * pi
 total_translation = 50
 animation_strides = 10
 
