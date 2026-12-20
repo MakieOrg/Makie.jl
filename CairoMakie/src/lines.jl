@@ -337,7 +337,7 @@ function draw_multi_segments(ctx, positions, colors, linewidths, dash)
         Cairo.line_to(ctx, positions[i + 1]...)
         Cairo.set_line_width(ctx, lw)
 
-        !isnothing(dash) && Cairo.set_dash(ctx, dash .* lw)
+        !isnothing(dash) && Cairo.set_dash(ctx, to_cairo_dash_pattern(dash .* lw))
         c1 = sv_getindex(colors, i)
         c2 = sv_getindex(colors, i + 1)
         # we can avoid the more expensive gradient if the colors are the same
@@ -389,7 +389,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                 # and this is prev_continued, so set source and stroke to finish previous line
                 (prev_position ≈ start) && Cairo.close_path(ctx)
                 Cairo.set_line_width(ctx, this_linewidth)
-                !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
+                !isnothing(dash) && Cairo.set_dash(ctx, to_cairo_dash_pattern(dash .* this_linewidth))
                 Cairo.set_source_rgba(ctx, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
                 Cairo.stroke(ctx)
             else
@@ -418,7 +418,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                         # this is the last element so stroke this
                         (this_position ≈ start) && Cairo.close_path(ctx)
                         Cairo.set_line_width(ctx, this_linewidth)
-                        !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
+                        !isnothing(dash) && Cairo.set_dash(ctx, to_cairo_dash_pattern(dash .* this_linewidth))
                         Cairo.set_source_rgba(ctx, red(this_color), green(this_color), blue(this_color), alpha(this_color))
                         Cairo.stroke(ctx)
                     end
@@ -430,7 +430,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
 
                 # finish previous line segment
                 Cairo.set_line_width(ctx, prev_linewidth)
-                !isnothing(dash) && Cairo.set_dash(ctx, dash .* prev_linewidth)
+                !isnothing(dash) && Cairo.set_dash(ctx, to_cairo_dash_pattern(dash .* prev_linewidth))
                 Cairo.set_source_rgba(ctx, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
                 Cairo.stroke(ctx)
 
@@ -441,7 +441,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                     # create gradient pattern and stroke
                     Cairo.move_to(ctx, prev_position...)
                     Cairo.line_to(ctx, this_position...)
-                    !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
+                    !isnothing(dash) && Cairo.set_dash(ctx, to_cairo_dash_pattern(dash .* this_linewidth))
                     Cairo.set_line_width(ctx, this_linewidth)
 
                     pat = Cairo.pattern_create_linear(prev_position..., this_position...)
