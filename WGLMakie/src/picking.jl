@@ -158,6 +158,8 @@ struct ToolTip
             class = "popup",
             css = POPUP_CSS,
         )
+        trigger in (:click, :hover) ||
+            throw(ArgumentError("trigger must be :click or :hover, got $(repr(trigger))"))
         scene = Makie.get_scene(figlike)
         if isnothing(plots)
             plots = scene.plots

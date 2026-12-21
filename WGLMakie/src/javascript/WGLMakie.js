@@ -1159,9 +1159,16 @@ export function register_popup(popup, scene, plots_to_pick, callback, options = 
     }
 
     if (trigger === "hover") {
+        // The popup follows the cursor, so it must not take the mouse events:
+        // otherwise moving onto it fires canvas mouseleave, which hides it again.
+        popup.style.pointerEvents = "none";
         let pending = null, pressed = false, scheduled = false;
-        canvas.addEventListener("mousedown", () => { pressed = true; popup.classList.remove("show"); });
-        window.addEventListener("mouseup",   () => { pressed = false; });
+        canvas.addEventListener("mousedown", () => {
+            pressed = true;
+            popup.classList.remove("show");
+            // Registered per press, so no window listener outlives the canvas
+            window.addEventListener("mouseup", () => { pressed = false; }, { once: true });
+        });
         canvas.addEventListener("mouseleave", () => { pending = null; popup.classList.remove("show"); });
         canvas.addEventListener("mousemove", (e) => {
             pending = e;

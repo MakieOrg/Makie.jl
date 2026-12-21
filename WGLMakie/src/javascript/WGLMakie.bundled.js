@@ -25547,13 +25547,16 @@ function register_popup(popup, scene, plots_to_pick, callback, options = {}) {
         }
     }
     if (trigger === "hover") {
+        popup.style.pointerEvents = "none";
         let pending = null, pressed = false, scheduled = false;
         canvas.addEventListener("mousedown", ()=>{
             pressed = true;
             popup.classList.remove("show");
-        });
-        window.addEventListener("mouseup", ()=>{
-            pressed = false;
+            window.addEventListener("mouseup", ()=>{
+                pressed = false;
+            }, {
+                once: true
+            });
         });
         canvas.addEventListener("mouseleave", ()=>{
             pending = null;

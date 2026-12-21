@@ -594,5 +594,7 @@ using ElectronCall, WGLMakie, Bonito, Test
         @test tt_custom.trigger === :hover
         @test tt_custom.range == 15
         @test tt_custom.class == "custom-tooltip"
+
+        @test_throws ArgumentError WGLMakie.ToolTip(fig, js"(plot, index) => ''", trigger = :hovr)
     end
 end
