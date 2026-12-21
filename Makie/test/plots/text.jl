@@ -564,6 +564,21 @@ end
     end
 end
 
+@testset "LaTeX parts follow the text plot" begin
+    f = Figure()
+    ax = Axis(f[1, 1]; xscale = log10)
+    @testset "space = $space" for space in (:data, :pixel)
+        tp = text!(ax, 1, 1; text = L"\frac{a}{b}", space)
+        # recreates the plots of the LaTeX parts
+        tp.text[] = "plain"
+        tp.text[] = L"\sqrt{x}"
+        translate!(tp, 7, 0, 3)
+        part = only(only(p for p in tp.plots if p isa PlotList).plots)
+        @test part.transformation.parent_model[] == tp.transformation.model[]
+        @test part.transformation.transform_func[] === identity
+    end
+end
+
 @testset "align validation" begin
     @test_throws "Text align must be a two-element tuple, got :center" text(1, 2, align = :center)
     @test_throws "Vertical text align must be a Real or :top, :bottom, :center, :baseline. Got :centr" text(1, 2, align = (1, :centr))

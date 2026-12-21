@@ -160,19 +160,16 @@ Base.@nospecializeinfer function handle_transformation!(plot::Plot, parent::Scen
         if t_user in (:automatic, :inherit)
 
             if is_space_compatible(plot, parent) || (t_user === :inherit)
-                obsfunc = connect!(transformation(parent), transformation(plot))
-                append!(plot.lifetime, obsfunc)
+                connect!(transformation(parent), transformation(plot))
             end
 
             # Connect only transform_func
         elseif t_user === :inherit_transform_func
-            obsfunc = connect!(transformation(parent), transformation(plot), connect_model = false)
-            append!(plot.lifetime, obsfunc)
+            connect!(transformation(parent), transformation(plot), connect_model = false)
 
             # Connect only model
         elseif t_user === :inherit_model
-            obsfunc = connect!(transformation(parent), transformation(plot), connect_func = false)
-            append!(plot.lifetime, obsfunc)
+            connect!(transformation(parent), transformation(plot), connect_func = false)
 
             # Keep child transform disconnected
         elseif t_user === :nothing
@@ -180,8 +177,7 @@ Base.@nospecializeinfer function handle_transformation!(plot::Plot, parent::Scen
         else
             @error("$t_user is not a valid input for `transformation`. Defaulting to `:automatic`.")
             if is_space_compatible(plot, parent)
-                obsfunc = connect!(transformation(parent), transformation(plot))
-                append!(plot.lifetime, obsfunc)
+                connect!(transformation(parent), transformation(plot))
             end
         end
     end

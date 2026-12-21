@@ -998,6 +998,9 @@ function listener_dict(s::Scene)
     iterate_observable_fields(s.camera) do fieldname, field
         d["camera:$fieldname"] = copy_listeners(field)
     end
+    iterate_observable_fields(s.transformation) do fieldname, field
+        d["transformation:$fieldname"] = copy_listeners(field)
+    end
     iterate_attributes(s.theme) do prefix, obs
         d["theme:$prefix"] = copy_listeners(obs)
     end

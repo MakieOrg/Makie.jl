@@ -398,7 +398,7 @@ function Scene(
         camera = nothing,
         visible = true,
         camera_controls = parent.camera_controls,
-        transformation = nothing,
+        transformation = Transformation(parent),
         kw...
     )
 
@@ -413,12 +413,6 @@ function Scene(
         Observable(Rect2i(0, 0, 0, 0); ignore_equal_values = true)
     end
     lifetime = Observables.ObservableLifetime()
-    if isnothing(transformation)
-        # Inherit the parent's transformation. The listeners on the parent are
-        # part of the scene's lifetime, so `empty!(scene)` releases them.
-        transformation = Transformation()
-        append!(lifetime, connect!(parent.transformation, transformation))
-    end
     _visible = Observable(true)
     if visible isa Union{Computed, Observable}
         on(lifetime, visible; update = true) do v
@@ -633,6 +627,7 @@ function Base.empty!(scene::Scene; reset_theme = true)
     disconnect!(scene.camera)
     scene.camera_controls = EmptyCamera()
 
+    disconnect!(scene.transformation)
     for fieldname in (:rotation, :translation, :scale, :transform_func, :model)
         Observables.clear(getfield(scene.transformation, fieldname))
     end
@@ -742,8 +737,7 @@ function move_to!(plot::Plot, scene::Scene)
     # disoconnect!() + register_computation!() is not enough
 
     if is_space_compatible(plot, scene)
-        obsfunc = connect!(transformation(scene), transformation(plot))
-        append!(plot.lifetime, obsfunc)
+        connect!(transformation(scene), transformation(plot))
     end
     for screen in root(scene).current_screens
         if supports_move_to(screen)

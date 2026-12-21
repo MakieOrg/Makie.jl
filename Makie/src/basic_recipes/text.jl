@@ -729,12 +729,6 @@ end
 function add_text_specs!(plot)
     register_markerspace_positions!(plot)
 
-    # One shared transformation for all spec children. Their placement flows through
-    # the `model` keyword, which shuts off the transformation's model sync, so this
-    # only carries what else a transformation provides: the z value CairoMakie sorts
-    # drawing by, inherited from the text plot, and an identity transform_func.
-    spec_transformation = Transformation(plot; transform_func = identity)
-
     map!(
         plot.attributes,
         [
@@ -750,10 +744,12 @@ function add_text_specs!(plot)
         return map(specs, spec_models, block_indices) do spec, spec_model, bidx
             kw = copy(spec.kwargs)
             # placement goes through `model` rather than the spec's arguments, so any
-            # plot type works as a spec; `transformation = :nothing` keeps the child's
-            # transformation from overwriting it
+            # plot type works as a spec. The `model` keyword shuts off the transformation's
+            # model sync, so the transformation only carries what else it provides: the z
+            # value CairoMakie sorts drawing by, inherited from the text plot, and an
+            # identity transform_func.
             kw[:model] = translationmatrix(to_ndim(Vec3d, ms_positions[bidx], 0)) * spec_model
-            kw[:transformation] = spec_transformation
+            kw[:transformation] = :inherit_model
             # rotate scatter-like markers with the block instead of billboarding them
             if has_flat_key(documented_attributes(plottype(spec)), :transform_marker)
                 get!(kw, :transform_marker, true)
@@ -770,7 +766,8 @@ function add_text_specs!(plot)
             return PlotSpec(spec.type, spec.args...; kw...)
         end
     end
-    return plotlist!(plot, plot._placed_text_specs)
+    # follow the text plot in every space, so that the spec children inherit its model
+    return plotlist!(plot, plot._placed_text_specs; transformation = :inherit)
 end
 
 ################################################################################

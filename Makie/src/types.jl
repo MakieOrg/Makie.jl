@@ -399,6 +399,8 @@ struct Transformation <: Transformable
     parent_model::Observable{Mat4d}
     # data conversion observable, for e.g. log / log10 etc
     transform_func::Observable{Any}
+    # Listeners `connect!` registers on the parent, released by `free`
+    parent_listeners::Vector{ObserverFunction}
 
     function Transformation(translation, scale, rotation, transform_func, origin = Vec3d(0))
         translation_o = convert(Observable{Vec3d}, translation)
@@ -413,7 +415,8 @@ struct Transformation <: Transformable
         transform_func_o = convert(Observable{Any}, transform_func)
         return new(
             RefValue{Transformation}(),
-            translation_o, scale_o, rotation_o, origin_o, model, parent_model, transform_func_o
+            translation_o, scale_o, rotation_o, origin_o, model, parent_model, transform_func_o,
+            ObserverFunction[]
         )
     end
 end

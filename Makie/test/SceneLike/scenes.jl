@@ -130,6 +130,39 @@ end
     @test all(abs.(minimum(clip)) .< 2^31)                  # and stays in range
 end
 
+@testset "Transformation parent listeners" begin
+    nlisteners(t) = length(Observables.listeners(t.model)) + length(Observables.listeners(t.transform_func))
+    parent = Scene()
+    n = nlisteners(parent.transformation)
+
+    delete!(Scene(parent))
+    @test nlisteners(parent.transformation) == n
+    # a transformation made by the user is released with the scene or plot holding it
+    delete!(Scene(parent; transformation = Transformation(parent)))
+    @test nlisteners(parent.transformation) == n
+    p = scatter!(parent, rand(Point2f, 3); transformation = Transformation(parent))
+    delete!(parent, p)
+    @test nlisteners(parent.transformation) == n
+
+    # connecting again replaces the listeners on the previous parent
+    t = Transformation()
+    connect!(parent.transformation, t)
+    connect!(parent.transformation, t)
+    @test nlisteners(parent.transformation) == n + 2
+    other = Scene()
+    connect!(other.transformation, t)
+    @test nlisteners(parent.transformation) == n
+    translate!(other, 1, 2, 3)
+    translate!(parent, 4, 5, 6)
+    @test t.parent_model[] == Makie.translationmatrix(Vec3d(1, 2, 3))
+
+    # `empty!` removes the scene from its parent, and with it the listeners on the parent
+    child = Scene(parent)
+    @test nlisteners(parent.transformation) == n + 2
+    empty!(child)
+    @test nlisteners(parent.transformation) == n
+end
+
 @testset "onplot" begin
     scene = Scene()
     p = scatter!(scene, rand(10))
