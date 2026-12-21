@@ -109,9 +109,12 @@ function initialize_block!(leg::Legend; entrygroups)
             GridLayoutBase.remove_from_gridlayout!(grid.content[i])
         end
 
+        titlevisible = leg.titlevisible[]
+
         # loop through groups
         for g in 1:length(entry_groups[])
-            title = titletexts[g]
+            # hidden titles are left out of the grid so that they don't take up space
+            title = titlevisible ? titletexts[g] : nothing
             etexts = entrytexts[g]
             erects = entryrects[g]
             eshades = entryshades[g]
@@ -149,6 +152,8 @@ function initialize_block!(leg::Legend; entrygroups)
             end
         end
 
+        # Without titles, `trim!` deletes every title row or column together with the
+        # gap before it, so the gaps after them have to be group gaps as well.
         for r in 1:(nrows(grid) - 1)
             if leg.orientation[] === :horizontal
                 if leg.titleposition[] === :left
@@ -160,14 +165,14 @@ function initialize_block!(leg::Legend; entrygroups)
                 if leg.titleposition[] === :left
                     rowgap!(grid, r, leg.groupgap[])
                 elseif leg.titleposition[] === :top
-                    rowgap!(grid, r, r % 2 == 1 ? leg.titlegap[] : leg.groupgap[])
+                    rowgap!(grid, r, titlevisible && r % 2 == 1 ? leg.titlegap[] : leg.groupgap[])
                 end
             end
         end
         for c in 1:(ncols(grid) - 1)
             if leg.orientation[] === :horizontal
                 if leg.titleposition[] === :left
-                    colgap!(grid, c, c % 2 == 1 ? leg.titlegap[] : leg.groupgap[])
+                    colgap!(grid, c, titlevisible && c % 2 == 1 ? leg.titlegap[] : leg.groupgap[])
                 elseif leg.titleposition[] === :top
                     colgap!(grid, c, leg.groupgap[])
                 end
@@ -278,7 +283,8 @@ function initialize_block!(leg::Legend; entrygroups)
                 push!(
                     titletexts, Label(
                         scene, text = title, font = leg.titlefont, color = leg.titlecolor,
-                        fontsize = leg.titlesize, halign = leg.titlehalign, valign = leg.titlevalign
+                        fontsize = leg.titlesize, halign = leg.titlehalign, valign = leg.titlevalign,
+                        visible = leg.titlevisible
                     )
                 )
             end

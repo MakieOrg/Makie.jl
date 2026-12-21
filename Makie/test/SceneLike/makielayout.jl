@@ -908,6 +908,66 @@ end
     @test length.(last.(groups)) == [2, 3]
 end
 
+@testset "Legend titlevisible" begin
+    # issue #5488
+    contentgroups = [[LineElement(), MarkerElement(marker = :circle)], [PolyElement()], [LineElement()]]
+    labelgroups = [["a", "b"], ["c"], ["d"]]
+    autosize(leg) = leg.layoutobservables.autosize[]
+    function title_visibilities(leg)
+        textplots = [p for s in leg.scene.children for p in s.plots if p isa Makie.Text]
+        return [p.visible[] for p in textplots if startswith(only(p.text[]), "Title")]
+    end
+
+    @testset "$orientation, titles $titleposition, $titles" for orientation in (:vertical, :horizontal),
+            titleposition in (:top, :left),
+            titles in (
+                ["Title 1"], ["Title 1", "Title 2", "Title 3"],
+                [nothing, "Title 2", "Title 3"], ["Title 1", nothing, "Title 3"],
+            )
+
+        n = length(titles)
+        n_titles = count(!isnothing, titles)
+        f = Figure()
+        make_legend(titles; kwargs...) = Legend(
+            f[1, 1], contentgroups[1:n], labelgroups[1:n], titles;
+            orientation, titleposition, groupgap = 16, kwargs...
+        )
+        # Without titles and with titlegap == groupgap, only the entries and the gaps
+        # between groups contribute to the size
+        untitled_size = autosize(make_legend(fill(nothing, n), titlegap = 16))
+
+        leg = make_legend(titles, titlegap = 8)
+        titled_size = autosize(leg)
+        @test title_visibilities(leg) == fill(true, n_titles)
+        @test titled_size != untitled_size
+
+        leg.titlevisible = false
+        @test title_visibilities(leg) == fill(false, n_titles)
+        @test autosize(leg) == untitled_size
+        # titles that are recreated stay hidden
+        notify(leg.entrygroups)
+        @test title_visibilities(leg) == fill(false, n_titles)
+        @test autosize(leg) == untitled_size
+
+        leg.titlevisible = true
+        @test title_visibilities(leg) == fill(true, n_titles)
+        @test autosize(leg) == titled_size
+
+        leg = make_legend(titles, titlegap = 8, titlevisible = false)
+        @test title_visibilities(leg) == fill(false, n_titles)
+        @test autosize(leg) == untitled_size
+        leg.titlevisible = true
+        @test title_visibilities(leg) == fill(true, n_titles)
+        @test autosize(leg) == titled_size
+    end
+
+    ax = Axis(Figure()[1, 1])
+    lines!(ax, 1:3, label = "a")
+    leg = axislegend(ax, "Title", titlevisible = false)
+    @test title_visibilities(leg) == [false]
+    @test autosize(leg) == autosize(axislegend(ax))
+end
+
 @testset "Legend data gathering" begin
     function make_fig(plot_func, args...)
         f = Figure()
