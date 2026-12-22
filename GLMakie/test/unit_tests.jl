@@ -6,6 +6,15 @@ function project_sp(scene, point)
     return point_px .+ offset
 end
 
+"""Read the native window title through the GLFW function not exposed by GLFW.jl."""
+function window_title(screen::GLMakie.Screen)
+    title = ccall(
+        (:glfwGetWindowTitle, GLMakie.GLFW.libglfw), Cstring,
+        (Ptr{Cvoid},), screen.glscreen.handle
+    )
+    return unsafe_string(title)
+end
+
 @testset "shader cache" begin
     GLMakie.closeall()
     screen = display(GLMakie.Screen(visible = false), Figure())
@@ -141,6 +150,82 @@ end
         scatter_plot_idx = filter(pi -> pi[1] isa Scatter, picks)
         @test Set(last.(scatter_plot_idx)) == Set(99991:99998)
         GLMakie.destroy!(screen)
+    end
+end
+
+@testset "Automatic window numbering" begin
+    @testset "Window reuse" begin
+        GLMakie.closeall()
+        fig = Figure(size = (100, 100))
+        screen = display(fig, pause_renderloop = true)
+        @test window_title(screen) == "Makie: Figure 1"
+        @test screen.config.title isa Makie.Automatic
+        display(screen, fig)
+        @test window_title(screen) == "Makie: Figure 1"
+
+        # The singleton window keeps its number when showing another figure
+        screen2 = display(Figure(size = (100, 100)), pause_renderloop = true)
+        @test screen2 === screen
+        @test window_title(screen2) == "Makie: Figure 1"
+
+        screen3 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen3) == "Makie: Figure 2"
+        screen4 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen4) == "Makie: Figure 3"
+
+        # Closing a window releases its number; new windows continue after the highest open one
+        close(screen3)
+        screen5 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen5) == "Makie: Figure 4"
+        close(screen4)
+        close(screen5)
+        screen6 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen6) == "Makie: Figure 2"
+
+        GLMakie.closeall()
+        screen = display(fig, pause_renderloop = true)
+        @test window_title(screen) == "Makie: Figure 1"
+        GLMakie.closeall()
+    end
+
+    @testset "Custom titles" begin
+        GLMakie.closeall()
+        fig = Figure(size = (100, 100))
+        screen = display(GLMakie.Screen(title = "Custom title", start_renderloop = false), fig)
+        @test window_title(screen) == "Custom title"
+        GLMakie.set_title!(screen, "Manual title")
+        display(screen, fig)
+        @test window_title(screen) == "Manual title"
+        screen2 = display(fig, title = "Keyword title", pause_renderloop = true)
+        @test screen2 === screen
+        @test window_title(screen2) == "Keyword title"
+        display(fig, title = Makie.automatic, pause_renderloop = true)
+        @test window_title(screen) == "Makie: Figure 1"
+        GLMakie.closeall()
+    end
+
+    @testset "Offscreen rendering" begin
+        GLMakie.closeall()
+        screen = GLMakie.Screen(visible = false, start_renderloop = false)
+        @test window_title(screen) == "Makie"
+        @test screen.window_number == 0
+        close(screen)
+
+        fig = Figure(size = (100, 100))
+        Makie.colorbuffer(fig)
+        mktempdir() do path
+            save(joinpath(path, "unseen.png"), fig)
+        end
+        @test all(s -> s.window_number == 0, GLMakie.ALL_SCREENS)
+
+        fig2 = Figure(size = (100, 100))
+        screen = display(fig2, pause_renderloop = true)
+        @test window_title(screen) == "Makie: Figure 1"
+        mktempdir() do path
+            save(joinpath(path, "displayed.png"), fig2)
+        end
+        @test window_title(screen) == "Makie: Figure 1"
+        GLMakie.closeall()
     end
 end
 

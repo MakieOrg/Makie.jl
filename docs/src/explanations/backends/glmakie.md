@@ -55,6 +55,16 @@ you may want to explicitly set `px_per_unit = 1` when saving figures to ensure c
 of results.
 
 
+#### Window Titles
+
+By default, GLMakie titles visible windows `Makie: Figure 1`, `Makie: Figure 2`, and so on.
+A new window gets one more than the highest number among open windows.
+
+Set a custom title with `display(fig; title = "My plot")`, or use
+`display(GLMakie.Screen(title = "My plot"), fig)` when opening a separate window.
+To set a title for subsequent displays, use `GLMakie.activate!(title = "My plot")`.
+Restore automatic titles with `GLMakie.activate!(title = Makie.automatic)`.
+
 #### Multiple Windows
 
 GLMakie has experimental support for displaying multiple independent figures (or scenes). To open a new window, use `display(GLMakie.Screen(), figure_or_scene)`. To close all windows, use `GLMakie.closeall()`.

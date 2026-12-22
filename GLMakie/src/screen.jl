@@ -23,7 +23,7 @@ function renderloop end
 * `float = false`: Whether the window should float above other windows.
 * `focus_on_show = false`: If `true`, focuses the window when newly opened.
 * `decorated = true`: Whether or not to show window decorations.
-* `title::String = "Makie"`: Sets the window title.
+* `title = automatic`: Titles visible windows "Makie: Figure 1", "Makie: Figure 2", etc. Pass a string to set a custom window title.
 * `fullscreen = false`: Whether to start the window in fullscreen mode.
 * `debugging = false`: If `true`, starts the GLFW.Window/OpenGL context with debug output.
 * `monitor::Union{Nothing, GLFW.Monitor} = nothing`: Sets the monitor on which the window should be opened. If set to `nothing`, GLFW will decide which monitor to use.
@@ -52,7 +52,7 @@ mutable struct ScreenConfig
     float::Bool
     focus_on_show::Bool
     decorated::Bool
-    title::String
+    title::Union{Makie.Automatic, String}
     fullscreen::Bool
     debugging::Bool
     monitor::Union{Nothing, GLFW.Monitor}
@@ -79,7 +79,7 @@ mutable struct ScreenConfig
             float::Bool,
             focus_on_show::Bool,
             decorated::Bool,
-            title::AbstractString,
+            title::Union{Makie.Automatic, AbstractString},
             fullscreen::Bool,
             debugging::Bool,
             monitor::Union{Nothing, GLFW.Monitor},
@@ -190,6 +190,8 @@ mutable struct Screen{GLWindow} <: MakieScreen
     close_after_renderloop::Bool
     # To trigger rerenders that aren't related to an existing renderobject.
     requires_update::Bool
+    # Number shown in automatic window titles, 0 if not assigned
+    window_number::Int
 
     function Screen(
             glscreen::GLWindow,
@@ -216,7 +218,7 @@ mutable struct Screen{GLWindow} <: MakieScreen
             Observable(0.0f0), screen2scene,
             screens, renderlist, postprocessors, cache, cache2plot,
             Matrix{RGB{N0f8}}(undef, s), Observable(Makie.UnknownTickState),
-            Observable(true), Observable(0.0f0), nothing, reuse, true, false
+            Observable(true), Observable(0.0f0), nothing, reuse, true, false, 0
         )
         push!(ALL_SCREENS, screen) # track all created screens
         return screen
@@ -364,6 +366,28 @@ end
 
 const SINGLETON_SCREEN = Screen[]
 
+"""
+    update_window_title!(screen, config = screen.config)
+
+Apply the configured title. Visible windows with an automatic title are numbered like
+in matplotlib: one more than the highest number among open windows.
+"""
+function update_window_title!(screen::Screen, config::ScreenConfig = screen.config)
+    screen.owns_glscreen || return
+    title = if !(config.title isa Makie.Automatic)
+        config.title
+    elseif config.visible
+        if screen.window_number == 0
+            screen.window_number = maximum(s -> s.window_number, ALL_SCREENS; init = 0) + 1
+        end
+        "Makie: Figure $(screen.window_number)"
+    else
+        "Makie"
+    end
+    GLFW.SetWindowTitle(screen.glscreen, title)
+    return
+end
+
 function singleton_screen(debugging::Bool)
     if !isempty(SINGLETON_SCREEN)
         if GLAbstraction.context_alive(SINGLETON_SCREEN[1].glscreen)
@@ -403,7 +427,7 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
         gl_switch_context!(glw)
         GLFW.SetWindowAttrib(glw, GLFW.FOCUS_ON_SHOW, config.focus_on_show)
         GLFW.SetWindowAttrib(glw, GLFW.DECORATED, config.decorated)
-        GLFW.SetWindowTitle(glw, config.title)
+        update_window_title!(screen, config)
         if GLFW.GetPlatform() != GLFW.PLATFORM_WAYLAND
             GLFW.SetWindowAttrib(glw, GLFW.FLOATING, config.float)
         end
@@ -792,6 +816,7 @@ function Base.close(screen::Screen; reuse = true)
 
     stop_renderloop!(screen; close_after_renderloop = false)
     empty!(screen)
+    screen.window_number = 0
 
     if reuse && screen.reuse
         @debug("reusing screen!")
