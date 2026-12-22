@@ -98,6 +98,15 @@ end
 is_trace_robj(robj) = robj !== nothing && hasproperty(robj, :handle)
 
 function mesh_trace_dispatch!(hikari_scene, state, plot, args, changed, last, last_robj)
+    # Nothing to trace yet, or no longer: a mesh that grows from nothing. The
+    # first faces build it anew.
+    if isempty(args.faces)
+        if is_trace_robj(last_robj)
+            delete_trace_handles!(hikari_scene, last_robj)
+            state.needs_film_clear = true
+        end
+        return nothing
+    end
     # Geometry only. `trace_color_tex` was in this set, so recolouring a mesh
     # tore down its BLAS and rebuilt it — the colour never reaches the geometry,
     # it only ever feeds `extract_material` in `push_to_scene_simple`.
