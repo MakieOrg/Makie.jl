@@ -883,7 +883,8 @@ function reset_limits!(ax::Axis; xauto = true, yauto = true)
     prev_sharedxlimits = ax.sharedxlimits[]
     prev_sharedylimits = ax.sharedylimits[]
 
-    user_xlimits, user_ylimits = ax.limits[]
+    # `convert_limit_attribute` always returns `(xlims, ylims)`
+    user_xlimits, user_ylimits = ax.limits[]::Tuple{Any, Any}
     ax.limits::Computed = (user_xlimits, user_ylimits)
 
     # recover previous limits for each *auto = false

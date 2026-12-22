@@ -118,7 +118,15 @@ function add_gui!(faxpl::FigureAxisPlot)
     return faxpl
 end
 
+"Whether `state` asks for a hover menu, legend or colorbar."
+has_gui_options(state::GUIState) =
+    !isnothing(state.hovermenu_options) || !isnothing(state.legend_options) || !isnothing(state.colorbar_options)
+
 function add_gui!(fig::Figure)
+    # Runs on every display. Without options there is nothing to add, and the
+    # axis lookup below dispatches at runtime, which costs compile time on the
+    # first display.
+    has_gui_options(fig.gui_state) || return fig
     ax = current_axis(fig)
     plot = (isnothing(ax) || isempty(ax.scene.plots)) ? nothing : first(ax.scene.plots)
     add_gui!(fig, ax, plot)
