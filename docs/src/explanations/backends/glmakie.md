@@ -57,18 +57,13 @@ of results.
 
 #### Window Titles
 
-By default, GLMakie titles figures `Makie: Figure 1`, `Makie: Figure 2`, and so on, in the order
-they are first displayed in visible native windows. A figure keeps its number when displayed again,
-including after its window has been closed. Numbers increase throughout the Julia session;
-closing windows, including with `GLMakie.closeall()`, does not reset or reuse them.
-Creating a figure without displaying it, or saving or rendering an otherwise unseen figure
-offscreen, does not consume a number.
+By default, GLMakie titles visible windows `Makie: Figure 1`, `Makie: Figure 2`, and so on.
+A new window gets one more than the highest number among open windows.
 
 Set a custom title with `display(fig; title = "My plot")`, or use
 `display(GLMakie.Screen(title = "My plot"), fig)` when opening a separate window.
 To set a title for subsequent displays, use `GLMakie.activate!(title = "My plot")`.
-Restore automatic titles with `GLMakie.activate!(title = Makie.automatic)`; this preserves the
-session's existing figure numbers and continues the same sequence.
+Restore automatic titles with `GLMakie.activate!(title = Makie.automatic)`.
 
 #### Multiple Windows
 

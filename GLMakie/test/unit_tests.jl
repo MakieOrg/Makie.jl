@@ -153,49 +153,43 @@ end
     end
 end
 
-@testset "Automatic figure numbering" begin
+@testset "Automatic window numbering" begin
     @testset "Window reuse" begin
         GLMakie.closeall()
-        number = GLMakie.FIGURE_NUMBER_COUNTER[] + 1
         fig = Figure(size = (100, 100))
         screen = display(fig, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $number"
+        @test window_title(screen) == "Makie: Figure 1"
         @test screen.config.title isa Makie.Automatic
         display(screen, fig)
-        @test window_title(screen) == "Makie: Figure $number"
-        empty!(fig)
-        display(screen, fig)
-        @test window_title(screen) == "Makie: Figure $number"
+        @test window_title(screen) == "Makie: Figure 1"
 
-        close(screen)
-        screen = display(fig, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $number"
-        fig2 = Figure(size = (100, 100))
-        screen2 = display(fig2, pause_renderloop = true)
+        # The singleton window keeps its number when showing another figure
+        screen2 = display(Figure(size = (100, 100)), pause_renderloop = true)
         @test screen2 === screen
-        @test window_title(screen2) == "Makie: Figure $(number + 1)"
-        screen = display(fig, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $number"
+        @test window_title(screen2) == "Makie: Figure 1"
+
+        screen3 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen3) == "Makie: Figure 2"
+        screen4 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen4) == "Makie: Figure 3"
+
+        # Closing a window releases its number; new windows continue after the highest open one
+        close(screen3)
+        screen5 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen5) == "Makie: Figure 4"
+        close(screen4)
+        close(screen5)
+        screen6 = display(GLMakie.Screen(start_renderloop = false), Figure(size = (100, 100)))
+        @test window_title(screen6) == "Makie: Figure 2"
 
         GLMakie.closeall()
-        fig3 = Figure(size = (100, 100))
-        screen = display(GLMakie.Screen(start_renderloop = false), fig3)
-        @test window_title(screen) == "Makie: Figure $(number + 2)"
-        close(screen)
-        screen2 = display(GLMakie.Screen(start_renderloop = false), fig3)
-        @test screen2 === screen
-        @test window_title(screen2) == "Makie: Figure $(number + 2)"
-        display(screen2, Figure(size = (100, 100)))
-        @test window_title(screen2) == "Makie: Figure $(number + 3)"
-        GLMakie.closeall()
         screen = display(fig, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $number"
+        @test window_title(screen) == "Makie: Figure 1"
         GLMakie.closeall()
     end
 
     @testset "Custom titles" begin
         GLMakie.closeall()
-        number = GLMakie.FIGURE_NUMBER_COUNTER[] + 1
         fig = Figure(size = (100, 100))
         screen = display(GLMakie.Screen(title = "Custom title", start_renderloop = false), fig)
         @test window_title(screen) == "Custom title"
@@ -206,15 +200,15 @@ end
         @test screen2 === screen
         @test window_title(screen2) == "Keyword title"
         display(fig, title = Makie.automatic, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $number"
+        @test window_title(screen) == "Makie: Figure 1"
         GLMakie.closeall()
     end
 
     @testset "Offscreen rendering" begin
         GLMakie.closeall()
-        number = GLMakie.FIGURE_NUMBER_COUNTER[] + 1
         screen = GLMakie.Screen(visible = false, start_renderloop = false)
         @test window_title(screen) == "Makie"
+        @test screen.window_number == 0
         close(screen)
 
         fig = Figure(size = (100, 100))
@@ -222,17 +216,15 @@ end
         mktempdir() do path
             save(joinpath(path, "unseen.png"), fig)
         end
-        @test GLMakie.FIGURE_NUMBER_COUNTER[] == number - 1
+        @test all(s -> s.window_number == 0, GLMakie.ALL_SCREENS)
 
         fig2 = Figure(size = (100, 100))
         screen = display(fig2, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $number"
+        @test window_title(screen) == "Makie: Figure 1"
         mktempdir() do path
             save(joinpath(path, "displayed.png"), fig2)
         end
-        @test window_title(screen) == "Makie: Figure $number"
-        screen = display(fig, pause_renderloop = true)
-        @test window_title(screen) == "Makie: Figure $(number + 1)"
+        @test window_title(screen) == "Makie: Figure 1"
         GLMakie.closeall()
     end
 end

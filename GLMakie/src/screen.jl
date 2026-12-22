@@ -23,7 +23,7 @@ function renderloop end
 * `float = false`: Whether the window should float above other windows.
 * `focus_on_show = false`: If `true`, focuses the window when newly opened.
 * `decorated = true`: Whether or not to show window decorations.
-* `title = automatic`: Titles displayed figures "Makie: Figure 1", "Makie: Figure 2", etc. Numbers increase within each Julia session, are preserved when redisplaying figures, and are not reused after closing windows. Pass a string to set a custom window title.
+* `title = automatic`: Titles visible windows "Makie: Figure 1", "Makie: Figure 2", etc. Pass a string to set a custom window title.
 * `fullscreen = false`: Whether to start the window in fullscreen mode.
 * `debugging = false`: If `true`, starts the GLFW.Window/OpenGL context with debug output.
 * `monitor::Union{Nothing, GLFW.Monitor} = nothing`: Sets the monitor on which the window should be opened. If set to `nothing`, GLFW will decide which monitor to use.
@@ -190,6 +190,8 @@ mutable struct Screen{GLWindow} <: MakieScreen
     close_after_renderloop::Bool
     # To trigger rerenders that aren't related to an existing renderobject.
     requires_update::Bool
+    # Number shown in automatic window titles, 0 if not assigned
+    window_number::Int
 
     function Screen(
             glscreen::GLWindow,
@@ -216,7 +218,7 @@ mutable struct Screen{GLWindow} <: MakieScreen
             Observable(0.0f0), screen2scene,
             screens, renderlist, postprocessors, cache, cache2plot,
             Matrix{RGB{N0f8}}(undef, s), Observable(Makie.UnknownTickState),
-            Observable(true), Observable(0.0f0), nothing, reuse, true, false
+            Observable(true), Observable(0.0f0), nothing, reuse, true, false, 0
         )
         push!(ALL_SCREENS, screen) # track all created screens
         return screen
@@ -364,38 +366,23 @@ end
 
 const SINGLETON_SCREEN = Screen[]
 
-const FIGURE_NUMBERS = WeakKeyDict{Scene, Int}()
-const FIGURE_NUMBER_COUNTER = Ref(0)
-const FIGURE_NUMBER_LOCK = ReentrantLock()
-
 """
     update_window_title!(screen, config = screen.config)
 
-Apply the configured title, assigning session-wide numbers to figures shown in native windows.
-Keep numbers with the root scene so window reuse and closing do not change a figure's title.
+Apply the configured title. Visible windows with an automatic title are numbered like
+in matplotlib: one more than the highest number among open windows.
 """
 function update_window_title!(screen::Screen, config::ScreenConfig = screen.config)
     screen.owns_glscreen || return
-    scene = screen.scene
-    number = if isnothing(scene)
-        nothing
-    else
-        root_scene = Makie.root(scene)
-        lock(FIGURE_NUMBER_LOCK) do
-            if config.visible
-                get!(FIGURE_NUMBERS, root_scene) do
-                    FIGURE_NUMBER_COUNTER[] += 1
-                end
-            else
-                # Saving an undisplayed figure must not consume a number.
-                get(FIGURE_NUMBERS, root_scene, nothing)
-            end
-        end
-    end
-    title = if config.title isa Makie.Automatic
-        isnothing(number) ? "Makie" : "Makie: Figure $number"
-    else
+    title = if !(config.title isa Makie.Automatic)
         config.title
+    elseif config.visible
+        if screen.window_number == 0
+            screen.window_number = maximum(s -> s.window_number, ALL_SCREENS; init = 0) + 1
+        end
+        "Makie: Figure $(screen.window_number)"
+    else
+        "Makie"
     end
     GLFW.SetWindowTitle(screen.glscreen, title)
     return
@@ -560,7 +547,6 @@ function display_scene!(screen::Screen, scene::Scene)
     Makie.push_screen!(scene, screen)
     connect_screen(scene, screen)
     screen.scene = scene
-    update_window_title!(screen)
     return
 end
 
@@ -830,6 +816,7 @@ function Base.close(screen::Screen; reuse = true)
 
     stop_renderloop!(screen; close_after_renderloop = false)
     empty!(screen)
+    screen.window_number = 0
 
     if reuse && screen.reuse
         @debug("reusing screen!")
