@@ -41,6 +41,15 @@ convert_attribute(x::AbstractVector, ::key"text", ::key"text") = Ref{Any}(vec(x)
 to_string_arr(text::AbstractVector) = text
 to_string_arr(text) = [text]
 
+# Equal strings of different types can have different layouts, e.g. "\$x\$" == L"x"
+is_same_text(old::T, new::T) where {T <: AbstractString} = old == new
+# If the object is the same we can't tell if it got mutated, so assume that it did
+is_same_text(old::RichText, new::RichText) = old !== new && old == new
+function is_same_text(old::AbstractVector, new::AbstractVector)
+    return old !== new && length(old) == length(new) && all(splat(is_same_text), zip(old, new))
+end
+is_same_text(old, new) = false
+
 function register_arguments!(::Type{Text}, attr::ComputeGraph, user_kw, input_args)
     # Set up Inputs
     inputs = _register_input_arguments!(Text, attr, input_args)
@@ -59,17 +68,23 @@ function register_arguments!(::Type{Text}, attr::ComputeGraph, user_kw, input_ar
     register_computation!(attr, inputs, [:_positions, :input_text]) do inputs, changed, cached
         a_pos, a_text, args... = values(inputs)
         # Note: Could add RichText
-        if args isa Tuple{<:Union{AbstractString, RichText}}
+        positions, text = if args isa Tuple{<:Union{AbstractString, RichText}}
             # position data will always be wrapped in a Vector, so strings should too
-            return ((a_pos,), Ref{Any}([args[1]]))
+            (a_pos,), [args[1]]
         elseif args isa Tuple{<:AbstractVector{<:Union{AbstractString, RichText}}}
-            return ((a_pos,), Ref{Any}(args[1]))
+            (a_pos,), args[1]
         elseif args isa Tuple{<:AbstractVector{<:Tuple{<:Any, <:VecTypes}}}
             # [(text, pos), ...] argument
-            return ((last.(args[1]),), Ref{Any}(first.(args[1])))
+            (last.(args[1]),), first.(args[1])
         else # assume position data
-            return (args, Ref{Any}(to_string_arr(a_text)))
+            args, to_string_arr(a_text)
         end
+        # The compute graph always treats a value in a Ref as changed, so check here if
+        # the glyph layout can be skipped
+        if !isnothing(cached) && is_same_text(cached.input_text, text)
+            return (positions, nothing)
+        end
+        return (positions, Ref{Any}(text))
     end
 
     # Continue with _register_expand_arguments with adjusted input names
