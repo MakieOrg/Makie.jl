@@ -197,7 +197,9 @@ function register_colormapping_without_color!(attr::ComputeGraph)
         conv_colormap = to_colormap(icm)
         if a < 1.0
             alpha_colormap = add_alpha.(conv_colormap, a)
-            raw_colormap .= add_alpha.(raw_colormap, a)
+            # Not in place: a vector colormap is the user's own, and may be the last
+            # `alpha_colormap`, which would then compare equal and update nothing.
+            raw_colormap = add_alpha.(raw_colormap, a)
         else
             alpha_colormap = conv_colormap
         end
