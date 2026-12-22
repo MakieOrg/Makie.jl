@@ -571,4 +571,66 @@ using ElectronCall, WGLMakie, Bonito, Test
         @test length(points[]) == initial_count + 1
         @test points[][end][1] ≈ 7.0  # X position should be slider value
     end
+
+    @testset "WGLMakie.ToolTip - trigger and range options" begin
+        fig = Figure()
+        ax = Axis(fig[1, 1])
+        sc = scatter!(ax, rand(10), rand(10))
+
+        # Default options
+        tt_default = WGLMakie.ToolTip(fig, js"(plot, index) => 'Point ' + index")
+        @test tt_default.trigger === :click
+        @test tt_default.range == 0
+        @test tt_default.class == "popup"
+
+        # Custom trigger and range
+        tt_custom = WGLMakie.ToolTip(
+            fig,
+            js"(plot, index) => 'Point ' + index",
+            trigger = :hover,
+            range = 15,
+            class = "custom-tooltip"
+        )
+        @test tt_custom.trigger === :hover
+        @test tt_custom.range == 15
+        @test tt_custom.class == "custom-tooltip"
+
+        @test_throws ArgumentError WGLMakie.ToolTip(fig, js"(plot, index) => ''", trigger = :hovr)
+    end
+
+    @testset "WGLMakie.ToolTip - hover range inside an Axis" begin
+        # The axis background and grid lines are always closer to the cursor than
+        # the marker, so the range pick has to skip plots the ToolTip doesn't track
+        fig = Figure(size = (400, 400))
+        ax = Axis(fig[1, 1])
+        sc = scatter!(ax, [Point2f(0)], markersize = 10)
+        limits!(ax, -1, 1, -1, 1)
+        tooltip = WGLMakie.ToolTip(fig, js"(plot, index) => 'point ' + index"; plots = sc, trigger = :hover, range = 10)
+        root = DOM.div(fig, tooltip)
+        app = App(root)
+        display(edisplay, app)
+        # marker center as a fraction of the figure, y measured from the top
+        center = Makie.shift_project(ax.scene, Point2f(0)) ./ Vec2f(400)
+        fx, fy = center[1], 1 - center[2]
+        # move the mouse `dx` px right of the marker center and read the popup after the next frame
+        hover(dx) = evaljs_value(
+            app.session[], js"""new Promise(resolve => {
+                const canvas = $(root).querySelector("canvas");
+                const popup = $(root).querySelector(".popup");
+                const rect = canvas.getBoundingClientRect();
+                canvas.dispatchEvent(new MouseEvent("mousemove", {
+                    clientX: rect.left + $(fx) * rect.width + $(dx),
+                    clientY: rect.top + $(fy) * rect.height,
+                    bubbles: true,
+                }));
+                requestAnimationFrame(() => requestAnimationFrame(() =>
+                    resolve([popup.classList.contains("show"), popup.innerText])));
+            })"""
+        )
+        # wait until the scene and the popup listeners are set up
+        @test Bonito.wait_for(() -> first(hover(0)); timeout = 10) === :success
+        @test hover(0) == [true, "point 0"]
+        @test hover(12) == [true, "point 0"] # off the marker, within range
+        @test hover(40) == [false, ""]
+    end
 end
