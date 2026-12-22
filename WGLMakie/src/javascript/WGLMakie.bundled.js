@@ -25412,8 +25412,8 @@ function pick_closest(scene, xy, range) {
     const x2 = xy[0] * px_per_unit + 1 - x0;
     const y2 = xy[1] * px_per_unit + 1 - y0;
     let pindex = 0;
-    for(let i = 1; i <= dx; i++){
-        for(let j = 1; j <= dy; j++){
+    for(let j = 1; j <= dy; j++){
+        for(let i = 1; i <= dx; i++){
             const d = Math.pow(x2 - i, 2) + Math.pow(y2 - j, 2);
             const [plot_uuid, index] = plot_matrix[pindex];
             pindex = pindex + 1;
@@ -25456,8 +25456,8 @@ function pick_sorted(scene, xy, range) {
     const x2 = xy[0] * px_per_unit + 1 - x0;
     const y2 = xy[1] * px_per_unit + 1 - y0;
     let pindex = 0;
-    for(let i = 1; i <= dx; i++){
-        for(let j = 1; j <= dy; j++){
+    for(let j = 1; j <= dy; j++){
+        for(let i = 1; i <= dx; i++){
             const d = Math.pow(x2 - i, 2) + Math.pow(y2 - j, 2);
             const [plot_uuid, index] = plot_matrix[pindex];
             pindex = pindex + 1;
@@ -25521,12 +25521,13 @@ function register_popup(popup, scene, plots_to_pick, callback, options = {}) {
     function process(event) {
         const [x1, y1] = events2unitless(scene.screen, event);
         if (range > 0) {
-            const [uuid, index] = pick_closest(scene, [
+            const picks = pick_sorted(scene, [
                 x1,
                 y1
-            ], range);
-            if (uuid && plots_to_pick.has(uuid)) {
-                place(event, callback(plot_cache[uuid], index));
+            ], range) ?? [];
+            const hit = picks.find(([uuid, _])=>plots_to_pick.has(uuid));
+            if (hit) {
+                place(event, callback(plot_cache[hit[0]], hit[1]));
             } else {
                 popup.classList.remove("show");
             }

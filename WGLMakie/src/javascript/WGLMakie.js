@@ -1028,8 +1028,9 @@ export function pick_closest(scene, xy, range) {
     const x = xy[0] * px_per_unit + 1 - x0;
     const y = xy[1] * px_per_unit + 1 - y0;
     let pindex = 0;
-    for (let i = 1; i <= dx; i++) {
-        for (let j = 1; j <= dy; j++) {
+    // read_pixels returns rows (y) of dx pixels each
+    for (let j = 1; j <= dy; j++) {
+        for (let i = 1; i <= dx; i++) {
             const d = Math.pow(x - i, 2) + Math.pow(y - j, 2);
             const [plot_uuid, index] = plot_matrix[pindex];
             pindex = pindex + 1;
@@ -1070,8 +1071,9 @@ export function pick_sorted(scene, xy, range) {
     const x = xy[0] * px_per_unit + 1 - x0;
     const y = xy[1] * px_per_unit + 1 - y0;
     let pindex = 0;
-    for (let i = 1; i <= dx; i++) {
-        for (let j = 1; j <= dy; j++) {
+    // read_pixels returns rows (y) of dx pixels each
+    for (let j = 1; j <= dy; j++) {
+        for (let i = 1; i <= dx; i++) {
             const d = Math.pow(x - i, 2) + Math.pow(y - j, 2);
             const [plot_uuid, index] = plot_matrix[pindex];
             pindex = pindex + 1;
@@ -1135,9 +1137,12 @@ export function register_popup(popup, scene, plots_to_pick, callback, options = 
     function process(event) {
         const [x, y] = events2unitless(scene.screen, event);
         if (range > 0) {
-            const [uuid, index] = pick_closest(scene, [x, y], range);
-            if (uuid && plots_to_pick.has(uuid)) {
-                place(event, callback(plot_cache[uuid], index));
+            // Other plots (axis background, grid lines) are usually closer than the
+            // target, so take the closest pick that belongs to plots_to_pick
+            const picks = pick_sorted(scene, [x, y], range) ?? [];
+            const hit = picks.find(([uuid, _]) => plots_to_pick.has(uuid));
+            if (hit) {
+                place(event, callback(plot_cache[hit[0]], hit[1]));
             } else {
                 popup.classList.remove("show");
             }
