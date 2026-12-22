@@ -237,3 +237,49 @@ end
     @test text(1, 2, align = Vec2f(0, 0)) isa Makie.FigureAxisPlot
     @test text(1:2, 3:4, text = ["A", "B"], align = [Vec2f(0, 0), Vec2f(1, 1)]) isa Makie.FigureAxisPlot
 end
+
+@testset "glyph layout updates" begin
+    label(str, x) = [(str, Point2f(x)), ("a", Point2f(x))]
+
+    @testset "skipped if only positions change" begin
+        @testset "$(typeof(str))" for str in ("abc", L"x^2", rich("a", superscript("b")))
+            obs = Observable{Any}(label(str, 0))
+            p = text!(Scene(), obs)
+            updates = Ref(0)
+            map!(_ -> updates[] += 1, p, :input_text, :updates)
+            @test p.updates[] == 1
+
+            obs[] = label(deepcopy(str), 1)
+            @test p.updates[] == 1
+            @test p.positions[] == [Point(1, 1), Point(1, 1)]
+
+            obs[] = label("abcd", 1)
+            @test p.updates[] == 2
+            @test length(p.glyphindices[]) == 5
+        end
+    end
+
+    @testset "equal strings of different types" begin
+        obs = Observable{Any}(label("\$x^2\$", 0))
+        p = text!(Scene(), obs)
+        @test length(p.glyphindices[]) == 6
+        obs[] = label(L"x^2", 1)
+        @test length(p.glyphindices[]) == 3
+    end
+
+    @testset "mutated text" begin
+        strings = ["abc"]
+        p = text!(Scene(), [Point2f(0)], text = strings)
+        @test length(p.glyphindices[]) == 3
+        strings[1] = "abcdef"
+        p.text = strings
+        @test length(p.glyphindices[]) == 6
+
+        str = rich("abc", color = :red)
+        p = text!(Scene(), Point2f(0), text = str)
+        @test all(==(RGBAf(1, 0, 0, 1)), p.text_color[])
+        str.attributes[:color] = :blue
+        p.text = str
+        @test all(==(RGBAf(0, 0, 1, 1)), p.text_color[])
+    end
+end
