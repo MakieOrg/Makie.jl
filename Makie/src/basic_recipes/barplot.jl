@@ -347,10 +347,8 @@ function barplot_labels(
                 ypositions, in_y_direction, flip_labels_at, color_over_background,
                 color_over_bar, label_offset, label_rotation, label_align, label_position
             )
-            label_pos = broadcast(xpositions, ypositions, offset, computed_labels, label_position, fillto) do x, y, off, l, lpos, fto
-                formatted = label_formatter(l)
-                str = formatted isa Union{AbstractString, RichText} ? formatted : string(formatted)
-                p = if in_y_direction
+            positions = broadcast(xpositions, ypositions, offset, computed_labels, label_position, fillto) do x, y, off, l, lpos, fto
+                return if in_y_direction
                     if lpos == :end
                         Point2d(x, y + off)
                     else
@@ -363,9 +361,12 @@ function barplot_labels(
                         Point2d(0.5 * (y + fto), x + off)
                     end
                 end
-                return (str, p)
             end
-            return (label_pos, attributes...)
+            labels = broadcast(xpositions, ypositions, offset, computed_labels, label_position, fillto) do x, y, off, l, lpos, fto
+                formatted = label_formatter(l)
+                return formatted isa Union{AbstractString, RichText} ? formatted : string(formatted)
+            end
+            return (positions, labels, attributes...)
         else
             error("Labels and bars need to have same length. Found: $(length(xpositions)) bars with these labels: $(computed_labels)")
         end
@@ -454,7 +455,7 @@ function plot!(p::BarPlot)
             :label_formatter, :label_offset, :label_rotation, :label_align,
             :label_position, :computed_fillto,
         ],
-        [:labels, :label_aligns, :label_offsets, :label_colors]
+        [:final_lbl_pos, :final_lbl_str, :label_aligns, :label_offsets, :label_colors]
     ) do label_color, color_over_background, color_over_bar,
             x, y, offset, bar_labels, in_y_direction, flip_labels_at,
             label_formatter, label_offset, label_rotation, label_align,
@@ -476,7 +477,7 @@ function plot!(p::BarPlot)
 
     if !isnothing(p.bar_labels[])
         text!(
-            p, p.labels;
+            p, p.final_lbl_pos; text = p.final_lbl_str,
             align = p.label_aligns, offset = p.label_offsets, color = p.label_colors,
             font = p.label_font, fontsize = p.label_size, rotation = p.label_rotation,
         )

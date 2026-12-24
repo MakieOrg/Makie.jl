@@ -68,7 +68,9 @@ function select!(graph::AbstractComputeGraph, selector::InputNodeTypes, choices:
     else
         ComputePipeline.set_type!(node, Int)
     end
-    inputs = Computed[node, get_node.(Ref(graph), choices)...]
+    inputs = Vector{Computed}(undef, length(choices) + 1)
+    inputs[1] = node
+    @views inputs[2:end] .= get_node.(Ref(graph), choices)
     map!(select, graph, inputs, output)
     return
 end

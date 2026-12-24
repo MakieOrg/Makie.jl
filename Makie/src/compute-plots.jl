@@ -592,19 +592,26 @@ function _filter(f, xs::NamedTuple)
     isempty(xs) && return xs
     fkeys = filter(k -> f(xs[k]), keys(xs))
     vals = map(k -> xs[k], fkeys)
-    return NamedTuple{fkeys}(map(k -> xs[k], fkeys))
+    return NamedTuple{fkeys}(vals)
 end
 
 function add_convert_kwargs!(graph, user_kw, P, args)
     conv_attributes = used_attributes(P, args...)
+    dattr = documented_attributes(P)
     conv_attr_input = Symbol[]
     for key in conv_attributes
-        if !haskey(graph.inputs, key)
-            default = pop!(user_kw, key, key === :space ? :data : nothing)
+        if !haskey(graph.outputs, key)
+            default = if haskey(dattr, key)
+                get(user_kw, key, lookup_default(dattr, key))
+            else
+                # pop to avoid triggering InvalidAttributeError
+                @warn "Attributes used in `used_attributes($P, args...)` should be defined in `@recipe`, but $key isn't."
+                pop!(user_kw, key, key === :space ? :data : nothing)
+            end
             add_input!(graph, key, default)
             ComputePipeline.set_type!(graph[key], Any)
-            push!(conv_attr_input, key)
         end
+        push!(conv_attr_input, key)
     end
     register_computation!(graph, conv_attr_input, [:convert_kwargs]) do inputs, @nospecialize(changed), @nospecialize(last)
         return (_filter(!isnothing, inputs),)
@@ -930,17 +937,10 @@ function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
         if haskey(graph.inputs, name)
             input = graph.inputs[name]
             input.f = CycleConvert(input.f, scene.theme.palette, graph, name)
-
         end
     end
 
     exclude = Set{Symbol}([:transformation, :model, :transform_func])
-
-    # TODO: Should add_theme!() be allowed to set used_attributes?
-    # That would require add_convert_kwargs!() to not delete them from kwargs
-    # so that user input doesn't get overwritten here
-    conv_attributes = used_attributes(T, graph.args[]...)
-    union!(exclude, conv_attributes)
 
     add_theme!(plot, attr, scene, exclude, user_kw, cycle)
 
@@ -1081,9 +1081,24 @@ function build_plot(::Type{P}, parent, user_args, user_attributes) where {P}
     ArgTyp = typeof(converted)
     FinalPlotFunc = plotfunc(plottype(P, converted...))
 
-    add_attributes!(Plot{FinalPlotFunc}, graph, parent, user_attributes)
+    if FinalPlotFunc === plotfunc(P)
+        add_attributes!(P, graph, parent, user_attributes)
+        return Plot{plotfunc(P), ArgTyp}(user_attributes, graph)
+    else
+        add_attributes!(Plot{FinalPlotFunc}, graph, parent, user_attributes)
 
-    return Plot{FinalPlotFunc, ArgTyp}(user_attributes, graph)
+        # The new plot type may not include the used_attributes that the original
+        # plot type did include. Not removing the the respective kwargs from
+        # user_attributes may wrongly trigger attribute validation errors.
+        trg_dattr = documented_attributes(Plot{FinalPlotFunc})
+        for key in used_attributes(P, to_value.(user_args)...)
+            if !haskey(trg_dattr, key)
+                pop!(user_attributes, key, nothing)
+            end
+        end
+
+        return Plot{FinalPlotFunc, ArgTyp}(user_attributes, graph)
+    end
 end
 
 # should this just be connect_plot?

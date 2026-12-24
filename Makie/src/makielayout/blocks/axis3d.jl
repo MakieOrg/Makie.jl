@@ -712,20 +712,6 @@ function add_ticks_and_ticklabels!(
         zorder_shift = -9900, overdraw = true
     )
 
-    labels_positions = Observable{Any}()
-    map!(
-        topscene, labels_positions, tick_segments, ticklabels, attr(:ticklabelpad)
-    ) do ticksegs, ticklabs, pad
-
-        points = map(ticksegs) do (tstart, tend)
-            offset = pad * Makie.GeometryBasics.normalize(Point2f(tend - tstart))
-            tend + offset
-        end
-
-        N = min(length(ticklabs), length(points))
-        return Tuple{Any, Point2f}[(ticklabs[i], points[i]) for i in 1:N]
-    end
-
     tick_align = lift(topscene, miv, min1, min2) do mv, m1, m2
         if dim == 1
             (mv ⊻ m1 ? :right : :left, m2 ? :top : :bottom)
@@ -737,11 +723,24 @@ function add_ticks_and_ticklabels!(
     end
 
     ticklabels_text = text!(
-        topscene, labels_positions, align = tick_align,
+        topscene, Point2f[], text = Any[], align = tick_align,
         color = attr(:ticklabelcolor), fontsize = attr(:ticklabelsize),
         font = attr(:ticklabelfont), visible = attr(:ticklabelsvisible),
         space = :pixel, inspectable = false
     )
+
+    onany(
+        topscene, tick_segments, ticklabels, attr(:ticklabelpad)
+    ) do ticksegs, ticklabs, pad
+
+        points = map(ticksegs) do (tstart, tend)
+            offset = pad * Makie.GeometryBasics.normalize(Point2f(tend - tstart))
+            tend + offset
+        end
+
+        N = min(length(ticklabs), length(points))
+        update!(ticklabels_text, arg1 = points[1:N], text = ticklabs[1:N])
+    end
 
     label_position = Observable(Point2f(0))
     label_rotation = Observable(0.0f0)

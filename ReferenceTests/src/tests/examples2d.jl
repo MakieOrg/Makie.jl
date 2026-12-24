@@ -1780,7 +1780,9 @@ end
     pts = 25RNG.randn(2, 10)
     tri = triangulate(pts; rng = RNG.STABLE_RNG)
     vorn = voronoi(tri, clip = true)
-    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4)
+    ax_kwargs = (xgridcolor = :black, xgridwidth = 2, ygridcolor = :black, ygridwidth = 2)
+    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4, axis = ax_kwargs)
+
 
     # used to be bugged
     points = [(0.0, 1.0), (-1.0, 2.0), (-2.0, -1.0)]
@@ -1788,7 +1790,8 @@ end
     vorn = voronoi(tri)
     voronoiplot(
         fig[1, 2], vorn, show_generators = true, strokewidth = 4,
-        color = [:red, :blue, :green], markercolor = :white, markersize = 20
+        color = [:red, :blue, :green], markercolor = :white, markersize = 20,
+        axis = ax_kwargs
     )
 
     fig

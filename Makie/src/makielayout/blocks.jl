@@ -561,7 +561,7 @@ function (::BlockAttributeConvert{T})(x, @nospecialize(changed), @nospecialize(c
     return (convert_for_attribute(T, x[1]),)
 end
 
-function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox; kwdict_complete = false)
+function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox)
     # first sort out all user kwargs that correspond to block attributes
     graph = ComputeGraph()
 

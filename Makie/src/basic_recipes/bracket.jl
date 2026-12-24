@@ -137,23 +137,25 @@ function plot!(pl::Bracket)
     map!(
         pl,
         [:pixel_startpoints, :pixel_endpoints, :pixel_directions, :offset, :width, :style, :text],
-        [:bezierpaths, :text_tuples]
+        [:bezierpaths, :text_positions, :text_strings]
     ) do startpoints, endpoints, directions, offset, width, style, text
 
         # TODO: add a broadcast/map version of broadcast_foreach doing this:
         bps = BezierPath[]
-        text_pos = Tuple{Union{String, LaTeXStrings.LaTeXString, RichText}, Point3f}[]
+        text_pos = Point3f[]
+        text_strings = Any[]
 
         broadcast_foreach(
             startpoints, endpoints, directions, offset, width, style, text
         ) do p1, p2, dir, offset, width, style, str
             off = offset * dir
             b, textpoint = bracket_bezierpath(style, Point2f(p1) + off, Point2f(p2) + off, dir, width)
-            push!(text_pos, (str, Point3f(textpoint..., 0.5 * (p1[3] + p2[3]))))
+            push!(text_pos, Point3f(textpoint..., 0.5 * (p1[3] + p2[3])))
+            push!(text_strings, str)
             push!(bps, b)
             return
         end
-        return bps, text_pos
+        return bps, text_pos, text_strings
     end
 
     map!(
@@ -182,7 +184,8 @@ function plot!(pl::Bracket)
         transformation = :nothing
     )
     text!(
-        pl, pl.text_tuples, space = :pixel, align = pl.align, offset = pl.finaltextoffset,
+        pl, pl.text_positions, text = pl.text_strings,
+        space = :pixel, align = pl.align, offset = pl.finaltextoffset,
         fontsize = pl.fontsize, font = pl.font, rotation = pl.autorotations, color = pl.textcolor,
         justification = pl.justification, transformation = :nothing
     )
