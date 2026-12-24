@@ -446,6 +446,41 @@ end
         @test e_y === graph.y.parent
         @test g_e_z === graph.z.parent
     end
+
+    @testset "disconnect! with observed children" begin
+        function connected_graphs()
+            parent = ComputeGraph()
+            add_input!(parent, :x, 4.0)
+            map!(sqrt, parent, :x, :y)
+            child = ComputeGraph()
+            add_input!(child, :z, 1.0)
+            map!(+, child, [parent.y, child.z], :sum)
+            map!(-, child, [parent.y, child.z], :diff)
+            sums = Float64[]
+            on(sum -> push!(sums, sum), child.sum)
+            return parent, child, sums
+        end
+
+        parent, child, sums = connected_graphs()
+        ComputePipeline.disconnect!(parent)
+        @test isempty(parent.y.parent.dependents)
+        @test child.sum.parent.inputs[1] === child.diff.parent.inputs[1]
+        @test child.sum[] == 3.0
+        @test child.diff[] == 1.0
+        @test isempty(sums) # values didn't change
+        child.z = 2.0
+        @test sums == [4.0]
+
+        # An unresolvable node must not get in the way of disconnecting. Its
+        # children continue to fail with the original error.
+        parent, child, sums = connected_graphs()
+        @test_throws ResolveException{DomainError} parent.x = -1.0
+        ComputePipeline.disconnect!(parent)
+        @test isempty(parent.y.parent.dependents)
+        @test_throws ResolveException{DomainError} child.sum[]
+        @test_throws ResolveException{DomainError} child.diff[]
+        @test isempty(sums)
+    end
 end
 
 @testset "explicit node initialization" begin

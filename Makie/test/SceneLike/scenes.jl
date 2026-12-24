@@ -207,6 +207,32 @@ end
     @test n_dependents(scene) == n_empty
 end
 
+@testset "Broken figures can be cleaned up" begin
+    function broken_figure()
+        f = Figure()
+        ax = Axis(f[1, 1])
+        linkaxes!(ax, Axis(f[1, 2]))
+        scatter!(ax, 1:3)
+        # not a valid text, so neither the label nor the layout can be computed
+        @test_throws ResolveException ax.xlabel = 1 => 2
+        return f, ax
+    end
+
+    f, ax = broken_figure()
+    delete!(ax)
+    @test length(f.content) == 1
+    Makie.update_state_before_display!(f)
+
+    f, ax = broken_figure()
+    empty!(f)
+    @test isempty(f.content)
+    @test isempty(f.scene.children)
+
+    f, ax = broken_figure()
+    Makie.free(f.scene) # called by the finalizer
+    @test isempty(f.scene.children)
+end
+
 @testset "Dropped scenes are garbage collected" begin
     dropped() = (scene = Scene(); p = scatter!(scene, rand(Point2f, 10)); (WeakRef(scene), WeakRef(p)))
     scene, plot = Base.invokelatest(dropped)    # not inlined: nothing of it stays rooted in this frame
