@@ -126,36 +126,6 @@ function disconnect!(attr::ComputeGraph)
     return
 end
 
-"""
-    add_detached_node!(graph, name, node)
-
-Adds a node to `graph` that keeps the current value of `node` without depending
-on it. If `node` can't be resolved, the new node throws the same error when it
-is resolved. Anything depending on it thus stays in the state it was in.
-
-Unlike `add_constant!` this does not update the Observables of `graph`, which
-may depend on nodes that can't be resolved.
-"""
-function add_detached_node!(graph::ComputeGraph, name::Symbol, node::Computed)
-    edge = ComputeEdge(MapFunctionWrapper(detached_callback(node), true), graph, Computed[])
-    detached = Computed(name, edge, 1)
-    push!(edge.outputs, detached)
-    graph.outputs[name] = detached
-    return detached
-end
-
-function detached_callback(node::Computed)
-    value = try
-        node[]
-    catch e
-        e isa ResolveException || rethrow()
-        # Don't capture `e` because `e.start` keeps the graph of `node` alive
-        cause = e.error
-        return () -> throw(cause)
-    end
-    return () -> value
-end
-
 _disconnect_cross_graph_children!(attr::ComputeGraph, edge::Input) = nothing
 function _disconnect_cross_graph_children!(attr::ComputeGraph, edge::ComputeEdge)
     # Remove this -> other graph connections:
@@ -179,7 +149,19 @@ function _disconnect_cross_graph_children!(attr::ComputeGraph, edge::ComputeEdge
                             # name collisions if we're not careful here
                             name = Symbol(node.name, string(objectid(attr)))
                             get(dep.graph.outputs, name) do
-                                add_detached_node!(dep.graph, name, node)
+                                try
+                                    # try getting an up to date value
+                                    add_constant!(dep.graph, name, node[])
+                                catch e
+                                    if is_initialized(node)
+                                        # fallback on previous values
+                                        add_constant!(dep.graph, name, node.value[])
+                                    else
+                                        # fallback on no value
+                                        add_node!(dep.graph, name)
+                                    end
+                                end
+                                return dep.graph.outputs[name]
                             end
                         else
                             node
