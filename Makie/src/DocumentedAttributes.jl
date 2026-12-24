@@ -1106,9 +1106,12 @@ using the themes defined in `scene`. `name` identifies the overwrite theme, e.g.
 `theme[:Scatter]` or `theme[:Axis]`.
 """
 function lookup_default(attr::DocumentedAttributes, scene, name, kwargs, keys::Symbol...)
+    return lookup_default(attr, theme(scene), name, kwargs, keys...)
+end
+
+function lookup_default(attr::DocumentedAttributes, default_theme::Theme, name, kwargs, keys::Symbol...)
     got, result1 = get_nested_value(kwargs, keys...)
     got && return result1
-    default_theme = theme(scene)
     if haskey(default_theme, name)
         got, result2 = get_nested_value(default_theme[name], keys...)
         got && return result2

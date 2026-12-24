@@ -562,21 +562,10 @@ function (::BlockAttributeConvert{T})(x, @nospecialize(changed), @nospecialize(c
 end
 
 function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox)
-    # Create the blockscene first so we can use its theme for deriving attributes
-    # defaults. This allows `with_theme(...) do Block(...) end` to affect this
-    # block. (Otherwise the theme copied to Figure/topscene would be used.)
-    topscene = get_topscene(fig_or_scene)
-  
-    # Block content is positioned in the window-absolute coordinates of the
-    # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
-    # (identical to the default at the window origin, but correct when the block
-    # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
-    blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][])
-    campixel!(blockscene; absolute = true)
-
     # first sort out all user kwargs that correspond to block attributes
     graph = ComputeGraph()
 
+    topscene = get_topscene(fig_or_scene)
     blockname = nameof(T)
     attr = documented_attributes(T)
 
@@ -584,7 +573,7 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # by resolve_defaults
     user_set_deprecated_attr = collect_changed_deprecated_attributes(attr, kwdict)
 
-    flattened_defaults = resolve_defaults(attr, blockscene, blockname, kwdict, tuple(), true)
+    flattened_defaults = resolve_defaults(attr, topscene, blockname, kwdict, tuple(), true)
 
     # User overwrites
     add_attributes!(T, graph, flattened_defaults)
@@ -622,8 +611,14 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
 
     # create base block with otherwise undefined fields
     b = T(fig_or_scene, lobservables, graph)
-    b.blockscene = blockscene
-  
+
+    # Block content is positioned in the window-absolute coordinates of the
+    # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
+    # (identical to the default at the window origin, but correct when the block
+    # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
+    b.blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][])
+    campixel!(b.blockscene; absolute = true)
+
     if has_forwarded_layout(T)
         init_layout!(b)
     end
