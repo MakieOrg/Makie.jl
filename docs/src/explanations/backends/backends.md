@@ -11,6 +11,7 @@ There are four backends which concretely implement all abstract rendering capabi
 | [CairoMakie](@ref) | `Cairo.jl` based, non-interactive 2D (and some 3D) backend  for publication-quality vector graphics. |
 | [WGLMakie](@ref)     | WebGL-based interactive 2D and 3D plotting that runs within browsers.                 |
 | [RPRMakie](@ref)     | An experimental ray tracing backend.                 |
+| [RayMakie](@ref)     | A physically based path tracing backend for the GPU. |
 
 ### Activating Backends
 

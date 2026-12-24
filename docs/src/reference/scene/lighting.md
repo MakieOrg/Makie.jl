@@ -8,6 +8,7 @@ With respect to Backends:
 - WGLMakie implements a simplified version of GLMakie's lighting.
 - CairoMakie implements limited lighting due to its limited 3D capabilities
 - RPRMakie implements parts of Makies lighting model but can also use more sophisticated methods from RadeonProRender.
+- RayMakie traces all Makie light types with global illumination, and adds `SunSkyLight`.
 
 ## Material Attributes
 
@@ -24,6 +25,7 @@ Currently the following material attributes are available:
     RPRMakie does not use these material attributes.
     Instead it relies on RadeonProRender's material system, which is passed through the `material` attribute.
     See the [RPRMakie page](https://docs.makie.org/stable/documentation/backends/rprmakie/) for examples.
+    RayMakie likewise takes Hikari's materials through `material`, see the [RayMakie](@ref) page.
 
 
 ## Lights

@@ -126,6 +126,7 @@ pages = [
                 "cairomakie.md",
                 "glmakie.md",
                 "rprmakie.md",
+                "raymakie.md",
                 "wglmakie.md",
             ]
         ),
