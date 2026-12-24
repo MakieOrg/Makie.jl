@@ -39,6 +39,13 @@ function _toggle_all_legend_visibilities_synchronized!(entry_groups)
     return
 end
 
+function validate_legend_orientation(orientation)
+    if !(orientation in (:horizontal, :vertical))
+        throw(ArgumentError("Invalid Legend orientation $(repr(orientation)). Valid values are `:horizontal` and `:vertical`."))
+    end
+    return orientation
+end
+
 block_kwargs(::Type{Legend}) = Set([:merge, :unique, :entrygroups])
 
 function initialize_block!(
@@ -55,7 +62,7 @@ function initialize_block!(
         leg::Legend,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector
+        titles::AbstractVector = fill(nothing, length(contentgroups))
     )
     entrygroups = to_entry_group(leg.attributes, contentgroups, labelgroups, titles)
     return initialize_block!(leg; entrygroups)
@@ -109,6 +116,7 @@ function initialize_block!(
 end
 
 function initialize_block!(leg::Legend; entrygroups)
+    validate_legend_orientation(leg.orientation[])
     entry_groups = convert(Observable{Vector{Tuple{Any, Vector{LegendEntry}}}}, entrygroups)
     blockscene = leg.blockscene
 
@@ -157,6 +165,7 @@ function initialize_block!(leg::Legend; entrygroups)
     entryhalfshades = [Box[]]
 
     relayout = () -> begin
+        validate_legend_orientation(leg.orientation[])
         manipulating_grid[] = true
 
         rowcol(n) = ((n - 1) ÷ leg.nbanks[] + 1, (n - 1) % leg.nbanks[] + 1)
@@ -1048,12 +1057,13 @@ Legend(
         fig_or_scene,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector;
+        titles::AbstractVector = fill(nothing, length(contentgroups));
         kwargs...)
 
 Create a multi-group legend from `contentgroups`, `labelgroups` and `titles`.
 Each group from `contentgroups` and `labelgroups` is associated with one title
-from `titles` (a title can be `nothing` to hide it).
+from `titles` (a title can be `nothing` to hide it). If `titles` is omitted,
+none of the groups has a title.
 
 Within each group, each content element is associated with one label. A content
 element can be an `AbstractPlot`, an array of `AbstractPlots`, a `LegendElement`,
@@ -1063,7 +1073,7 @@ Legend(
     fig_or_scene,
     contentgroups::AbstractVector{<:AbstractVector},
     labelgroups::AbstractVector{<:AbstractVector},
-    titles::AbstractVector;
+    titles::AbstractVector = fill(nothing, length(contentgroups));
     kwargs...
 )
 

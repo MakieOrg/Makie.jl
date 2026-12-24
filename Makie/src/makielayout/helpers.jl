@@ -62,7 +62,12 @@ function calculate_scenearea(finalbbox, limits, aspect, xscale, yscale)
 
     newbbox = BBox(l, l + mw, b, b + mh)
     @assert all(isfinite, (newbbox.widths..., newbbox.origin...))
-    return round_to_IRect2D(newbbox)
+    pixelbox = round_to_IRect2D(newbbox)
+    # Positive subpixel spans can round to coincident axis endpoints.
+    if mw > 0 && mh > 0
+        pixelbox = Rect2i(pixelbox.origin, max.(1, pixelbox.widths))
+    end
+    return pixelbox
 end
 
 function sceneareanode!(finalbbox, limits, aspect, scale, yscale)
