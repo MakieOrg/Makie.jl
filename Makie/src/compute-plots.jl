@@ -1175,10 +1175,12 @@ end
 function register_mesh_decomposition!(attr)
     # :arg1 is user input, :mesh is after convert_arguments and dim converts
     map!(attr, :mesh, [:positions, :faces, :normals, :texturecoordinates]) do merged
-        pos = coordinates(merged)
-        faces = decompose(GLTriangleFace, merged)
-        normies = normals(merged)
-        texturecoords = texturecoordinates(merged)
+        # Decomposing a MetaMesh itself iterates over its views, which is slow and deprecated.
+        mesh = GeometryBasics.Mesh(merged)
+        pos = coordinates(mesh)
+        faces = decompose(GLTriangleFace, mesh)
+        normies = normals(mesh)
+        texturecoords = texturecoordinates(mesh)
         return (pos, faces, normies, texturecoords)
     end
 

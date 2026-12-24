@@ -273,3 +273,25 @@ end
     p.background_visible = false
     @test p.plots[1].visible[] === false
 end
+
+struct BackendMaterial end
+
+@testset "MetaMesh materials" begin
+    quad(z) = GeometryBasics.uv_normal_mesh(Rect2f(z, 0, 1, 1))
+    merged = merge([quad(0), quad(1)])
+    n = length(faces(quad(0)))
+    split = GeometryBasics.Mesh(GeometryBasics.vertex_attributes(merged), faces(merged), [1:n, (n + 1):(2n)])
+    metamesh = MetaMesh(
+        split; material_names = ["mtl", "backend"],
+        materials = Dict{String, Any}("mtl" => Dict{String, Any}("diffuse" => Vec3f(1), "shininess" => 7.0f0), "backend" => BackendMaterial())
+    )
+    p = mesh!(Scene(), metamesh)
+    # one plot per material, which gets the entries of an mtl file or a backend's own material
+    @test length(p.plots) == 2
+    @test p.plots[1].shininess[] == 7.0f0
+    @test p.plots[1].material[] === nothing
+    @test p.plots[2].material[] === BackendMaterial()
+    # the whole mesh, for a backend with a material per face
+    @test length(p.positions[]) == length(coordinates(merged))
+    @test length(p.faces[]) == 2n
+end

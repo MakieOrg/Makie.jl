@@ -16,6 +16,12 @@ function plot!(p::Mesh{<:Tuple{<:GeometryBasics.MetaMesh}})
         overwrites = Dict{Symbol, Any}()
         material = metamesh[:materials][name]
 
+        # A backend's own material type (e.g. `Hikari.Material`) holds none of the entries below.
+        if !(material isa AbstractDict)
+            mesh!(p, Attributes(p), m; material)
+            continue
+        end
+
         # TODO: Add ambient multiplier
         # attr[:ambient]   = get(material, "ambient", p.attributes[:ambient])
         for key in ["diffuse", "specular", "shininess"]
