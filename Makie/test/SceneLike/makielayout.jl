@@ -4,12 +4,16 @@ using InteractiveUtils: subtypes
 @testset "Blocks constructors" begin
     fig = Figure()
     ax = Axis(fig[1, 1])
+    @test Makie.get_space(ax.scene) == (:data,)
+    ax3 = Axis3(fig[3, 1])
+    @test Makie.get_space(ax3.scene) == (:data,)
     cb = Colorbar(fig[1, 2])
     gl2 = fig[2, :] = Makie.GridLayout()
     bu = gl2[1, 1] = Button(fig)
     sl = gl2[1, 2] = Slider(fig)
 
     scat = scatter!(ax, rand(10))
+    @test Makie.get_space(scat) == (:data,)
     le = gl2[1, 3] = Legend(fig, [scat], ["scatter"])
 
     to = gl2[1, 4] = Toggle(fig)

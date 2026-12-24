@@ -1,4 +1,9 @@
 @testset "PolarAxis" begin
+    @testset "scene spaces" begin
+        f = Figure()
+        po = PolarAxis(f[1, 1])
+        @test Makie.get_space(po.scene) == (:data,)
+    end
     @testset "rtick rotations" begin
         f = Figure()
         po = PolarAxis(
