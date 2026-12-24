@@ -54,6 +54,26 @@ end
         @test scene.compute.lighting_mode[] == MultiLightShading
     end
 
+    @testset "MultiLightShading packs only the lights it supports" begin
+        env = EnvironmentLight(1.0, fill(RGBf(1, 1, 1), 4, 4))
+        sky = SunSkyLight(Vec3f(0, 0, 1))
+        p1 = PointLight(RGBf(1, 0, 0), Point3f(1, 0, 0))
+        p2 = PointLight(RGBf(0, 1, 0), Point3f(0, 1, 0))
+        scene = Scene(lights = [env, p1, sky, p2])
+        Makie.register_multi_light_computation(scene, 64, 5 * 64)
+        @test scene.compute[:N_lights][] == 2
+        @test scene.compute[:light_types][] == Int32[Makie.light_type(p1), Makie.light_type(p2)]
+        @test scene.compute[:light_colors][] == [RGBf(1, 0, 0), RGBf(0, 1, 0)]
+    end
+
+    @testset "SunSkyLight lights a single light backend" begin
+        scene = Scene(lights = [SunSkyLight(Vec3f(0, 0, 2); intensity = 0.5)])
+        @test scene.compute[:dirlight_color][] == RGBf(0.5, 0.5, 0.5)
+        # a directional light still comes first
+        scene = Scene(lights = [SunSkyLight(Vec3f(0, 0, 2)), DirectionalLight(RGBf(1, 0, 0), Vec3f(1, 0, 0))])
+        @test scene.compute[:dirlight_color][] == RGBf(1, 0, 0)
+    end
+
     @testset "Helper functions" begin
         f, a, p = scatter(rand(Point3f, 10))
         @test length(get_lights(a)) == 1
