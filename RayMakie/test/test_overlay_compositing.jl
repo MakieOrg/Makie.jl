@@ -225,3 +225,15 @@ end
         close(screen)
     end
 end
+
+@testset "an overlay can be deleted from a traced scene" begin
+    scene = ambient_scene(background = :black)
+    line = lines!(scene, [Point3f(-1, 0, 1.5), Point3f(1, 0, 1.5)]; color = :magenta, linewidth = 6)
+    screen = make_screen(scene)
+    magenta(img) = count(c -> red(c) > 0.8 && blue(c) > 0.8 && green(c) < 0.2, img)
+    @test magenta(Makie.colorbuffer(screen)) > 0
+    # It looked for the line among the traced meshes: `MethodError: trace_parts(::RenderObject)`.
+    delete!(scene, line)
+    @test magenta(Makie.colorbuffer(screen)) == 0
+    close(screen)
+end

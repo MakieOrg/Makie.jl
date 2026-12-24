@@ -1125,6 +1125,7 @@ function delete_trace_handles!(hikari_scene, robj)
     foreach(h -> delete!(hikari_scene, h), first(trace_parts(robj)))
     return nothing
 end
+delete_trace_handles!(hikari_scene, ::RenderObject) = nothing  # drawn over the traced picture, not in its scene
 
 """
     trace_parts(robj) -> (handles, materials)
