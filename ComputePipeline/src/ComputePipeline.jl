@@ -1195,8 +1195,11 @@ function is_same(old::T, new::T) where {T}
 end
 function is_same(old::Array, new::Array)
     # same pointer means memory aliased (which does not require old === new)
-    # and same memory means we can't compare before and after => assume not same
-    is_distinct = pointer(old) !== pointer(new)
+    # and same memory means we can't compare before and after => assume not same.
+    # Distinct empty arrays of a type can share one pointer, but an empty array that isn't
+    # the same object can't have been mutated into `new`.
+    old === new && return false
+    is_distinct = isempty(old) || pointer(old) !== pointer(new)
     return is_distinct && isequal(old, new)
 end
 
@@ -1859,7 +1862,10 @@ function handle_nested_outputs(attr::ComputeGraph, outputs::Vector)
     return added_nesting, _outputs
 end
 
-function register_computation!(f::Base.Callable, attr::AbstractComputeGraph, inputs::Vector, outputs::Vector)
+# Registration only stores `f` (untyped, in the ComputeEdge); the edge is specialized when
+# its TypedEdge is built on first resolve. So the registration path is not specialized on
+# `f`, which would compile a copy of it for every computation closure.
+Base.@nospecializeinfer function register_computation!(@nospecialize(f::Base.Callable), attr::AbstractComputeGraph, inputs::Vector, outputs::Vector)
     _inputs = convert_to_nodes(attr, inputs)
     added_nesting, _outputs = handle_nested_outputs(attr, outputs)
 
@@ -2172,25 +2178,25 @@ map!(+, graph.nested, [:input2, graph.input2], :output2)
 
 See also: [`add_input!`](@ref), [`register_computation!`](@ref)
 """
-function Base.map!(f, attr::AbstractComputeGraph, input::InputNodeTypes, output::OutputNodeTypes; init = nothing)
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), attr::AbstractComputeGraph, input::InputNodeTypes, output::OutputNodeTypes; init = nothing)
     register_computation!(MapFunctionWrapper(f), attr, [input], [output])
     isnothing(init) || unsafe_init!(attr, output, init)
     return attr
 end
 
-function Base.map!(f, attr::AbstractComputeGraph, inputs::Vector, output::OutputNodeTypes; init = nothing)
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), attr::AbstractComputeGraph, inputs::Vector, output::OutputNodeTypes; init = nothing)
     register_computation!(MapFunctionWrapper(f), attr, inputs, [output])
     isnothing(init) || unsafe_init!(attr, output, init)
     return attr
 end
 
-function Base.map!(f, attr::AbstractComputeGraph, inputs::Vector, outputs::Vector; init = nothing)
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), attr::AbstractComputeGraph, inputs::Vector, outputs::Vector; init = nothing)
     register_computation!(MapFunctionWrapper(f, false), attr, inputs, outputs)
     isnothing(init) || unsafe_init!(attr, outputs, init)
     return attr
 end
 
-function Base.map!(f, attr::AbstractComputeGraph, inputs::InputNodeTypes, outputs::Vector; init = nothing)
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), attr::AbstractComputeGraph, inputs::InputNodeTypes, outputs::Vector; init = nothing)
     register_computation!(MapFunctionWrapper(f, false), attr, [inputs], outputs)
     isnothing(init) || unsafe_init!(attr, outputs, init)
     return attr

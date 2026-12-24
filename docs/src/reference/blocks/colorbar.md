@@ -61,6 +61,23 @@ fig
 ```
 
 
+## Colorbar Inside An Axis
+
+You can place a colorbar inside an axis using the `Colorbar(ax, plot; position=...)` constructor or the `axiscolorbar` function. This is useful for overlay positioning, especially with 3D plots.
+
+```@figure
+fig, ax, pl = scatter(rand(30), rand(30), color=rand(30), markersize=12)
+
+# Create colorbar inside axis at right-top
+Colorbar(ax, pl; position=:rt, label="Values")
+# or: axiscolorbar(ax, pl; position=:rt, label="Values")
+fig
+```
+
+The first letter sets horizontal alignment (`l`, `c`, `r`) and the second sets
+vertical alignment (`b`, `c`, `t`). For example, `:rt` is right-top and `:ct`
+is center-top.
+
 ### Experimental Categorical support
 
 !!! warning

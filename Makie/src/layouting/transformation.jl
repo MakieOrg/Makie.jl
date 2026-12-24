@@ -13,28 +13,46 @@ function parent_transform(x)
     return isnothing(p) ? Mat4f(I) : p.model[]
 end
 
+"""
+    connect!(parent::Transformation, child::Transformation; connect_func = true, connect_model = true)
+
+Make `child` follow the model matrix (`connect_model`) and the transform function
+(`connect_func`) of `parent`. The listeners on `parent` belong to `child`:
+connecting it again replaces them, and `free(child)` removes them.
+"""
 function Observables.connect!(parent::Transformation, child::Transformation; connect_func = true, connect_model = true)
-    tfuncs = []
-    # Observables.clear(child.parent_model)
+    disconnect!(child)
     if connect_model
         obsfunc = on(parent.model; update = true) do m
             return child.parent_model[] = m
         end
-        push!(tfuncs, obsfunc)
+        push!(child.parent_listeners, obsfunc)
     end
     if connect_func
-        # Observables.clear(child.transform_func)
         t2 = on(parent.transform_func; update = true) do f
             child.transform_func[] = f
             return
         end
-        push!(tfuncs, t2)
+        push!(child.parent_listeners, t2)
     end
     child.parent[] = parent
-    return tfuncs
+    return copy(child.parent_listeners)
+end
+
+"""
+    disconnect!(transformation::Transformation)
+
+Stop `transformation` from following its parent by removing the listeners
+`connect!` registered on the parent.
+"""
+function disconnect!(transformation::Transformation)
+    foreach(off, transformation.parent_listeners)
+    empty!(transformation.parent_listeners)
+    return
 end
 
 function free(transformation::Transformation)
+    disconnect!(transformation)
     # clear parent...Needs to be same type, so just use itself
     transformation.parent[] = transformation
     for name in [:translation, :scale, :rotation, :model, :transform_func]

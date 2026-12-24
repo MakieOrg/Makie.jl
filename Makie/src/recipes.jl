@@ -369,10 +369,9 @@ function types_for_plot_arguments end
 
 function extract_docstring(str)
     if VERSION >= v"1.11" && str isa Base.Docs.DocStr
-        return only(str.text::Core.SimpleVector)
-    else
-        return str
+        str = only(str.text::Core.SimpleVector)
     end
+    return str isa AbstractString ? Markdown.parse(str) : str
 end
 
 function extract_arguments_section(doc::Markdown.MD)

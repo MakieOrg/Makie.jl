@@ -109,6 +109,60 @@ end
     end
 end
 
+@testset "effective_clip" begin
+    root = Scene(size = (800, 600))
+    child = Scene(root; viewport = Observable(Recti(100, 100, 200, 200)))
+    grandchild = Scene(child; viewport = Observable(Recti(150, 150, 400, 400)))
+
+    @test Makie.effective_clip(root) == Recti(0, 0, 800, 600)
+    @test Makie.effective_clip(child) == Recti(100, 100, 200, 200)
+    # clipped by the parent, not just by its own (larger) viewport
+    @test Makie.effective_clip(grandchild) == Recti(150, 150, 150, 150)
+
+    # A viewport with negative widths (as the layout produces on the first frame
+    # of a window that hasn't been resized yet) makes `intersect` return the
+    # empty-`Rect` sentinel, whose `typemax` origin overflows the
+    # `round(Int, px_per_unit * origin)` the backends do.
+    tiny = Scene(size = (10, 28))
+    degenerate = Scene(tiny; viewport = Observable(Recti(14, 14, 1, -32)))
+    clip = Makie.effective_clip(degenerate)
+    @test widths(clip) == Vec2i(0, 0)                       # draws nothing
+    @test all(abs.(minimum(clip)) .< 2^31)                  # and stays in range
+end
+
+@testset "Transformation parent listeners" begin
+    nlisteners(t) = length(Observables.listeners(t.model)) + length(Observables.listeners(t.transform_func))
+    parent = Scene()
+    n = nlisteners(parent.transformation)
+
+    delete!(Scene(parent))
+    @test nlisteners(parent.transformation) == n
+    # a transformation made by the user is released with the scene or plot holding it
+    delete!(Scene(parent; transformation = Transformation(parent)))
+    @test nlisteners(parent.transformation) == n
+    p = scatter!(parent, rand(Point2f, 3); transformation = Transformation(parent))
+    delete!(parent, p)
+    @test nlisteners(parent.transformation) == n
+
+    # connecting again replaces the listeners on the previous parent
+    t = Transformation()
+    connect!(parent.transformation, t)
+    connect!(parent.transformation, t)
+    @test nlisteners(parent.transformation) == n + 2
+    other = Scene()
+    connect!(other.transformation, t)
+    @test nlisteners(parent.transformation) == n
+    translate!(other, 1, 2, 3)
+    translate!(parent, 4, 5, 6)
+    @test t.parent_model[] == Makie.translationmatrix(Vec3d(1, 2, 3))
+
+    # `empty!` removes the scene from its parent, and with it the listeners on the parent
+    child = Scene(parent)
+    @test nlisteners(parent.transformation) == n + 2
+    empty!(child)
+    @test nlisteners(parent.transformation) == n
+end
+
 @testset "onplot" begin
     scene = Scene()
     p = scatter!(scene, rand(10))
