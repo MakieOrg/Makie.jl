@@ -29,8 +29,10 @@ end
 
 # ── The traced image, blitted into both attachments ─────────────────────────
 
+# Not `raster_output`, which discards a transparent pixel: this draw is what fills the
+# frame, and where it wrote nothing the previous frame showed through a transparent background.
 composite_blit_fragment(inputs, source, width::Int32, height::Int32) =
-    raster_output(Mantle.blit_fragment(inputs, source, width, height), Int32(0))
+    (Mantle.blit_fragment(inputs, source, width, height), RASTER_METADATA(0, 0))
 
 function get_composite_blit_pipeline!(screen)
     return get!(screen.gfx_pipelines, :composite_blit) do

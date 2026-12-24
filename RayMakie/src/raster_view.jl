@@ -32,6 +32,8 @@ function raster_view(screen::Screen, camera_scene::Scene, background; key = :edi
                 view, projection, projectionview = projection * view,
                 eyeposition = eye, resolution = Vec2f(w, h), px_per_unit = 1.0f0,
                 viewport_origin = Vec2f(0),
+                # the whole view, not the part of the screen the object's scene covers
+                pixel_scissor = (0, 0, w, h),
             )
             for (name, value) in pairs(overrides)
                 haskey(uniforms, name) && (uniforms[name] = value)

@@ -208,3 +208,20 @@ ambient_scene(; background) =
     sky = Makie.colorbuffer(make_screen(rt_scene(; background = :white, lights = [SPHERE_LIGHTS..., env])))
     @test blue(sky[end, 1]) > red(sky[end, 1]) + 0.1
 end
+
+@testset "a transparent background starts every frame empty" begin
+    for fxaa in (false, true)
+        scene = Scene(; size = (100, 80), backgroundcolor = RGBAf(0, 0, 0, 0))
+        campixel!(scene)
+        poly!(scene, Rect2f(0, 0, 100, 20); color = (:red, 0.6), fxaa)
+        screen = RayMakie.Screen(scene; visible = false)
+        # It kept the frame before: at 60 % opacity, 84 % on the second read and 94 % on the third.
+        for _ in 1:3
+            img = Makie.colorbuffer(screen)
+            @test Makie.Colors.alpha(img[70, 50]) ≈ 0.6 atol = 0.01
+            @test Makie.Colors.red(img[70, 50]) ≈ 0.6 atol = 0.01     # premultiplied
+            @test Makie.Colors.alpha(img[20, 50]) == 0
+        end
+        close(screen)
+    end
+end

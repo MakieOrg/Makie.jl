@@ -161,6 +161,7 @@ const GRAPHICS_TEST_FILES = [
     "test_raster_alpha.jl",
     "test_mesh_raster.jl",
     "test_meshscatter_raster.jl",
+    "test_raster_view.jl",
     "test_meshscatter_traced_interfaces.jl",
     "test_uv_transform.jl",
 ]
