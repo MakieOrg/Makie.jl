@@ -368,9 +368,9 @@ function _init_outputs(result::Tuple, edge::ComputeEdge)
     length(result) == length(edge.outputs) || throw_length_mismatch(edge, result)
 
     outputs = ntuple(length(result)) do i
-        v = result[i] isa RefValue ? result[i] : RefValue(result[i])
+        v = result[i] isa RefValue ? result[i] : slotfor(result[i])
         if isdefined(edge.outputs[i], :value)
-            edge.outputs[i].value[] = v[] # set value of existing node
+            store!(edge.outputs[i], v[]) # set value of existing node
         else
             edge.outputs[i].value = v # initialize to fully typed RefValue
         end
@@ -405,7 +405,7 @@ function _init_outputs(::Nothing, edge::ComputeEdge)
         if isdefined(edge.outputs[i], :value)
             edge.outputs[i].value[] = nothing
         else
-            edge.outputs[i].value = RefValue(nothing)
+            edge.outputs[i].value = slotfor(nothing)
         end
         return edge.outputs[i].value
     end
@@ -778,7 +778,7 @@ function Base.setindex!(computed::Computed, @nospecialize(value))
         return setindex!(computed.parent, value)
     else
         @lock GLOBAL_LOCK begin
-            computed.value[] = value
+            store!(computed, value)
             locked_mark_dirty!(computed)
         end
         update_observables!(computed)
@@ -1109,6 +1109,104 @@ function mark_input_dirty!(parent::Input, edge::ComputeEdge)
     return
 end
 
+"""
+    slotfor(value) -> RefValue
+
+The storage an output node is created with on its FIRST resolve.
+
+`RefValue(value)` for a real value — the point of the first resolve is to type
+the slot concretely, and everything downstream reads it through that type.
+
+`Ref{Any}` for `nothing`, because `nothing` is not a value here: [`set_result!`]
+(@ref) below reads it as "this output did not CHANGE", so a callback that
+answers it on the first resolve has said nothing about the type at all.
+`RefValue(nothing)` took it literally and made a `RefValue{Nothing}`, which can
+never hold anything else — so the next resolve, the one with real data, died on
+`convert(Nothing, x)` and kept dying, for the life of the graph.
+
+What that cost: a plot created EMPTY and filled later could never draw. RayMakie's
+`draw_atomic` for `lines` and `text` answers `(nothing,)` while a plot has fewer
+than two points, which is the ordinary state of a GUI's plots before the first
+interaction — the video editor's crop rectangle gets its points on the first
+drag, and after this it got them and was never drawn again.
+
+"""
+slotfor(@nospecialize(value)) = RefValue(value)
+slotfor(::Nothing) = Ref{Any}(nothing)
+
+"""
+    store!(node::Computed, value)
+
+Put `value` in `node`'s slot.
+
+The slot is typed by the first value it held, and the typed edges that write and
+read it captured that `RefValue` concretely, which is what makes them type
+stable. A value of another type does not fit: a plot's `color` going from one
+colour to one per element is that case, and it failed with "Cannot convert
+Vector{RGBA{Float32}} to RGBA{Float32}" in every node downstream of the input,
+so the plot stayed broken for good. Such a value gets a new slot of its own
+type, and every typed edge holding the old slot is rebuilt around the new one
+(`retyped!`). The callbacks do not run for that; the next resolve runs them as
+usual. A slot declared wider with [`set_type!`](@ref) takes any value of its
+type, as before.
+"""
+function store!(node::Computed, @nospecialize(value))
+    slot = node.value
+    if value isa eltype(slot)
+        slot[] = value
+    else
+        node.value = RefValue(value)
+        retyped!(node)
+    end
+    return
+end
+
+"""
+    retyped!(node::Computed)
+
+Rebuild the typed edges that captured `node`'s previous slot: the edge writing it
+(its outputs) and the edges reading it (their inputs). An edge that was never
+resolved has no typed edge yet and builds one with the new slot when it is.
+"""
+function retyped!(node::Computed)
+    writer = getparent(node)
+    rebuild_typed!(writer)
+    writer === nothing || foreach(rebuild_typed!, writer.dependents)
+    return
+end
+
+"""
+    rebuild_typed!(edge)
+
+Rebuild `edge`'s typed edge around the slots its nodes hold now. An edge whose
+outputs share their inputs' slots (`compute_identity`, which is how a plot reads
+its parent's nodes) takes the new input slots as its outputs' too, which
+re-types those outputs, so the edges reading them are rebuilt in turn. Before
+this, such an output kept the old slot and the value it last had: a `poly`
+created empty and filled later converted its `Float32` meshes, and its child
+mesh plot went on drawing the empty `Float64` vector from before, while its
+colours had the new length.
+"""
+function rebuild_typed!(edge::ComputeEdge)
+    # A first resolve runs the callback dynamically and builds no typed edge
+    # (`dynamic_resolve!`); an identity edge resolved that way still shares its
+    # inputs' slots, so it follows them too.
+    edge.resolved_once[] || isassigned(edge.typed_edge) || return
+    moved = follow_slots!(edge.callback, edge)
+    isassigned(edge.typed_edge) && (edge.typed_edge[] = TypedEdge_no_call(edge))
+    moved && foreach(rebuild_typed!, edge.dependents)
+    return
+end
+rebuild_typed!(::Union{Input, Nothing}) = nothing
+
+"""
+    follow_slots!(callback, edge) -> Bool
+
+Point the outputs of `edge` at its inputs' slots if the edge shares them, and
+answer whether any output got a new slot. Only `compute_identity` shares.
+"""
+follow_slots!(@nospecialize(callback), ::ComputeEdge) = false
+
 function set_result!(edge::TypedEdge, result, i, value)
     # Dereference once so callbacks returning `Ref{Any}(x)` (the type-narrowing
     # opt-out) are seen through by `is_same`. Comparing the raw Ref wrapper never
@@ -1127,7 +1225,7 @@ function set_result!(edge::TypedEdge, result, i, value)
         edge.output_nodes[i].dirty = false
     else
         edge.output_nodes[i].dirty = true
-        edge.outputs[i][] = new_val
+        store!(edge.output_nodes[i], new_val)
     end
     if !isempty(result)
         next_val = first(result)
@@ -1219,7 +1317,7 @@ function locked_resolve!(input::Input)
     input.dirty || return
     value = input.f(input.value)
     if isdefined(input.output, :value)
-        input.output.value[] = deref(value)
+        store!(input.output, deref(value))
     else
         input.output.value = value isa RefValue ? value : RefValue(value)
     end
@@ -1360,9 +1458,9 @@ function set_result!(edge::ComputeEdge, @nospecialize(result::Tuple))
         r = result[i]
         node = edge.outputs[i]
         if isdefined(node, :value)
-            node.value[] = deref(r) # set value of existing node (e.g. from set_type!)
+            store!(node, deref(r)) # set value of existing node (e.g. from set_type!)
         else
-            node.value = r isa RefValue ? r : RefValue(r)
+            node.value = r isa RefValue ? r : slotfor(r)
         end
         node.dirty = true
     end
@@ -1375,7 +1473,7 @@ function set_result!(edge::ComputeEdge, ::Nothing)
         if isdefined(node, :value)
             node.value[] = nothing
         else
-            node.value = RefValue(nothing)
+            node.value = slotfor(nothing)
         end
         node.dirty = false
     end
@@ -1589,6 +1687,18 @@ function TypedEdge(edge::ComputeEdge, f::typeof(compute_identity), inputs)
     _update_refs_in_dependents!(edge)
 
     return TypedEdge(f, inputs, edge.inputs_dirty, inputs, edge.outputs)
+end
+
+# A rebuilt identity edge shares its inputs' new slots (`rebuild_typed!`).
+function follow_slots!(::typeof(compute_identity), edge::ComputeEdge)
+    moved = false
+    for (input, output) in zip(edge.inputs, edge.outputs)
+        output.value === input.value && continue
+        output.value = input.value
+        output.dirty = true
+        moved = true
+    end
+    return moved
 end
 
 function dynamic_resolve!(::typeof(compute_identity), edge::ComputeEdge)
