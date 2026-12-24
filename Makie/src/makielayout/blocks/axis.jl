@@ -176,6 +176,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     scenearea = sceneareanode!(ax.layoutobservables.computedbbox, finallimits, ax.aspect, ax.xscale, ax.yscale)
 
     scene = Scene(blockscene, viewport = scenearea, visible = false)
+    cameracontrols!(scene, AxisCamera())
     # Hide to block updates, will be unhidden! in constructor who calls this!
     @assert !scene.visible[]
     ax.scene = scene
