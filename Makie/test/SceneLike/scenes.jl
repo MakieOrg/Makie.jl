@@ -108,3 +108,127 @@ end
         @test_throws ErrorException set_directional_light!(a, color = RGBf(0, 0, 1))
     end
 end
+
+@testset "effective_clip" begin
+    root = Scene(size = (800, 600))
+    child = Scene(root; viewport = Observable(Recti(100, 100, 200, 200)))
+    grandchild = Scene(child; viewport = Observable(Recti(150, 150, 400, 400)))
+
+    @test Makie.effective_clip(root) == Recti(0, 0, 800, 600)
+    @test Makie.effective_clip(child) == Recti(100, 100, 200, 200)
+    # clipped by the parent, not just by its own (larger) viewport
+    @test Makie.effective_clip(grandchild) == Recti(150, 150, 150, 150)
+
+    # A viewport with negative widths (as the layout produces on the first frame
+    # of a window that hasn't been resized yet) makes `intersect` return the
+    # empty-`Rect` sentinel, whose `typemax` origin overflows the
+    # `round(Int, px_per_unit * origin)` the backends do.
+    tiny = Scene(size = (10, 28))
+    degenerate = Scene(tiny; viewport = Observable(Recti(14, 14, 1, -32)))
+    clip = Makie.effective_clip(degenerate)
+    @test widths(clip) == Vec2i(0, 0)                       # draws nothing
+    @test all(abs.(minimum(clip)) .< 2^31)                  # and stays in range
+end
+
+@testset "Transformation parent listeners" begin
+    nlisteners(t) = length(Observables.listeners(t.model)) + length(Observables.listeners(t.transform_func))
+    parent = Scene()
+    n = nlisteners(parent.transformation)
+
+    delete!(Scene(parent))
+    @test nlisteners(parent.transformation) == n
+    # a transformation made by the user is released with the scene or plot holding it
+    delete!(Scene(parent; transformation = Transformation(parent)))
+    @test nlisteners(parent.transformation) == n
+    p = scatter!(parent, rand(Point2f, 3); transformation = Transformation(parent))
+    delete!(parent, p)
+    @test nlisteners(parent.transformation) == n
+
+    # connecting again replaces the listeners on the previous parent
+    t = Transformation()
+    connect!(parent.transformation, t)
+    connect!(parent.transformation, t)
+    @test nlisteners(parent.transformation) == n + 2
+    other = Scene()
+    connect!(other.transformation, t)
+    @test nlisteners(parent.transformation) == n
+    translate!(other, 1, 2, 3)
+    translate!(parent, 4, 5, 6)
+    @test t.parent_model[] == Makie.translationmatrix(Vec3d(1, 2, 3))
+
+    # `empty!` removes the scene from its parent, and with it the listeners on the parent
+    child = Scene(parent)
+    @test nlisteners(parent.transformation) == n + 2
+    empty!(child)
+    @test nlisteners(parent.transformation) == n
+end
+
+@testset "onplot" begin
+    scene = Scene()
+    p = scatter!(scene, rand(10))
+    @test scene.onplot[] == Set(scene.plots)
+    p2 = scatterlines!(scene, rand(10))
+    @test scene.onplot[] == Set(scene.plots)
+    delete!(scene, p)
+    @test scene.onplot[] == Set(scene.plots)
+    p3 = lines!(scene, rand(10))
+    @test scene.onplot[] == Set(scene.plots)
+    buffer = []
+    on(x -> push!(buffer, nothing), scene.onplot)
+    Makie.free(scene)
+    @test length(buffer) == 1
+end
+
+@testset "Deleting plots disconnects them from the scene graph" begin
+    # Plots, including the children of recipes, register edges on scene nodes
+    # like the camera matrices. Deleting a plot needs to remove all of them.
+    n_dependents(scene) = sum(values(scene.compute.outputs)) do node
+        return Makie.ComputePipeline.hasparent(node) ? length(node.parent.dependents) : 0
+    end
+    scene = Scene()
+    n_empty = n_dependents(scene)
+    scatter!(scene, rand(10))
+    n_scatter = n_dependents(scene)
+    p2 = scatterlines!(scene, rand(10))
+    p3 = barplot!(scene, 1:3, rand(3))
+    delete!(scene, p2)
+    delete!(scene, p3)
+    @test n_dependents(scene) == n_scatter
+    scatterlines!(scene, rand(10))
+    empty!(scene)
+    @test n_dependents(scene) == n_empty
+end
+
+@testset "Broken figures can be cleaned up" begin
+    function broken_figure()
+        f = Figure()
+        ax = Axis(f[1, 1])
+        linkaxes!(ax, Axis(f[1, 2]))
+        scatter!(ax, 1:3)
+        # not a valid text, so neither the label nor the layout can be computed
+        @test_throws ResolveException ax.xlabel = 1 => 2
+        return f, ax
+    end
+
+    f, ax = broken_figure()
+    delete!(ax)
+    @test length(f.content) == 1
+    Makie.update_state_before_display!(f)
+
+    f, ax = broken_figure()
+    empty!(f)
+    @test isempty(f.content)
+    @test isempty(f.scene.children)
+
+    f, ax = broken_figure()
+    Makie.free(f.scene) # called by the finalizer
+    @test isempty(f.scene.children)
+end
+
+@testset "Dropped scenes are garbage collected" begin
+    dropped() = (scene = Scene(); p = scatter!(scene, rand(Point2f, 10)); (WeakRef(scene), WeakRef(p)))
+    scene, plot = Base.invokelatest(dropped)    # not inlined: nothing of it stays rooted in this frame
+    GC.gc(true); GC.gc(true)
+    @test scene.value === nothing
+    @test plot.value === nothing
+end

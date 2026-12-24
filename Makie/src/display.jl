@@ -54,10 +54,25 @@ function delete_screen!(scene::Scene, screen::MakieScreen)
     return
 end
 
+function resolve_screen_render_graph!(target, source, defaults)
+    if haskey(source, :screen_render_graph)
+        target[:screen_render_graph] = source[:screen_render_graph]
+    elseif haskey(source, :fxaa) || (defaults[:screen_render_graph] === automatic)
+        fxaa = get(source, :fxaa, defaults[:fxaa])
+        target[:screen_render_graph] = default_screen_render_graph(; fxaa)
+    else
+        target[:screen_render_graph] = defaults[:screen_render_graph]
+    end
+    return
+end
+
 function set_screen_config!(backend::Module, new_values)
     key = nameof(backend)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
     bkeys = keys(backend_defaults)
+    if key == :GLMakie
+        resolve_screen_render_graph!(backend_defaults, pairs(new_values), backend_defaults)
+    end
     for (k, v) in pairs(new_values)
         if !(k in bkeys)
             error("$k is not a valid screen config. Applicable options: $(keys(backend_defaults)). For help, check `?$(backend).ScreenConfig`")
@@ -67,10 +82,17 @@ function set_screen_config!(backend::Module, new_values)
     return backend_defaults
 end
 
-function merge_screen_config(::Type{Config}, config::Dict) where {Config}
+function merge_screen_config(::Type{Config}, _config::Dict) where {Config}
     backend = parentmodule(Config)
     key = nameof(backend)
     backend_defaults = CURRENT_DEFAULT_THEME[key]
+    # Resolve the screen render graph from the fxaa setting when needed.
+    if key == :GLMakie
+        config = Dict{Symbol, Any}(_config)
+        resolve_screen_render_graph!(config, _config, backend_defaults)
+    else
+        config = _config
+    end
     arguments = map(fieldnames(Config)) do name
         if haskey(config, name)
             return config[name]

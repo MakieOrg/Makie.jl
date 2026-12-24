@@ -1,6 +1,7 @@
 abstract type AbstractCamera3D <: AbstractCamera end
 
 get_space(::AbstractCamera3D) = :data
+is3D(::AbstractCamera3D) = true
 
 struct Camera3D <: AbstractCamera3D
     # User settings
@@ -112,9 +113,9 @@ The camera position and orientation can also be adjusted via the functions
 - `zoom!(scene, zoom_step)` will change the zoom level of the scene without translating or rotating the scene. `zoom_step` applies multiplicatively to `cam.zoom_mult` which is used as a multiplier to the fov (perspective projection) or width and height (orthographic projection).
 """
 function Camera3D(scene::Scene; kwargs...)
-    overwrites = Attributes(kwargs)
+    overwrites = OAttributes(kwargs)
 
-    controls = Attributes(
+    controls = OAttributes(
         # Keyboard controls
         # Translations
         up_key = Keyboard.r,
@@ -149,7 +150,7 @@ function Camera3D(scene::Scene; kwargs...)
 
     replace!(controls, :Camera3D, scene, overwrites)
 
-    settings = Attributes(
+    settings = OAttributes(
         keyboard_rotationspeed = 1.0,
         keyboard_translationspeed = 0.5,
         keyboard_zoomspeed = 1.0,
@@ -211,7 +212,7 @@ function Camera3D(scene::Scene; kwargs...)
     deselect_all_cameras!(root(scene))
     on(camera(scene), events(scene).mousebutton, priority = 100) do event
         if event.action == Mouse.press
-            cam.selected[] = is_mouseinside(scene)
+            cam.selected[] = is_mouse_target(scene)
         end
         return Consume(false)
     end
@@ -409,7 +410,7 @@ function add_mouse_controls!(scene, cam::Camera3D)
     # drag start/stop
     on(camera(scene), e.mousebutton) do event
         # Drag start translation/rotation
-        if event.action == Mouse.press && is_mouseinside(scene)
+        if event.action == Mouse.press && is_mouse_target(scene)
             if ispressed(scene, translation_button[])
                 last_mousepos[] = mouseposition_px(scene)
                 dragging[] = (false, true)
@@ -442,7 +443,7 @@ function add_mouse_controls!(scene, cam::Camera3D)
             end
 
             # reposition
-            if ispressed(scene, reposition_button[], event.button) && is_mouseinside(scene)
+            if ispressed(scene, reposition_button[], event.button) && is_mouse_target(scene)
                 plt, _, p = ray_assisted_pick(scene)
                 p3d = to_ndim(Point3d, p, 0.0)
                 if !isnan(p3d) && is_data_space(plt) && parent_scene(plt) == scene
@@ -482,7 +483,7 @@ function add_mouse_controls!(scene, cam::Camera3D)
 
     #zoom
     return on(camera(scene), e.scroll) do scroll
-        if is_mouseinside(scene) && ispressed(scene, scroll_mod[])
+        if is_mouse_target(scene) && ispressed(scene, scroll_mod[])
             zoom_step = (1.0 + 0.1 * mouse_zoomspeed[])^-scroll[2]
             zoom!(scene, cam, zoom_step, cad[], zoom_shift_lookat[])
             return Consume(true)

@@ -225,6 +225,11 @@ function mouseposition(scene::Scene = hovered_scene())
     return to_world(scene, mouseposition_px(scene))
 end
 
+"""
+    mouseposition_px(scenelike)
+
+Returns the pixel space position of the cursor relative to the passed scene (or axis).
+"""
 mouseposition_px(x) = mouseposition_px(get_scene(x))
 function mouseposition_px(scene::Scene = hovered_scene())
     return screen_relative(scene, events(scene).mouseposition[])
@@ -268,7 +273,7 @@ function select_rectangle(scene; blocking = false, priority = 2, strokewidth = 3
 
     on(events(scene).mousebutton, priority = priority) do event
         if event.button == key
-            if event.action == Mouse.press && is_mouseinside(scene)
+            if event.action == Mouse.press && is_mouse_target(scene)
                 mp = mouseposition(scene)
                 waspressed[] = true
                 plotted_rect[:visible] = true # start displaying
@@ -331,7 +336,7 @@ function select_line(scene; blocking = false, priority = 2, kwargs...)
     )
 
     on(events(scene).mousebutton, priority = priority) do event
-        if event.button == key && is_mouseinside(scene)
+        if event.button == key && is_mouse_target(scene)
             mp = mouseposition(scene)
             if event.action == Mouse.press
                 waspressed[] = true
@@ -392,7 +397,7 @@ function select_point(scene; blocking = false, priority = 2, kwargs...)
     )
 
     on(events(scene).mousebutton, priority = priority) do event
-        if event.button == key && is_mouseinside(scene)
+        if event.button == key && is_mouse_target(scene)
             mp = mouseposition(scene)
             if event.action == Mouse.press
                 waspressed[] = true

@@ -77,8 +77,8 @@ function add_computation!(attr, scene, ::Val{:heatmap_transform})
         trans, scale = decompose_translation_scale_matrix(model)
         # is_rot_free = is_translation_scale_matrix(model)
         if !is_data_space(space) || isnothing(f32c) || (is_identity_transform(f32c) && is_float_safe(scale, trans))
-            xs = changed.x_transformed || changed.f32c ? el32convert(x) : nothing
-            ys = changed.y_transformed || changed.f32c ? el32convert(y) : nothing
+            xs = changed.x_transformed || changed.f32c ? el32convert(x) : skip_update
+            ys = changed.y_transformed || changed.f32c ? el32convert(y) : skip_update
             return (xs, ys)
         elseif false # is_identity_transform(f32c) && !is_float_safe(scale, trans)
             # edge case: positions not float safe, model not float safe but result in float safe range
@@ -110,30 +110,56 @@ end
 #       Could consider updating shader to accept matrix x, y and not always draw
 #       rects but that might be a larger chunk of work...
 
-_surf_xyz_convert(x::AbstractArray, y::AbstractMatrix, z::AbstractMatrix) = Point3.(x, y, z)
-_surf_xyz_convert(x::AbstractArray, y::AbstractVector, z::AbstractMatrix) = Point3.(x, y', z)
-function add_computation!(attr, scene, ::Val{:surface_transform})
+function add_surface_vertex_positions!(attr)
+    map!(matrix_grid, attr, [:x, :y, :z], :positions)
+    register_position_transforms!(attr)
+    return
+end
+
+function add_computation!(attr, ::Val{:surface_transform})
     # TODO: This is dropping fast paths for Range/Vector x, y w/o transform_func & f32c
     # TODO: If we're always creating a Matrix of Points GLMakie should just
     #       use that directly instead of going back to a x and y matrix representation
+    add_surface_vertex_positions!(attr)
+
     map!(
         attr,
-        [:x, :y, :z, :transform_func],
-        :positions_transformed
-    ) do x, y, z, func
-        return apply_transform(func, _surf_xyz_convert(x, y, z))
-    end
-
-    register_positions_transformed_f32c!(attr)
-
-    return map!(
-        attr,
-        :positions_transformed_f32c,
+        [:positions_transformed_f32c, :z],
         [:x_transformed_f32c, :y_transformed_f32c, :z_transformed_f32c]
-    ) do xyz
-        return ntuple(i -> getindex.(xyz, i), Val(3))
+    ) do positions, z
+        grid = reshape(positions, size(z))
+        return ntuple(i -> getindex.(grid, i), Val(3))
     end
+
+    return
 end
+
+# TODO: maybe try optimizing this?
+# We only need to update faces (and texture coordinates?) when the xy grid resizes
+# We don't need the mesh either, if that's significant
+function add_computation!(attr, ::Val{:surface_as_mesh})
+    # get transformed vertex positions
+    add_surface_vertex_positions!(attr)
+
+    # Generate mesh from surface data and add its data to the compute graph.
+    # Use that to draw surface as a mesh
+    map!(
+        attr,
+        [:positions_transformed_f32c, :z, :invert_normals],
+        [:faces, :texturecoordinates, :normals]
+    ) do pos, z, invert_normals
+
+        # (x, y, z) are generated after convert_arguments and dim_converts,
+        # before apply_transform and f32c
+        m = surface2mesh(pos, size(z))
+        ns = normals(m)
+        return decompose(GLTriangleFace, m), texturecoordinates(m),
+            invert_normals && !isnothing(ns) ? -ns : ns
+    end
+
+    return
+end
+
 
 function add_computation!(attr, scene, ::Val{:voxel_model})
     return map!(attr, [:x, :y, :z, :chunk_u8, :model], :voxel_model) do xs, ys, zs, chunk, model
@@ -255,7 +281,7 @@ function add_computation!(attr, ::Val{:computed_color}, color_name = :scaled_col
             return (output,)
         else # Raw colors
             # Avoid update propagation if nothing changed
-            !isnothing(cached) && !changed[1] && return nothing
+            !isnothing(cached) && !changed[1] && return skip_update
             return (color,)
         end
     end
@@ -302,7 +328,9 @@ function add_computation!(attr, ::Val{:uniform_clip_planes}, target_space::Symbo
     target_space == :model && push!(inputs, modelname)
     target_space == :clip && push!(inputs, :projectionview)
 
-    register_computation!(attr, inputs, [:uniform_clip_planes, :uniform_num_clip_planes]) do input, changed, last
+    register_computation!(
+        attr, inputs, [:uniform_clip_planes, :uniform_num_clip_planes]
+    ) do input, @nospecialize(changed), @nospecialize(last)
         # TODO
         # If we want to remove allocations
         # we need to check what has changed manually, since is_same(input, last) will always return false
@@ -322,29 +350,6 @@ function add_computation!(attr, ::Val{:uniform_clip_planes}, target_space::Symbo
     return
 end
 
-# TODO: maybe try optimizing this?
-# We only need to update faces (and texture coordinates?) when the xy grid resizes
-# We don't need the mesh either, if that's significant
-function add_computation!(attr, ::Val{:surface_as_mesh})
-    # Generate mesh from surface data and add its data to the compute graph.
-    # Use that to draw surface as a mesh
-    map!(
-        attr,
-        [:x, :y, :z, :transform_func, :invert_normals], [:positions_transformed, :faces, :texturecoordinates, :normals]
-    ) do x, y, z, transform_func, invert_normals
-
-        # (x, y, z) are generated after convert_arguments and dim_converts,
-        # before apply_transform and f32c
-        m = surface2mesh(x, y, z, transform_func)
-        ns = normals(m)
-        return coordinates(m), decompose(GLTriangleFace, m), texturecoordinates(m),
-            invert_normals && !isnothing(ns) ? -ns : ns
-    end
-
-    # Get positions_transformed_f32c
-    return register_positions_transformed_f32c!(attr)
-end
-
 function compute_colors!(attributes, color_name = :scaled_color)
     return Makie.add_computation!(attributes, Val(:computed_color), color_name)
 end
@@ -352,4 +357,58 @@ end
 function compute_colors(attributes, color_name = :scaled_color)
     compute_colors!(attributes, color_name)
     return attributes.computed_color[]
+end
+
+function add_computation!(plot::PrimitivePlotTypes, ::Val{:gl_zindex})
+    add_depth_estimate!(parent_scene(plot), plot)
+    register_has_transparent_color!(plot.attributes)
+
+    plot_group = if plot isa Volume # manual depth compose, last
+        :volume
+    elseif plot isa Union{Scatter, Glyphs, Lines, LineSegments} # native AA
+        :native_aa
+    elseif plot isa Union{Mesh, MeshScatter, Heatmap, Image, Voxels, Surface} # fxaa, first
+        :simple
+    end
+    add_constant!(plot.attributes, :plot_group, plot_group)
+
+    map!(
+        plot,
+        [:in3Dscene, :has_transparent_color, :fxaa, :plot_group, :depth_estimate, :zorder_shift],
+        :gl_zindex
+    ) do in3D, transparent, fxaa, plot_group, depth, shift
+        # clamp depth so we guarantee the -1 .. 1 range
+        # don't clamp depth_estimate so the true value is easy to access
+        # add shift afterwards so shift can overpower groups defined for W/GLMakie
+        depth = clamp(depth, -1.0, 1.0)
+
+        if in3D
+            # Render order:
+            if transparent || plot_group === :volume
+                # Transparent plots should render after opaque ones, back to front.
+                # Volume is always considered transparent.
+                # Volume may need other things to write to the depth buffer first
+                # to correctly depth sort.
+                return 30.0 - depth + shift
+            elseif plot_group === :native_aa && !fxaa
+                # Plots with native AA always have a bit of transparency from AA
+                return 20.0 - depth + shift
+                # elseif plot_group === :native_aa && fxaa
+                # Plots with native AA turned off (fxaa = true) are fully opaque
+                # but generally don't cover large areas
+                # return 10.0 + depth + shift
+            else
+                # Opaque plots should render front to back to reduce overdraw
+                return depth + shift
+            end
+        else
+            # 2D has stricter ordering rules:
+            # 1. plots should render back to front (largest depth first)
+            # 2. (tie-breaker) plots should follow insertion order
+            return -depth + shift
+        end
+
+    end
+
+    return plot.gl_zindex
 end

@@ -1,140 +1,115 @@
-function setup!(screen::Screen)
-    glEnable(GL_SCISSOR_TEST)
-    if isopen(screen) && !isnothing(screen.scene)
-        ppu = screen.px_per_unit[]
-        glScissor(0, 0, round.(Int, size(screen.scene) .* ppu)...)
-        glClearColor(1, 1, 1, 1)
-        glClear(GL_COLOR_BUFFER_BIT)
-        for (id, scene) in screen.screens
-            if scene.visible[]
-                a = viewport(scene)[]
-                rt = (round.(Int, ppu .* minimum(a))..., round.(Int, ppu .* widths(a))...)
-                glViewport(rt...)
-                if scene.clear[]
-                    c = scene.backgroundcolor[]
-                    glScissor(rt...)
-                    glClearColor(red(c), green(c), blue(c), alpha(c))
-                    glClear(GL_COLOR_BUFFER_BIT)
-                end
-            end
-        end
-    end
-    glDisable(GL_SCISSOR_TEST)
-    return
-end
-
 """
-Renders a single frame of a `window`
+    render_frame(screen[; resize_buffer = true])
+
+Renders a single frame of a `screen`
 """
 function render_frame(screen::Screen; resize_buffers = true)
-    isnothing(screen.scene) && return
+    if isempty(screen.framebuffer_manager) || isnothing(screen.scene) || !isopen(screen)
+        return
+    end
 
     nw = to_native(screen)
     gl_switch_context!(nw)
     GLAbstraction.require_context(nw)
 
-    function sortby(x)
-        robj = x[3]
-        plot = screen.cache2plot[robj.id]
-        # TODO, use actual boundingbox
-        # ~7% faster than calling zvalue2d doing the same thing?
-        return Makie.transformationmatrix(plot)[][3, 4]
-        # return Makie.zvalue2d(plot)
-    end
-
-    sort!(screen.renderlist; by = sortby)
-
-    # NOTE
-    # The transparent color buffer is reused by SSAO and FXAA. Changing the
-    # render order here may introduce artifacts because of that.
-
-    fb = screen.framebuffer
+    # Resize framebuffer to window size
     if resize_buffers
         ppu = screen.px_per_unit[]
-        resize!(fb, round.(Int, ppu .* size(screen.scene::Scene))...)
+        new_size = round.(Int, ppu .* size(screen.scene))
+        resize!(screen.framebuffer_manager, new_size...)
+        resize!(screen.render_context, new_size...)
     end
 
-    # prepare stencil (for sub-scenes)
-    glBindFramebuffer(GL_FRAMEBUFFER, fb.id)
-    glDrawBuffers(length(fb.render_buffer_ids), fb.render_buffer_ids)
-    glClearColor(0, 0, 0, 0)
-    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
+    render_frame(screen, screen.render_context.scenes, screen.render_context.render_plan)
 
-    glDrawBuffer(fb.render_buffer_ids[1])
-    setup!(screen)
-    glDrawBuffers(length(fb.render_buffer_ids), fb.render_buffer_ids)
-
-    # render with SSAO
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-    GLAbstraction.render(screen) do robj
-        return !Bool(robj[:transparency][]) && Bool(robj[:ssao][])
-    end
-    # SSAO
-    screen.postprocessors[1].render(screen)
-
-    # render no SSAO
-    glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1])
-    # render all non ssao
-    GLAbstraction.render(screen) do robj
-        return !Bool(robj[:transparency][]) && !Bool(robj[:ssao][])
-    end
-
-    # TRANSPARENT RENDER
-    # clear sums to 0
-    glDrawBuffer(GL_COLOR_ATTACHMENT2)
-    glClearColor(0, 0, 0, 0)
-    glClear(GL_COLOR_BUFFER_BIT)
-    # clear alpha product to 1
-    glDrawBuffer(GL_COLOR_ATTACHMENT3)
-    glClearColor(1, 1, 1, 1)
-    glClear(GL_COLOR_BUFFER_BIT)
-    # draw
-    glDrawBuffers(3, [GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT3])
-    # Render only transparent objects
-    GLAbstraction.render(screen) do robj
-        return Bool(robj[:transparency][])
-    end
-
-    # TRANSPARENT BLEND
-    screen.postprocessors[2].render(screen)
-
-    # FXAA
-    screen.postprocessors[3].render(screen)
-
-    # transfer everything to the screen
-    screen.postprocessors[4].render(screen)
-
-    GLAbstraction.require_context(nw)
+    GLAbstraction.require_context(to_native(screen))
 
     return
 end
 
-function id2scene(screen, id1)
-    # TODO maybe we should use a different data structure
-    for (id2, scene) in screen.screens
-        id1 == id2 && return true, scene
+"""
+    stage_output(screen, identifier[, buffername = :color; format = JuliaNative])
+
+Records the output of a stage to an image an returns it.
+
+If `identifier` is an `Integer`, the image will be captured immediately after
+the stage with that index finished rendering.
+If `identifier` is a `Tuple` of two integers it will be interpreted as a scene
+and a stage index. The image will be captured within the addressed scene after
+the addressed scene render stage finishes.
+"""
+function stage_output(
+        screen::Screen, identifier, buffername = :color;
+        format::Makie.ImageStorageFormat = Makie.JuliaNative
+    )
+    if !isopen(screen)
+        error("Screen not open!")
     end
-    return false, nothing
+    gl_switch_context!(screen.glscreen)
+    framebuffer = if identifier isa Integer
+        screen_render_plan = screen.render_context.render_plan
+        screen_render_plan.framebuffers[identifier]
+    else
+        glscene = screen.render_context.scenes[identifier[1]]
+        glscene.render_plan.framebuffers[identifier[2]]
+    end
+    ctex = get_buffer(framebuffer, buffername)
+    pollevents(screen, Makie.BackendTick)
+    poll_updates(screen)
+
+    img = _stage_output(screen, identifier, ctex)
+
+    if screen.config.visible
+        GLFW.SwapBuffers(to_native(screen))
+    else
+        glFinish()
+    end
+
+    if format == Makie.GLNative
+        return img
+    elseif format == Makie.JuliaNative
+        return PermutedDimsArray(view(img, :, size(img, 2):-1:1), (2, 1))
+    end
 end
 
-function GLAbstraction.render(filter_elem_func, screen::Screen)
-    # Somehow errors in here get ignored silently!?
-    try
-        for (zindex, screenid, elem) in screen.renderlist
-            filter_elem_func(elem)::Bool || continue
+function _stage_output(
+        screen::Screen, stage_index, ctex::Texture{<:Union{RGBA{N0f8}, VecTypes{4, N0f8}}, 2},
+    )
 
-            found, scene = id2scene(screen, screenid)
-            found || continue
-            scene.visible[] || continue
-            ppu = screen.px_per_unit[]
-            a = viewport(scene)[]
-            glViewport(round.(Int, ppu .* minimum(a))..., round.(Int, ppu .* widths(a))...)
-            elem[:px_per_unit] = ppu
-            render(elem)
+    screen_render_plan = screen.render_context.render_plan
+
+    if size(ctex) != size(screen.framecache)
+        screen.framecache = Matrix{RGB{N0f8}}(undef, size(ctex))
+    end
+
+    function capture(index)
+        index == stage_index || return
+        glFinish()
+        fast_color_data!(screen.framecache, ctex)
+        return
+    end
+    render_frame(screen, screen.render_context.scenes, screen_render_plan, capture)
+
+    return screen.framecache
+end
+
+
+function _stage_output(screen::Screen, stage_index, ctex::Texture{T, 2}) where {T}
+    screen_render_plan = screen.render_context.render_plan
+    output = Matrix{T}(undef, size(ctex))
+
+    function capture(index)
+        if index == stage_index
+            glFinish()
+            GLAbstraction.bind(ctex)
+            glPixelStorei(GL_PACK_ALIGNMENT, 1)
+            glGetTexImage(ctex.texturetype, 0, ctex.format, ctex.pixeltype, output)
+            GLAbstraction.bind(ctex, 0)
         end
-    catch e
-        @error "Error while rendering!" exception = e
-        rethrow(e)
+        return
     end
-    return
+
+    render_frame(screen, screen.render_context.scenes, screen_render_plan, capture)
+
+    return output
 end

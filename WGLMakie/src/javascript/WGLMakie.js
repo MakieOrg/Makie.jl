@@ -86,21 +86,42 @@ function check_screen(screen) {
     return true;
 }
 
+function intersect_viewports(area, clip) {
+    if (!area || !clip) return area || clip;
+    const [x, y, w, h] = area;
+    const [cx, cy, cw, ch] = clip;
+    const left = Math.max(x, cx);
+    const bottom = Math.max(y, cy);
+    return [left, bottom, Math.min(x + w, cx + cw) - left, Math.min(y + h, cy + ch) - bottom];
+}
+
 export function render_scene(scene, picking = false) {
-    const { renderer, camera, px_per_unit } = scene.screen;
     if (!check_screen(scene.screen)) {
         return false;
     }
-    // dont render invisible scenes
+    // Picking can start at any scene, so collect the clip above it first.
+    let clip = null;
+    for (let parent = scene.parent_scene; parent; parent = parent.parent_scene) {
+        if (!parent.visible.value) return true;
+        clip = intersect_viewports(parent.viewport.value, clip);
+    }
+    return render_scene_tree(scene, picking, clip);
+}
+
+function render_scene_tree(scene, picking, parent_clip) {
     if (!scene.visible.value) {
         return true;
     }
-    renderer.autoClear = scene.clearscene.value;
     const area = scene.viewport.value;
+    const clip = intersect_viewports(area, parent_clip);
+    if (clip && (clip[2] <= 0 || clip[3] <= 0)) {
+        return true;
+    }
     if (area) {
-        const [x, y, w, h] = area.map((x) => x * px_per_unit);
-        renderer.setViewport(x, y, w, h);
-        renderer.setScissor(x, y, w, h);
+        const { renderer, camera, px_per_unit } = scene.screen;
+        renderer.autoClear = scene.clearscene.value;
+        renderer.setViewport(...area.map(x => x * px_per_unit));
+        renderer.setScissor(...clip.map(x => x * px_per_unit));
         renderer.setScissorTest(true);
         if (picking) {
             renderer.setClearAlpha(0);
@@ -109,9 +130,11 @@ export function render_scene(scene, picking = false) {
             const alpha = scene.backgroundcolor_alpha.value;
             renderer.setClearColor(scene.backgroundcolor.value, alpha);
         }
+        if (!scene.clearscene.value)
+            renderer.clearDepth();
         renderer.render(scene, camera);
     }
-    return scene.scene_children.every((x) => render_scene(x, picking));
+    return scene.scene_children.every(child => render_scene_tree(child, picking, clip));
 }
 
 function start_renderloop(three_scene) {
@@ -938,6 +961,7 @@ export function pick_native(scene, _x, _y, _w, _h, apply_ppu=true) {
     const [x, y, w, h] = [_x, _y, _w, _h];
     // render the scene
     renderer.setRenderTarget(picking_target);
+    renderer.clear();
     set_picking_uniforms(scene, 1, true);
     const rendered = render_scene(scene, true);
     if (!rendered) {
@@ -985,6 +1009,7 @@ export function get_picking_buffer(scene) {
     const [w, h] = [picking_target.width, picking_target.height];
     // render the scene
     renderer.setRenderTarget(picking_target);
+    renderer.clear();
     set_picking_uniforms(scene, 1, true);
     const rendered = render_scene(scene, true);
     if (!rendered) {

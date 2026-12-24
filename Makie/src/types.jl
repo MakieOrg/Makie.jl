@@ -1,10 +1,24 @@
 abstract type AbstractCamera end
-abstract type Block end
 abstract type AbstractAxis <: Block end
+
+"""
+    is3D(camera::AbstractCamera)
+
+Marks a camera controller as 2D (false) or 3D (true). This information will
+propagate to the scene which uses the camera and may affect some rendering
+details.
+
+Custom camera controllers are expected to implement this.
+"""
+function is3D(cam::AbstractCamera)
+    @warn "Camera Controller $(typeof(cam)) does not implement `is3D`. Assuming true."
+    return true
+end
 
 # placeholder if no camera is present
 struct EmptyCamera <: AbstractCamera end
 get_space(::EmptyCamera) = :clip
+is3D(::EmptyCamera) = false
 
 @enum RaymarchAlgorithm begin
     IsoValue # 0
@@ -58,6 +72,23 @@ Tick() = Tick(UnknownTickState, 0, 0.0, 0.0)
 
 
 """
+    MouseGesture
+
+The press that owns the pointer, from the press of `button` at the window
+position `origin` until that button is released. Presses of other buttons in
+between do not start a gesture. `dragged` becomes `true` once the pointer has
+moved away from `origin`, which makes the gesture a drag instead of a click.
+
+Each press creates a new `MouseGesture`. Handlers that keep state for a gesture
+hold on to that object and compare it with `events.mousegesture[]` by identity.
+"""
+mutable struct MouseGesture
+    const button::Mouse.Button
+    const origin::Point2f
+    dragged::Bool
+end
+
+"""
 This struct provides accessible `Observable`s to monitor the events
 associated with a Scene.
 
@@ -105,6 +136,15 @@ struct Events
     A Set of all currently pressed mousebuttons.
     """
     mousebuttonstate::Set{Mouse.Button}
+    """
+    The most recent [`MouseGesture`](@ref). It is active while its button is
+    pressed. Notifies when a gesture starts and when a scene is shown or hidden
+    during an active one, so that handlers can drop a gesture they no longer own.
+    Makie updates this Observable itself.
+
+    Warning: This event is still experimental and may be reworked in the near future.
+    """
+    mousegesture::Observable{MouseGesture}
     """
     The position of the mouse as a `NTuple{2, Float64}`.
     Updates once per event poll/frame.
@@ -180,6 +220,7 @@ function Events()
 
         Observable(MouseButtonEvent(Mouse.none, Mouse.release)),
         Set{Mouse.Button}(),
+        Observable(MouseGesture(Mouse.none, Point2f(0), false)),
         Observable((0.0, 0.0)),
         Observable((0.0, 0.0)),
 
@@ -197,17 +238,33 @@ function Events()
     return events
 end
 
-function connect_states!(e::Events)
+# The pointer has to leave a press by `drag_threshold` pixels before the gesture
+# becomes a drag, so that a click on a trackpad does not turn into one.
+function connect_states!(e::Events; drag_threshold = 2.0)
     on(e.mousebutton, priority = typemax(Int)) do event
         set = e.mousebuttonstate
         if event.action == Mouse.press
+            # Buttons beyond the first three do not start gestures.
+            starts_gesture = event.button in (Mouse.left, Mouse.middle, Mouse.right) && !mousegesture_active(e)
             push!(set, event.button)
+            # The new gesture is active by the time its listeners run.
+            if starts_gesture
+                e.mousegesture[] = MouseGesture(event.button, Point2f(e.mouseposition[]), false)
+            end
         elseif event.action == Mouse.release
             delete!(set, event.button)
         else
             error("Unrecognized Keyboard action $(event.action)")
         end
         # This never consumes because it just keeps track of the state
+        return Consume(false)
+    end
+
+    on(e.mouseposition, priority = typemax(Int)) do position
+        gesture = e.mousegesture[]
+        if !gesture.dragged && mousegesture_active(e)
+            gesture.dragged = norm(Point2f(position) - gesture.origin) >= drag_threshold
+        end
         return Consume(false)
     end
 
@@ -229,6 +286,13 @@ function connect_states!(e::Events)
     end
     return
 end
+
+"""
+    mousegesture_active(events::Events)
+
+Return whether the button that started `events.mousegesture[]` is still pressed.
+"""
+mousegesture_active(e::Events) = e.mousegesture[].button in e.mousebuttonstate
 
 # Compat only
 function Base.getproperty(e::Events, field::Symbol)
@@ -335,6 +399,8 @@ struct Transformation <: Transformable
     parent_model::Observable{Mat4d}
     # data conversion observable, for e.g. log / log10 etc
     transform_func::Observable{Any}
+    # Listeners `connect!` registers on the parent, released by `free`
+    parent_listeners::Vector{ObserverFunction}
 
     function Transformation(translation, scale, rotation, transform_func, origin = Vec3d(0))
         translation_o = convert(Observable{Vec3d}, translation)
@@ -349,7 +415,8 @@ struct Transformation <: Transformable
         transform_func_o = convert(Observable{Any}, transform_func)
         return new(
             RefValue{Transformation}(),
-            translation_o, scale_o, rotation_o, origin_o, model, parent_model, transform_func_o
+            translation_o, scale_o, rotation_o, origin_o, model, parent_model, transform_func_o,
+            ObserverFunction[]
         )
     end
 end
@@ -397,29 +464,22 @@ function Base.show(io::IO, ::MIME"text/plain", t::Transformation)
     return println(io, "  transform_func = ", t.transform_func[])
 end
 
-struct ScalarOrVector{T}
-    sv::Union{T, Vector{T}}
-end
-
-Base.convert(::Type{<:ScalarOrVector}, v::AbstractVector{T}) where {T} = ScalarOrVector{T}(collect(v))
-Base.convert(::Type{<:ScalarOrVector}, x::T) where {T} = ScalarOrVector{T}(x)
-Base.convert(::Type{<:ScalarOrVector{T}}, x::ScalarOrVector{T}) where {T} = x
-Base.:(==)(a::ScalarOrVector, b::ScalarOrVector) = a.sv == b.sv
-function collect_vector(sv::ScalarOrVector, n::Int)
-    return if sv.sv isa Vector
-        if length(sv.sv) != n
-            error("Requested collected vector with $n elements, contained vector had $(length(sv.sv)) elements.")
-        end
-        sv.sv
-    else
-        fill(sv.sv, n)
-    end
-end
-
 """
     GlyphExtent
 
-Store information about the bounding box of a single glyph.
+The measurement data for one glyph, at unit scale: every field is multiplied by the
+glyph's scale (fontsize) downstream.
+
+`ascender`, `descender` and `hadvance` should be the *font's* line metrics, not the
+glyph's ink bounds. All string measurement (alignment, bounding boxes, tick label
+sizes) treats a glyph as the box `(0, descender)` to `(hadvance, ascender)`, so that
+a block's height does not depend on which characters it happens to contain. A layout
+engine reporting ink-derived values here makes text alignment content-dependent; pad
+with the ink bounds only where a glyph genuinely exceeds the font's line box (an
+oversized radical or integral sign, say).
+
+`ink_bounding_box` is the tight box around what is actually drawn. It is used to
+size render quads, not for measurement.
 """
 struct GlyphExtent
     ink_bounding_box::Rect2f
@@ -449,62 +509,6 @@ function GlyphExtent(texchar::TeXChar)
 
     return GlyphExtent(Rect2f((l, b), (r - l, t - b)), ascender, descender, hadvance)
 end
-
-"""
-    GlyphCollection
-
-Stores information about the glyphs in a string that had a layout calculated for them.
-"""
-struct GlyphCollection
-    glyphs::Vector{UInt64}
-    fonts::ScalarOrVector{FTFont}
-    origins::Vector{Point3f}
-    extents::Vector{GlyphExtent}
-    scales::ScalarOrVector{Vec2f}
-    rotations::ScalarOrVector{Quaternionf}
-    colors::ScalarOrVector{RGBAf}
-    strokecolors::ScalarOrVector{RGBAf}
-    strokewidths::ScalarOrVector{Float32}
-
-    function GlyphCollection(
-            glyphs, fonts, origins, extents, scales, rotations,
-            colors, strokecolors, strokewidths
-        )
-
-        n = length(glyphs)
-        # @assert length(fonts) == n
-        @assert length(origins) == n
-        @assert length(extents) == n
-        @assert attr_broadcast_length(scales) in (n, 1) "$(typeof(scales)) has length $(length(scales)) but should have $n or 1"
-        @assert attr_broadcast_length(rotations) in (n, 1)
-        @assert attr_broadcast_length(colors) in (n, 1)
-        @assert strokewidths isa Number || strokewidths isa AbstractVector{<:Number}
-        return new(
-            glyphs,
-            to_font(fonts),
-            origins,
-            extents,
-            ScalarOrVector{Vec{2, Float32}}(to_2d_scale(scales)),
-            to_rotation(rotations),
-            to_color(colors),
-            to_color(strokecolors),
-            to_linewidth(strokewidths)
-        )
-    end
-end
-
-function Base.:(==)(a::GlyphCollection, b::GlyphCollection)
-    return a.glyphs == b.glyphs &&
-        a.fonts == b.fonts &&
-        a.origins == b.origins &&
-        a.extents == b.extents &&
-        a.scales == b.scales &&
-        a.rotations == b.rotations &&
-        a.colors == b.colors &&
-        a.strokecolors == b.strokecolors &&
-        a.strokewidths == b.strokewidths
-end
-
 
 # The color type we ideally use for most color attributes
 const RGBColors = Union{RGBAf, Vector{RGBAf}, Vector{Float32}}

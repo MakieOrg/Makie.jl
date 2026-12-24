@@ -28,6 +28,77 @@ end
 
 const DEFAULT_PALETTES = generate_default_palette()
 
+const DEFAULT_ACCENT_COLOR = RGBf((79, 122, 214) ./ 255...)
+
+# Rec. 709 / sRGB luminance coefficients.
+_relative_luminance(c) = 0.2126f0 * red(c) + 0.7152f0 * green(c) + 0.0722f0 * blue(c)
+
+"""
+    derive_colors(; accent = Makie.DEFAULT_ACCENT_COLOR,
+                    contrast = automatic,
+                    background = :white)
+
+Derive a complete UI color scheme from a small set of user inputs. The
+result is a `NamedTuple` of nine `RGBf` values that Block defaults can pull
+from via the theme's nested `colors` block.
+
+Inputs:
+- `accent`: primary accent color used for active, checked, and focused states.
+- `contrast`: the text color and the color mixed with `background` to produce neutrals.
+  `automatic` picks pure black for light backgrounds and pure white for dark
+  ones. Pass a tinted color (e.g. a slightly warm dark) to bias all neutrals
+  toward that hue.
+- `background`: the canvas background. Its luminance also selects the default
+  color when `contrast = automatic`.
+
+Returns the keys `background`, `surface`, `surface_subtle`, `border`, `text`,
+`text_muted`, `text_on_accent`, `accent`, `accent_subtle`. State conventions
+across Blocks: idle uses `surface`, hover uses `accent_subtle`, and
+active/checked/focused uses `accent`.
+
+Mixing happens in Oklab so equal weights between `background` and `contrast`/
+`accent` give perceptually-even steps. The weights are picked to give a
+familiar light-mode appearance (≈92% surface, ≈74% border, ≈50% muted text)
+while remaining well-balanced when `contrast` or `background` is tinted.
+"""
+function derive_colors(;
+        accent = DEFAULT_ACCENT_COLOR,
+        contrast = automatic,
+        background = :white,
+    )
+    bg = RGBf(to_color(background))
+    a = RGBf(to_color(accent))
+    auto_pole = _relative_luminance(bg) >= 0.5f0 ? RGBf(0, 0, 0) : RGBf(1, 1, 1)
+    contrasting_color = RGBf(to_color(default_automatic(contrast, auto_pole)))
+
+    # Pick the text color on an accent fill by the accent's luminance.
+    text_on_accent = _relative_luminance(a) >= 0.5f0 ? RGBf(0, 0, 0) : RGBf(1, 1, 1)
+
+    return (
+        background = bg,
+        surface = lerp_oklab(bg, contrasting_color, 0.06),
+        surface_subtle = lerp_oklab(bg, contrasting_color, 0.03),
+        border = lerp_oklab(bg, contrasting_color, 0.2),
+        text = contrasting_color,
+        text_muted = lerp_oklab(bg, contrasting_color, 0.4),
+        text_on_accent = text_on_accent,
+        accent = a,
+        accent_subtle = lerp_oklab(bg, a, 0.45),
+    )
+end
+
+# Keep the shipped widget colors while allowing generated schemes through derive_colors.
+const DEFAULT_COLORS = merge(
+    derive_colors(),
+    (
+        surface = RGBf(0.94, 0.94, 0.94),
+        surface_subtle = RGBf(0.97, 0.97, 0.97),
+        border = RGBf(0.8, 0.8, 0.8),
+        text_muted = RGBf(0.5, 0.5, 0.5),
+        accent_subtle = RGBf((174, 192, 230) ./ 255...),
+    )
+)
+
 const MAKIE_DEFAULT_THEME = Attributes(
     palette = DEFAULT_PALETTES,
     font = :regular,
@@ -37,8 +108,10 @@ const MAKIE_DEFAULT_THEME = Attributes(
         italic = "TeX Gyre Heros Makie Italic",
         bold_italic = "TeX Gyre Heros Makie Bold Italic",
     ),
+    colors = Attributes(DEFAULT_COLORS),
     fontsize = 14,
     textcolor = :black,
+    text_handler = nothing,
     padding = Vec3f(0.05),
     figure_padding = 16,
     rowgap = 18,
@@ -64,19 +137,13 @@ const MAKIE_DEFAULT_THEME = Attributes(
     visible = true,
     Axis = Attributes(),
     Axis3 = Attributes(),
+    Figure = Attributes(),
     legend = Attributes(),
     axis_type = automatic,
     camera = automatic,
     limits = automatic,
-    SSAO = Attributes(
-        # enable = false,
-        bias = 0.025f0,       # z threshold for occlusion
-        radius = 0.5f0,       # range of sample positions (in world space)
-        blur = Int32(2),      # A (2blur+1) by (2blur+1) range is used for blurring
-        # N_samples = 64,       # number of samples (requires shader reload)
-    ),
     inspectable = true,
-    clip_planes = Vector{Plane3f}(),
+    clip_planes = Plane3f[],
 
     # Vec is equivalent to 36° right/east, 39° up/north from camera position
     # The order here is Vec3f(right of, up from, towards) viewer/camera
@@ -90,6 +157,20 @@ const MAKIE_DEFAULT_THEME = Attributes(
     #     AmbientLight(RGBf(0.55, 0.55, 0.55)),
     #     DirectionalLight(RGBf(0.8, 0.8, 0.8), Vec3f(2/3, 2/3, 1/3))
     # ],
+    render_graph = automatic,
+    oit = true,
+    oit_attributes = Attributes(
+        transparency_weight_scale = 1000.0f0,
+    ),
+    ssao = false,
+    ssao_attributes = Attributes(
+        bias = 0.025f0,
+        radius = 0.5f0,
+        blur = 2,
+        N_samples = 64,
+        lerp_min = 0.1f0,
+        lerp_max = 1.0f0
+    ),
 
     CairoMakie = Attributes(
         px_per_unit = 2.0,
@@ -98,9 +179,7 @@ const MAKIE_DEFAULT_THEME = Attributes(
         visible = true,
         start_renderloop = false,
         pdf_version = nothing
-    ),
-
-    GLMakie = Attributes(
+    ), GLMakie = Attributes(
         # Renderloop
         renderloop = automatic,
         pause_renderloop = false,
@@ -120,20 +199,14 @@ const MAKIE_DEFAULT_THEME = Attributes(
         monitor = nothing,
         visible = true,
 
-        # Shader constants & Postproccessor
-        oit = true,
+        # Shader constants & Postprocessors
         fxaa = true,
-        ssao = false,
-        # This adjusts a factor in the rendering shaders for order independent
-        # transparency. This should be the same for all of them (within one rendering
-        # pipeline) otherwise depth "order" will be broken.
-        transparency_weight_scale = 1000.0f0,
+
+        screen_render_graph = automatic,
         # maximum number of lights with shading = MultiLightShading
         max_lights = 64,
         max_light_parameters = 5 * 64
-    ),
-
-    WGLMakie = Attributes(
+    ), WGLMakie = Attributes(
         framerate = 30.0,
         render_on_demand = true,
         resize_to = nothing,
@@ -151,55 +224,50 @@ const MAKIE_DEFAULT_THEME = Attributes(
         resource = automatic,
         plugin = automatic,
         max_recursion = 10
-    )
+    ),
 )
 
 const CURRENT_DEFAULT_THEME = deepcopy(MAKIE_DEFAULT_THEME)
 const THEME_LOCK = Base.ReentrantLock()
 
-# Basically like deepcopy but while merging it into another Attribute dict
-function merge_without_obs!(result::Attributes, theme::Attributes)
-    dict = attributes(result)
-    for (key, value) in theme
-        if !haskey(dict, key)
-            dict[key] = Observable{Any}(to_value(value)) # the deepcopy part for observables
-        else
-            current_value = result[key]
-            if value isa Attributes && current_value isa Attributes
-                # if nested attribute, we merge recursively
-                merge_without_obs!(current_value, value)
-            end
-            # we're good! result already has a value, can ignore theme
-        end
-    end
-    return result
-end
+"""
+    merge_theme!(target::Attributes, source::Attributes[; deepcopy_observables = false])
 
-# Same as above, but second argument gets priority so, `merge_without_obs_reverse!(Attributes(a=22), Attributes(a=33)) -> Attributes(a=33)`
-function merge_without_obs_reverse!(result::Attributes, priority::Attributes)
-    result_dict = attributes(result)
-    for (key, value) in priority
-        if !haskey(result_dict, key)
-            result_dict[key] = Observable{Any}(to_value(value)) # the deepcopy part for observables
+Merges two themes recursively.
+
+Any attributes already set in `target` are preserved. Note that this is different
+from `Base.merge!(target, source)` which would overwrite them.
+
+Nested attributes are placed in a new `Attributes` container to avoid changes in
+`target` affecting `source`.
+
+Observable attributes are treated as values by default. This means that
+observables are added to `target` as is, and updating them will affect the same
+observable in source. With `deepcopy_observables = false` a new Observable with
+the same content is created, so that this connection is severed.
+"""
+function merge_theme!(target::Attributes, source::Attributes)
+    dict = attributes(target)
+    for (key, value) in source
+        if haskey(dict, key)
+            # merge nested theme
+            if dict[key] isa Attributes && value isa Attributes
+                merge_theme!(dict[key], value)
+            end
         else
-            current_value = result[key]
-            if value isa Attributes && current_value isa Attributes
-                # if nested attribute, we merge recursively
-                merge_without_obs_reverse!(current_value, value)
+            if value isa Attributes
+                # different Attributes object so modifying target doesn't affect source
+                dict[key] = merge_theme!(Attributes(), value)
             else
-                result_dict[key] = Observable{Any}(to_value(value))
+                dict[key] = to_value(value)
             end
         end
     end
-    return result
+    return target
 end
 
-# Use copy with no obs to quickly deepcopy
-fast_deepcopy(attributes) = merge_without_obs!(Attributes(), attributes)
-
-
+fast_theme_copy(attributes) = merge_theme!(Attributes(), attributes)
 current_default_theme() = CURRENT_DEFAULT_THEME
-
 
 """
     set_theme!(theme; kwargs...)
@@ -210,8 +278,12 @@ as keyword arguments.
 function set_theme!(new_theme = Attributes(); kwargs...)
     lock(THEME_LOCK) do
         empty!(CURRENT_DEFAULT_THEME)
-        resolved_theme = merge_without_obs!(fast_deepcopy(new_theme), MAKIE_DEFAULT_THEME)
-        resolved_theme = merge!(Theme(kwargs), resolved_theme)
+        # Globally defined themes should not be changed by changing anything in
+        # a scene.theme, so they should deepcopy Observables. The passed theme
+        # might be a globally define done, MAKIE_DEFAULT_THEME is one.
+        # TODO: Should we deepcopy everything?
+        resolved_theme = merge_theme!(fast_theme_copy(new_theme), MAKIE_DEFAULT_THEME)
+        resolved_theme = mergeleft!(Theme(kwargs), resolved_theme)
         merge!(CURRENT_DEFAULT_THEME, resolved_theme)
     end
     return
@@ -235,7 +307,7 @@ end
 """
 function with_theme(f, theme = Theme(); kwargs...)
     return lock(THEME_LOCK) do
-        previous_theme = fast_deepcopy(CURRENT_DEFAULT_THEME)
+        previous_theme = fast_theme_copy(CURRENT_DEFAULT_THEME)
         try
             set_theme!(theme; kwargs...)
             f()
@@ -249,18 +321,7 @@ end
 
 theme(::Nothing, key::Symbol; default = nothing) = theme(key; default)
 theme(::Nothing) = CURRENT_DEFAULT_THEME
-function theme(key::Symbol; default = nothing)
-    if haskey(CURRENT_DEFAULT_THEME, key)
-        val = to_value(CURRENT_DEFAULT_THEME[key])
-        if val isa Union{NamedTuple, Attributes}
-            return val
-        else
-            Observable{Any}(val)
-        end
-    else
-        return default
-    end
-end
+theme(key::Symbol; default = nothing) = get(CURRENT_DEFAULT_THEME, key, default)
 
 """
     update_theme!(with_theme::Theme; kwargs...)
@@ -285,7 +346,7 @@ update_theme!(Theme(colormap=:greys))
 """
 function update_theme!(with_theme = Attributes(); kwargs...)
     return lock(THEME_LOCK) do
-        new_theme = merge!(with_theme, Attributes(kwargs))
+        new_theme = mergeleft!(with_theme, Attributes(kwargs))
         _update_attrs!(CURRENT_DEFAULT_THEME, new_theme)
         return
     end

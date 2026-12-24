@@ -1,41 +1,29 @@
 # SSAO
 
-GLMakie also implements [_screen-space ambient occlusion_](https://learnopengl.com/Advanced-Lighting/SSAO), which is an algorithm to more accurately simulate the scattering of light. There are a couple of controllable scene attributes nested within the `SSAO` toplevel attribute:
+GLMakie implements [_screen-space ambient occlusion_](https://learnopengl.com/Advanced-Lighting/SSAO) to darken corners and creases. The postprocessor is off by default. Call `set_theme!(ssao = true)` before creating scenes, then pass `ssao = true` to the plots that should participate.
 
-- `radius` sets the range of SSAO. You may want to scale this up or
-  down depending on the limits of your coordinate system
-- `bias` sets the minimum difference in depth required for a pixel to
-  be occluded. Increasing this will typically make the occlusion
-  effect stronger.
-- `blur` sets the (pixel) range of the blur applied to the occlusion texture.
-  The texture contains a (random) pattern, which is washed out by
-  blurring. Small `blur` will be faster, sharper and more patterned.
-  Large `blur` will be slower and smoother. Typically `blur = 2` is
-  a good compromise.
+To customize the effect, set `ssao_attributes` in the theme.
+The default scene render graph uses these values when it is created.
 
-!!! note
-    The SSAO postprocessor is turned off by default to save on resources. To turn it on, set `GLMakie.activate!(ssao=true)`, close any existing GLMakie window and reopen it.
+
+- `radius` sets the sampling range in world units. The default is `0.5f0`.
+- `bias` sets the minimum depth difference for occlusion. Lower values strengthen the effect. The default is `0.025f0`.
+- `blur` sets the blur radius in pixels. The default is `2`.
+- `N_samples`, `lerp_min` and `lerp_max` are used to generate a set of random vectors which are used as offsets for occlusion sampling. Less `N_samples` may improve performance at the cost of quality.
+
+To change them while rendering, the relevant render stages in the relevant scene render graphs need to be updated.
+The relevant stages are `:SSAO1` and `:SSAO2`.
+The `radius`, for example, can updated with `ax.scene.render_graph[:SSAO1][:radius] = 0.1f0`.
 
 ## Example
 
 ```@figure backend=GLMakie
-GLMakie.activate!(ssao=true)
-GLMakie.closeall() # close any open screen
-
-fig = Figure()
-ssao = Makie.SSAO(radius = 5.0, blur = 3)
-ax = LScene(fig[1, 1], scenekw = (ssao=ssao,))
-# SSAO attributes are per scene
-ax.scene.ssao.bias[] = 0.025
-
-box = Rect3(Point3f(-0.5), Vec3f(1))
-positions = [Point3f(x, y, rand()) for x in -5:5 for y in -5:5]
-meshscatter!(ax, positions, marker=box, markersize=1, color=:lightblue, ssao=true)
-fig
-```
-
-```
-# julia:disable-ssao # not working here
-GLMakie.activate!(ssao=false) # hide
-GLMakie.closeall() # hide
+with_theme(ssao = true, ssao_attributes = (; radius = 5.0f0, blur = 3)) do
+    fig = Figure()
+    ax = LScene(fig[1, 1])
+    box = Rect3(Point3f(-0.5), Vec3f(1))
+    positions = [Point3f(x, y, rand()) for x in -5:5 for y in -5:5]
+    meshscatter!(ax, positions, marker = box, markersize = 1, color = :lightblue, ssao = true)
+    fig
+end
 ```

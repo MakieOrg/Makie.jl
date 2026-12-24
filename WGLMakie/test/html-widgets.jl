@@ -339,7 +339,7 @@ using ElectronCall, WGLMakie, Bonito, Test
             })()"""
         )
 
-        @test textbox.displayed_string[] == "Hello World"
+        @test textbox.editor.arg1[] == "Hello World"
         @test textbox.stored_string[] == "Hello World"
     end
 
@@ -374,7 +374,7 @@ using ElectronCall, WGLMakie, Bonito, Test
                 node.dispatchEvent(new Event('change', { bubbles: true }));
             })()"""
         )
-        @test textbox.displayed_string[] == "2.71"
+        @test textbox.editor.arg1[] == "2.71"
         @test textbox.stored_string[] == "2.71"
     end
 
@@ -401,14 +401,16 @@ using ElectronCall, WGLMakie, Bonito, Test
         @test checkbox.checked[] == false
 
         # Test checking the checkbox
-        evaljs_value(
+        mark_style = evaljs_value(
             app.session[], js"""(() => {
                 const node = document.querySelector("input[type=checkbox]");
                 node.click();
+                return getComputedStyle(node, "::after").borderRightStyle;
             })()"""
         )
 
         @test checkbox.checked[] == true
+        @test mark_style == "solid"
 
         # Test unchecking the checkbox
         evaljs_value(

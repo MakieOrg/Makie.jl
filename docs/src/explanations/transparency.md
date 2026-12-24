@@ -120,6 +120,14 @@ Note that you can mix opaque `transparency = false` plots with transparent OIT p
 Another problem you may run into is that part of your plot becomes black or white. This is a result of floats becoming infinite during the OIT calculation because of a large number of transparent colors being added close to the camera. You can fix this in two way:
 
 1. Move the `near` clipping plane closer to the camera. For an `ax::LScene` this can be done by adjusting `ax.scene.camera_controls.near[]` closer to 0 and calling `update_cam!(ax.scene, ax.scene.camera_controls)`.
-2. Reducing `GLMakie.transparency_weight_scale[]` which controls the maximum weight given to a transparent color. The default is `1000f0`.
+2. Reduce the weight scale on the OIT render stage. The default is `1000f0`.
+
+   ```julia
+   set_theme!(oit_attributes = (; transparency_weight_scale = 100f0))
+   ```
 
 Adjusting the latter may also help with sharpness.
+To set it in an already rendering scene/figure, the render stages of the respective scene render graphs need to be updated.
+E.g. `ax.scene.render_graph[Symbol("OIT Render")][:transparency_weight_scale] = 100f0`.
+
+GLMakie enables the OIT postprocessor by default. Use `set_theme!(oit = false)` before creating scenes to render without it.

@@ -13,28 +13,46 @@ function parent_transform(x)
     return isnothing(p) ? Mat4f(I) : p.model[]
 end
 
+"""
+    connect!(parent::Transformation, child::Transformation; connect_func = true, connect_model = true)
+
+Make `child` follow the model matrix (`connect_model`) and the transform function
+(`connect_func`) of `parent`. The listeners on `parent` belong to `child`:
+connecting it again replaces them, and `free(child)` removes them.
+"""
 function Observables.connect!(parent::Transformation, child::Transformation; connect_func = true, connect_model = true)
-    tfuncs = []
-    # Observables.clear(child.parent_model)
+    disconnect!(child)
     if connect_model
         obsfunc = on(parent.model; update = true) do m
             return child.parent_model[] = m
         end
-        push!(tfuncs, obsfunc)
+        push!(child.parent_listeners, obsfunc)
     end
     if connect_func
-        # Observables.clear(child.transform_func)
         t2 = on(parent.transform_func; update = true) do f
             child.transform_func[] = f
             return
         end
-        push!(tfuncs, t2)
+        push!(child.parent_listeners, t2)
     end
     child.parent[] = parent
-    return tfuncs
+    return copy(child.parent_listeners)
+end
+
+"""
+    disconnect!(transformation::Transformation)
+
+Stop `transformation` from following its parent by removing the listeners
+`connect!` registered on the parent.
+"""
+function disconnect!(transformation::Transformation)
+    foreach(off, transformation.parent_listeners)
+    empty!(transformation.parent_listeners)
+    return
 end
 
 function free(transformation::Transformation)
+    disconnect!(transformation)
     # clear parent...Needs to be same type, so just use itself
     transformation.parent[] = transformation
     for name in [:translation, :scale, :rotation, :model, :transform_func]
@@ -288,7 +306,7 @@ function apply_model(model::Mat4, transformed::Rect{N, T}) where {N, T}
         b = scale .* maximum(transformed) .+ trans
         return Rect{N, T}(min.(a, b), abs.(a .- b))
     else
-        for input in corners(transformed)
+        for input in coordinates(transformed)
             output = apply_model(model, input)
             bb = update_boundingbox(bb, output)
         end
@@ -396,18 +414,18 @@ function apply_transform(f::Observable, data::Observable, space::Observable)
     return lift(apply_transform, f, data, space)
 end
 
-function apply_transform(f::PointTrans{N}, point::Point{N}) where {N}
-    return f.f(point)
-end
-
-function apply_transform(f::PointTrans{N1}, point::Point{N2, T}) where {N1, N2, T}
-    p_dim = to_ndim(Point{N1, T}, point, 0.0)
-    p_trans = f.f(p_dim)
-    if N1 < N2
-        p_large = ntuple(i -> i <= N1 ? p_trans[i] : point[i], N2)
-        return Point{N2, T}(p_large)
+function apply_transform(f::PointTrans{N1}, point::VT) where {N1, N2, T, VT <: VecTypes{N2, T}}
+    if N1 === N2
+        return f.f(point)
     else
-        return to_ndim(Point{N2, T}, p_trans, 0.0)
+        p_dim = to_ndim(Point{N1, T}, point, 0.0)
+        p_trans = f.f(p_dim)
+        if N1 < N2
+            p_large = ntuple(i -> i <= N1 ? p_trans[i] : point[i], N2)
+            return VT(p_large)
+        else
+            return to_ndim(VT, p_trans, 0.0)
+        end
     end
 end
 
@@ -718,13 +736,3 @@ function inverse_transform(trans::Polar)
         end
     end
 end
-
-
-# this is a simplification which will only really work with non-rotated or
-# scaled scene transformations, but for 2D scenes this should work well enough.
-# and this way we can use the z-value as a means to shift the drawing order
-# by translating e.g. the axis spines forward so they are not obscured halfway
-# by heatmaps or images
-# zvalue2d(x)::Float32 = Float32(Makie.translation(x)[][3] + zvalue2d(x.parent))
-@inline zvalue2d(x)::Float32 = Float32(transformationmatrix(x)[][3, 4])
-@inline zvalue2d(::Nothing)::Float32 = 0.0f0

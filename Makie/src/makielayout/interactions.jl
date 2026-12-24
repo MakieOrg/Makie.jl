@@ -157,6 +157,10 @@ function _rectanglezoom_data_position(ax::Axis, point, transform, inverse_transf
 end
 
 function process_interaction(r::RectangleZoom, event::MouseEvent, ax::Axis)
+    if event.type === MouseEventTypes.cancel
+        r.active[] = false
+        return Consume(false)
+    end
     # only rectangle zoom if modifier is pressed (defaults to true)
     ispressed(ax.scene, r.modifier) || return Consume(false)
     # TODO: actually, the data from the mouse event should be transformed already
@@ -224,14 +228,20 @@ function positivize(r::Rect2)
     return Rect2(Point2(newori), Vec2(newwidths))
 end
 
+# Returns whether `keys` were released since the last event of the axis.
 function limit_reset_waspressed(lr::LimitReset, ax, idx, keys)
-    state = ispressed(ax.scene, keys)
+    e = events(ax.scene)
+    # A press that another mouse target holds is not meant for this axis.
+    elsewhere = mousegesture_active(e) && ax.mouseeventhandle.gesture !== e.mousegesture[]
+    state = !elsewhere && ispressed(ax.scene, keys)
     processed = lr.prev_pressed[idx] && !state
     lr.prev_pressed[idx] = state
     return processed
 end
 
 function process_interaction(lr::LimitReset, event, ax::Axis)
+    # A cancelled press resets nothing.
+    is_cancel(event) && fill!(lr.prev_pressed, false)
     processed = false
     if limit_reset_waspressed(lr, ax, 1, ax.recomputelimitskey[])
         autolimits!(ax)
@@ -249,6 +259,8 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
     # use vertical zoom
     zoom = event.y
 
+    # Note: This must read from shared(x/y)limits or targetlimits to pull in the
+    # correct limits when axes are linked
     tlimits = ax.targetlimits
     xzoomlock = ax.xzoomlock
     yzoomlock = ax.yzoomlock
@@ -304,9 +316,12 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
             Rectd(newxorigin, newyorigin, newxwidth, newywidth)
         end
         inv_transf = Makie.inverse_transform(transf)
-        newlimits = Makie.apply_transform(inv_transf, newrect_trans)
-        if _axis_limits_are_valid(ax, newlimits)
-            tlimits[] = newlimits
+        new_bb = Makie.apply_transform(inv_transf, newrect_trans)
+        if _axis_limits_are_valid(ax, new_bb)
+            # Note: And it must write to an input of shared(x/y) limits to correctly
+            # update other linked axes
+            ax.localxlimits[] = (left(new_bb), right(new_bb))
+            ax.localylimits[] = (bottom(new_bb), top(new_bb))
         end
     end
 
@@ -314,13 +329,12 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
     return Consume(true)
 end
 
-function process_interaction(dp::DragPan, event::MouseEvent, ax)
+function process_interaction(dp::DragPan, event::MouseEvent, ax::Axis)
 
     if event.type !== to_drag_event(ax.panbutton[])
         return Consume(false)
     end
 
-    tlimits = ax.targetlimits
     xpanlock = ax.xpanlock
     ypanlock = ax.ypanlock
     xpankey = ax.xpankey
@@ -342,20 +356,13 @@ function process_interaction(dp::DragPan, event::MouseEvent, ax)
             0.5 .+ 0.5
     end
 
-    xscale = ax.xscale[]
-    yscale = ax.yscale[]
-
-    transf = (xscale, yscale)
-    tlimits_trans = Makie.apply_transform(transf, tlimits[])
+    # Note: This must read from shared(x/y)limits or targetlimits to pull in the
+    # correct limits when axes are linked
+    bb = ax.targetlimits[]
+    transf = ax.transform_func[]
+    tlimits_trans = Makie.apply_transform(transf, bb)
 
     movement_frac = mp_axfraction .- mp_axfraction_prev
-
-    xscale = ax.xscale[]
-    yscale = ax.yscale[]
-
-    transf = (xscale, yscale)
-    tlimits_trans = Makie.apply_transform(transf, tlimits[])
-
     xori, yori = tlimits_trans.origin .- movement_frac .* widths(tlimits_trans)
 
     if xpanlock[] || ispressed(scene, ypankey[])
@@ -366,13 +373,17 @@ function process_interaction(dp::DragPan, event::MouseEvent, ax)
         yori = tlimits_trans.origin[2]
     end
 
+    # TODO: unnecessary now?
     freeze_ticklabelspace_until_idle!(ax, dp.ticklabelspace_reset)
 
-    inv_transf = Makie.inverse_transform(transf)
+    inv_transf = ax.inverse_transform_func[]
     newrect_trans = Rectd(Vec2(xori, yori), widths(tlimits_trans))
-    newlimits = Makie.apply_transform(inv_transf, newrect_trans)
-    if _axis_limits_are_valid(ax, newlimits)
-        tlimits[] = newlimits
+    new_bb = Makie.apply_transform(inv_transf, newrect_trans)
+    if _axis_limits_are_valid(ax, new_bb)
+        # Note: And it must write to an input of shared(x/y) limits to correctly
+        # update other linked axes
+        ax.localxlimits[] = (left(new_bb), right(new_bb))
+        ax.localylimits[] = (bottom(new_bb), top(new_bb))
     end
 
     return Consume(true)
@@ -528,6 +539,8 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
 end
 
 function process_interaction(lr::LimitReset, event::MouseEvent, ax::Axis3)
+    # A cancelled press resets nothing.
+    is_cancel(event) && fill!(lr.prev_pressed, false)
     processed = false
     if limit_reset_waspressed(lr, ax, 1, ax.recomputelimitskey[])
         ax.zoom_mult[] = 1.0
@@ -549,7 +562,7 @@ function process_interaction(lr::LimitReset, event::MouseEvent, ax::Axis3)
 end
 
 function process_interaction(focus::FocusOnCursor, ::Union{MouseEvent, KeyEvent}, ax::Axis3)
-    if ispressed(ax, ax.cursorfocuskey[]) && is_mouseinside(ax.scene) && (time_ns() > focus.last_time + 1.0e9 * focus.timeout)
+    if ispressed(ax, ax.cursorfocuskey[]) && is_mouse_target(ax.scene) && (time_ns() > focus.last_time + 1.0e9 * focus.timeout)
         xy = events(ax.scene).mouseposition[]
         plot, idx = pick(ax.scene, xy)
         if isnothing(plot) || (parent_scene(plot) !== ax.scene) || is_data_space(plot) ||

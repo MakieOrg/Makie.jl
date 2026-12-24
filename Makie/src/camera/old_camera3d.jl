@@ -14,6 +14,7 @@ struct OldCamera3D <: AbstractCamera
     rotate_button::Observable{ButtonTypes}
     move_key::Observable{ButtonTypes}
 end
+is3D(::OldCamera3D) = true
 
 """
     old_cam3d_cad!(scene; kw_args...)
@@ -23,8 +24,8 @@ the _viewer_'s "up" axis - similarly to how it's done
 in CAD software cameras.
 """
 function old_cam3d_cad!(scene::Scene; kw_args...)
-    cam_attributes = merged_get!(:cam3d, scene, Attributes(kw_args)) do
-        Attributes(
+    cam_attributes = merged_get!(:cam3d, scene, OAttributes(kw_args)) do
+        OAttributes(
             rotationspeed = 0.01,
             translationspeed = 1.0,
             eyeposition = Vec3d(3),
@@ -61,8 +62,8 @@ Creates a 3D camera for `scene`, which rotates around
 the plot's axis.
 """
 function old_cam3d_turntable!(scene::Scene; kw_args...)
-    cam_attributes = merged_get!(:cam3d, scene, Attributes(kw_args)) do
-        Attributes(
+    cam_attributes = merged_get!(:cam3d, scene, OAttributes(kw_args)) do
+        OAttributes(
             rotationspeed = 0.01,
             translationspeed = 1.0,
             eyeposition = Vec3d(3),
@@ -148,7 +149,7 @@ function add_translation!(scene, cam, key, button, zoom_shift_lookat::Bool)
     dragging = RefValue(false)
     on(camera(scene), scene.events.mousebutton) do event
         if event.button == key[] && ispressed(scene, button[])
-            if event.action == Mouse.press && is_mouseinside(scene)
+            if event.action == Mouse.press && is_mouse_target(scene)
                 last_mousepos[] = mouseposition_px(scene)
                 dragging[] = true
                 return Consume(true)
@@ -176,7 +177,7 @@ function add_translation!(scene, cam, key, button, zoom_shift_lookat::Bool)
     end
 
     return on(camera(scene), scene.events.scroll) do scroll
-        if ispressed(scene, button[]) && is_mouseinside(scene)
+        if ispressed(scene, button[]) && is_mouse_target(scene)
             cam_res = Vec2d(widths(scene))
             mouse_pos_normalized = mouseposition_px(scene) ./ cam_res
             mouse_pos_normalized = 2 * mouse_pos_normalized .- 1.0
@@ -195,7 +196,7 @@ function add_rotation!(scene, cam, button, key, fixed_axis::Bool)
 
     on(camera(scene), e.mousebutton) do event
         if event.button == button[] && ispressed(scene, key[])
-            if event.action == Mouse.press && is_mouseinside(scene)
+            if event.action == Mouse.press && is_mouse_target(scene)
                 last_mousepos[] = mouseposition_px(scene)
                 dragging[] = true
                 return Consume(true)
