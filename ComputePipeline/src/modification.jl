@@ -126,6 +126,36 @@ function disconnect!(attr::ComputeGraph)
     return
 end
 
+"""
+    add_detached_node!(graph, name, node)
+
+Adds a node to `graph` that keeps the current value of `node` without depending
+on it. If `node` can't be resolved, the new node throws the same error when it
+is resolved. Anything depending on it thus stays in the state it was in.
+
+Unlike `add_constant!` this does not update the Observables of `graph`, which
+may depend on nodes that can't be resolved.
+"""
+function add_detached_node!(graph::ComputeGraph, name::Symbol, node::Computed)
+    edge = ComputeEdge(MapFunctionWrapper(detached_callback(node), true), graph, Computed[])
+    detached = Computed(name, edge, 1)
+    push!(edge.outputs, detached)
+    graph.outputs[name] = detached
+    return detached
+end
+
+function detached_callback(node::Computed)
+    value = try
+        node[]
+    catch e
+        e isa ResolveException || rethrow()
+        # Don't capture `e` because `e.start` keeps the graph of `node` alive
+        cause = e.error
+        return () -> throw(cause)
+    end
+    return () -> value
+end
+
 _disconnect_cross_graph_children!(attr::ComputeGraph, edge::Input) = nothing
 function _disconnect_cross_graph_children!(attr::ComputeGraph, edge::ComputeEdge)
     # Remove this -> other graph connections:
@@ -148,13 +178,16 @@ function _disconnect_cross_graph_children!(attr::ComputeGraph, edge::ComputeEdge
                             # map!(dep.graph, [attr.a, other.a], ...) could cause
                             # name collisions if we're not careful here
                             name = Symbol(node.name, string(objectid(attr)))
-                            add_constant!(dep.graph, name, node[])
-                            dep.graph[name]
+                            get(dep.graph.outputs, name) do
+                                add_detached_node!(dep.graph, name, node)
+                            end
                         else
                             node
                         end
                     end
-                    modify_edge!(dep, inputs = new_inputs)
+                    # The new inputs hold the same values, so there is nothing to
+                    # notify. Notifying would resolve nodes that may be broken.
+                    modify_edge!(dep, inputs = new_inputs, notify_observables = false)
                 end
             else
                 # Just one input, must be from our graph.
@@ -458,8 +491,11 @@ exist beforehand. For each new output that has already been initialized the edge
 must produce a value of matching type in its callback. Any old output that is
 orphaned by replacing the edge outputs is considered invalid and will error when
 resolved.
+
+`notify_observables = false` can be set to skip updating the Observables that
+depend on this edge. They will update with the next change to the graph.
 """
-function modify_edge!(edge::ComputeEdge{ComputeGraph}; kwargs...)
+function modify_edge!(edge::ComputeEdge{ComputeGraph}; notify_observables::Bool = true, kwargs...)
     if !issubset(keys(kwargs), Set([:outputs, :inputs, :callback, :wrap_callback, :packed]))
         invalid = setdiff(keys(kwargs), Set([:outputs, :inputs, :callback, :wrap_callback, :packed]))
         error("`modify_edge!()` was called with invalid keyword arguments: $invalid")
@@ -570,7 +606,7 @@ function modify_edge!(edge::ComputeEdge{ComputeGraph}; kwargs...)
     end
 
     # do not trigger this with mark_dirty!() since the TypedEdge might need replacement
-    update_observables!(graph)
+    notify_observables && update_observables!(graph)
 
     return
 end
