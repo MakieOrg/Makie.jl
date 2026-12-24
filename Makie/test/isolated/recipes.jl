@@ -181,6 +181,7 @@ end
         :tellwidth => (docstring = "Controls if the parent layout can adjust to this block's width", default = true, expr = "true", type = Bool),
         :tellheight => (docstring = "Controls if the parent layout can adjust to this block's height", default = true, expr = "true", type = Bool),
         :alignmode => (docstring = "The align mode of the block in its parent GridLayout.", default = Inside(), expr = "Inside()", type = Any),
+        :zindex => (docstring = "The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created.", default = 0, expr = "0", type = Int),
     )
 
     @test issetequal(attr.merged_keys, keys(flattened))

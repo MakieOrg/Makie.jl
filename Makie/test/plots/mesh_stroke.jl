@@ -10,6 +10,24 @@ end
 nonzero_wings(wing_indices, wing_widths, corner) =
     Set((i, w) for (i, w) in zip(wing_indices[(2corner - 1):2corner], wing_widths[(2corner - 1):2corner]) if i != 0)
 
+@testset "Triangle mesh lists can transition to and from empty" begin
+    vertices = Point3f[(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    triangle = GeometryBasics.Mesh(vertices, GLTriangleFace[(1, 2, 3)])
+    meshes = Observable(typeof(triangle)[])
+    plot = mesh!(Scene(), meshes)
+    @test isempty(plot.converted[][1].position)
+    meshes[] = [triangle]
+    @test plot.converted[][1].position == vertices
+    meshes[] = typeof(triangle)[]
+    @test isempty(plot.converted[][1].position)
+
+    # 2D meshes get no normals, also not while empty (vspan before any data).
+    rects = Observable(Rect2d[])
+    rect_mesh = only(filter(p -> p isa Makie.Mesh, Makie.collect_atomic_plots(poly!(Scene(), rects))))
+    rects[] = [Rect2d(0, 0, 1, 1)]
+    @test length(rect_mesh.converted[][1].position) == 4
+end
+
 @testset "mesh stroke edge data" begin
     @testset "convert_arguments keeps non-triangular faces" begin
         m = Makie.convert_arguments(Makie.Mesh, two_quads_mesh())[1]

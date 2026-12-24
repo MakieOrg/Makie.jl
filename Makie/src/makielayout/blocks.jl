@@ -153,6 +153,7 @@ block is specified. These include:
 - `tellwidth::Bool = true` Controls if the parent layout can adjust to this block's width
 - `tellheight::Bool = true` Controls if the parent layout can adjust to this block's height
 - `alignmode = Inside()` The align mode of the block in its parent GridLayout.
+- `zindex::Int = 0` The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created.
 
 ## Attribute Conversions
 
@@ -309,7 +310,7 @@ end
 
 
 const DEFAULT_BLOCK_ATTRIBUTE_GROUPS = let
-    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode]
+    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode, :zindex]
     Pair{String, Vector{Symbol}}["Layout Attributes" => sort!(layout)]
 end
 
@@ -338,6 +339,8 @@ function mixin_block_layout_attributes()
         tellheight::Bool = true
         "The align mode of the block in its parent GridLayout."
         alignmode = Inside()
+        "The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created."
+        zindex::Int = 0
     end
 end
 
@@ -456,7 +459,7 @@ function init_layout!(b, args...; kwargs...)
     # connect the block's layoutobservables.computedbbox to the align action that
     # usually the GridLayout executes itself
     onany(GridLayoutBase.align_to_bbox!, b.layout, lobservables.computedbbox)
-    return
+    return b.layout
 end
 
 """
@@ -563,7 +566,13 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # defaults. This allows `with_theme(...) do Block(...) end` to affect this
     # block. (Otherwise the theme copied to Figure/topscene would be used.)
     topscene = get_topscene(fig_or_scene)
-    blockscene = Scene(topscene, clear = false, camera = campixel!)
+  
+    # Block content is positioned in the window-absolute coordinates of the
+    # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
+    # (identical to the default at the window origin, but correct when the block
+    # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
+    blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][])
+    campixel!(blockscene; absolute = true)
 
     # first sort out all user kwargs that correspond to block attributes
     graph = ComputeGraph()
@@ -613,18 +622,14 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
 
     # create base block with otherwise undefined fields
     b = T(fig_or_scene, lobservables, graph)
-
     b.blockscene = blockscene
-
+  
     if has_forwarded_layout(T)
         init_layout!(b)
     end
 
     # in this function, the block specific setup logic is executed and the remaining
     # uninitialized fields are filled
-    # hide block while initializing, so that it doesn't show up in half a state while rendering
-    # And to skip a few more updates
-    hide!(b)
     initialize_block!(b, args...; non_attribute_kwargs...)
 
     if !isdefined(b, :layout)
@@ -937,8 +942,9 @@ function default_delete_block!(block::Block)
     empty!(block.attributes)
 
     block.parent === nothing && return
-    # detach plots, cameras, transformations, viewport
+    # detach plots, cameras, transformations, viewport, ComputeEdges
     empty!(block.blockscene)
+    ComputePipeline.disconnect!(block.attributes)
     empty!(block.attributes)
 
     disconnect!(block)
@@ -946,12 +952,12 @@ function default_delete_block!(block::Block)
     return
 end
 
+
 function unhide!(block::Block)
+    # Ancestor visibility is checked by rendering and input routing. Keep
+    # the block's own visibility independent, even when it starts hidden.
     if !block.blockscene.visible[]
         block.blockscene.visible[] = true
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && !block.scene.visible[]
-        block.scene.visible[] = true
     end
     return
 end
@@ -959,9 +965,6 @@ end
 function hide!(block::Block)
     if block.blockscene.visible[]
         block.blockscene.visible[] = false
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && block.scene.visible[]
-        block.scene.visible[] = false
     end
     return
 end
@@ -1043,11 +1046,16 @@ attribute_examples(::Type{T}, attr::Symbol) where {T <: Union{Block, Plot}} = ge
 # "tuple or vector" so lets not return a KeySet
 Base.propertynames(::Type{T}) where {T <: Block} = collect(root_keys(documented_attributes(T)))
 
-function ComputePipeline.register_computation!(f, b::Block, inputs::Vector, outputs::Vector{Symbol})
+# `on(f, block, obs)`, `onany`, `map!` and `map` with a block as owner register their
+# listeners with its blockscene's lifetime, released when the block is deleted
+Observables.lifetime(b::Block) = Observables.lifetime(b.blockscene)
+Observables.@lifetime_owner Block
+
+Base.@nospecializeinfer function ComputePipeline.register_computation!(@nospecialize(f), b::Block, inputs::Vector, outputs::Vector{Symbol})
     return register_computation!(f, b.attributes, inputs, outputs)
 end
 
-function Base.map!(f, b::Block, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), b::Block, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
     return map!(f, b.attributes, inputs, outputs)
 end
 
@@ -1063,6 +1071,6 @@ function ComputePipeline.update!(b::Block, args...; kwargs...)
     return ComputePipeline.update!(b.attributes, args...; kwargs...)
 end
 
-function Base.map!(f, b::Block, inputs::Union{Vector{Symbol}, Vector{Computed}, Symbol, Computed}, outputs::Union{Vector{Symbol}, Symbol})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), b::Block, inputs::Union{Vector{Symbol}, Vector{Computed}, Symbol, Computed}, outputs::Union{Vector{Symbol}, Symbol})
     return map!(f, b.attributes, inputs, outputs)
 end

@@ -64,6 +64,7 @@ BLOCK_UPDATES = let
         Colorbar => :scale,
         # avoid
         Axis3 => :zoommode, Toggle => :toggleduration,
+        Colorbar => :margin, # keep this fixture at the default zero margin
     ]
     for T in block_types
         attr = Makie.documented_attributes(T)
@@ -180,7 +181,7 @@ BLOCK_UPDATES = let
     # includes a bunch of layoutobservables, Legend entry defaults, formatters,
     # dim_converts, ...
     # not counted: skipped hotkey updates, visible updates from true to true
-    @test length(skipped) == 94 # out of 711
+    @test length(skipped) == 93
 
     settings
 end

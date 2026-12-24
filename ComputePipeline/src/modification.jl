@@ -8,7 +8,8 @@ function Base.empty!(attr::ComputeGraph)
     for of in attr.observerfunctions
         Observables.off(of)
     end
-    return empty!(attr.observerfunctions)
+    empty!(attr.observerfunctions)
+    return
 end
 
 """

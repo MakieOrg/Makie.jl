@@ -150,7 +150,8 @@ function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, cap
     # render each scene with its own render graph back to front
     for (idx, glscene) in enumerate(glscenes)
         scene = glscene.scene
-        if !scene.visible[] || (!scene.clear[] && isempty(scene.plots))
+        # A hidden ancestor hides the whole subtree, whatever the scene's own `visible`
+        if !Makie.scene_visible(scene) || (!scene.clear[] && isempty(scene.plots))
             continue
         end
 
@@ -162,24 +163,29 @@ function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, cap
     return
 end
 
-function scene_pixel_viewport(scene, ppu)
-    area = viewport(scene)[]
-    return (round.(Int, ppu .* minimum(area))..., round.(Int, ppu .* widths(area))...)
-end
+pixel_rect(area::Rect2, ppu) = (round.(Int, ppu .* minimum(area))..., round.(Int, ppu .* widths(area))...)
+
+scene_pixel_viewport(scene, ppu) = pixel_rect(viewport(scene)[], ppu)
 
 function render_scene(screen, glscene::GLScene, render_plan::GLRenderPlan, scene_idx, capture)
     # This is the per-scene part of the render pipeline. It's rendering is
     # restricted to the scene, so set the appropriate viewport and scissor.
     # Dispatched to from SceneProxy RenderPass in postprocessing.jl
-    area = scene_pixel_viewport(glscene.scene, screen.px_per_unit[])
-    (area[3] <= 0 || area[4] <= 0) && return
+    ppu = screen.px_per_unit[]
+    # The scissor is the part of the viewport inside all ancestor viewports, so
+    # content moved outside an enclosing scene (e.g. a scrolled ScrollArea) is
+    # cut off. Checked first: the viewport of a scene that hasn't been laid out
+    # yet is the empty `Rect2i()` sentinel, which doesn't round to pixels.
+    clip = pixel_rect(Makie.effective_clip(glscene.scene), ppu)
+    (clip[3] <= 0 || clip[4] <= 0) && return
+    area = scene_pixel_viewport(glscene.scene, ppu)
 
     for (stage_idx, (stage, framebuffer, parent)) in enumerate(render_plan)
         # scene related setup can happen once here.
         # TODO: Consider updating lighting, camera, ppu uniforms here?
         require_context(screen.glscreen)
         set_draw_buffers(framebuffer)
-        glScissor(area...)
+        glScissor(clip...)
         glViewport(area...)
         run_stage(screen, framebuffer, glscene, stage, parent)
         capture((scene_idx, stage_idx))
