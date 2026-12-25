@@ -317,7 +317,8 @@ function register_scaled_color!(attr::ComputeGraph)
         elseif color isa ShaderAbstractions.Sampler
             val = color
         elseif color isa AbstractArray
-            val = add_alpha.(color, alpha)
+            # avoid copying textures if nothing changes
+            val = alpha == 1 && eltype(color) === RGBAf ? color : add_alpha.(color, alpha)
         else
             val = add_alpha(color, alpha)
         end
