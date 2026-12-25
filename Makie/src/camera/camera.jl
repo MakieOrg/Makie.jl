@@ -258,7 +258,7 @@ end
 
 Returns the matrix projecting from `space` to clip space.
 """
-get_projectionview(scene, space::Symbol) = get_projectionview(get_scene(scene), space)
+get_projectionview(scene, space::Symbol) = get_projectionview(get_scene(scene).compute, space)
 
 """
     get_projection(scene, space)
@@ -268,7 +268,7 @@ to clip space. Otherwise returns the same matrix as `get_projectionview()`
 
 Eye space excludes the orientation and placement of the camera.
 """
-get_projection(scene, space::Symbol) = get_projection(get_scene(scene), space)
+get_projection(scene, space::Symbol) = get_projection(get_scene(scene).compute, space)
 
 """
     get_view(scene, space)
@@ -278,7 +278,7 @@ space. Otherwise returns an identity matrix.
 
 Eye space excludes the orientation and placement of the camera.
 """
-get_view(scene, space::Symbol) = get_view(get_scene(scene), space)
+get_view(scene, space::Symbol) = get_view(get_scene(scene).compute, space)
 
 """
     get_preprojection(scene, space, markerspace)

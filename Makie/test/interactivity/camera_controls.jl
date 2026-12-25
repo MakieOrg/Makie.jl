@@ -99,6 +99,17 @@
     @test init == Makie._PICK_COUNTER[]
 end
 
+@testset "camera matrices of scenes and plots" begin
+    scene = Scene(size = (400, 300))
+    cam3d!(scene)
+    p = scatter!(scene, rand(Point3f, 4))
+    for get_matrix in (Makie.get_projectionview, Makie.get_projection, Makie.get_view), space in (:data, :pixel)
+        expected = get_matrix(scene.compute, space)
+        @test get_matrix(scene, space) == expected
+        @test get_matrix(p, space) == expected
+    end
+end
+
 @testset "stage_cam!" begin
     function ndc(scene, p)
         q = scene.camera.projectionview[] * Point4d(p[1], p[2], p[3], 1)
