@@ -1437,11 +1437,11 @@ end
 
     # changing active triggers animation
     e = events(f)
-    @test length(e.tick.listeners) == 0
+    n_listeners = length(e.tick.listeners)
     t.active[] = true
-    @test length(e.tick.listeners) == 1
+    @test length(e.tick.listeners) == n_listeners + 1
     e.tick[] = Makie.Tick(Makie.RegularRenderTick, 1, 1.0, 1.0)
-    @test length(e.tick.listeners) == 0
+    @test length(e.tick.listeners) == n_listeners
 end
 
 @testset "Textbox set! & unsafe_set!" begin

@@ -121,6 +121,52 @@ end
     end
 end
 
+@testset "cam3d! keyboard controls use how long a key was held" begin
+    function keyboard_cam()
+        scene = Scene(size = (800, 600))
+        cam3d!(scene)
+        return events(scene), cameracontrols(scene)
+    end
+    record_frame!(e, t, dt) = e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 0, t, dt)
+    # keyboard_translationspeed * distance from eyeposition to lookat
+    speed = 0.5 * norm(Vec3d(3))
+
+    @testset "between two frames of a window" begin
+        e, cc = keyboard_cam()
+        e.tick[] = Makie.Tick(Makie.RegularRenderTick, 1, 1.0, 1.0)
+        t0 = time_ns()
+        e.keyboardbutton[] = KeyEvent(Keyboard.w, Keyboard.press)
+        t1 = time_ns()
+        sleep(0.05)
+        t2 = time_ns()
+        e.keyboardbutton[] = KeyEvent(Keyboard.w, Keyboard.release)
+        t3 = time_ns()
+        e.tick[] = Makie.Tick(Makie.RegularRenderTick, 2, 2.0, 1.0)
+        @test 1.0e-9 * speed * (t2 - t1) <= norm(cc.lookat[]) <= 1.0e-9 * speed * (t3 - t0)
+    end
+
+    @testset "while recording" begin
+        e, cc = keyboard_cam()
+        record_frame!(e, 0.0, 0.0)
+        e.keyboardbutton[] = KeyEvent(Keyboard.w, Keyboard.press)
+        foreach(t -> record_frame!(e, t, 0.1), (0.1, 0.2, 0.3))
+        e.keyboardbutton[] = KeyEvent(Keyboard.w, Keyboard.release)
+        record_frame!(e, 0.4, 0.1)
+        @test norm(cc.lookat[]) ≈ speed * 0.3
+    end
+
+    @testset "zoom does not depend on the frame rate" begin
+        function zoomed(steps)
+            e, cc = keyboard_cam()
+            record_frame!(e, 0.0, 0.0)
+            e.keyboardbutton[] = KeyEvent(Keyboard.o, Keyboard.press)
+            foreach((t, dt) -> record_frame!(e, t, dt), cumsum(steps), steps)
+            return cc.eyeposition[]
+        end
+        @test zoomed([1.0]) ≈ zoomed(fill(0.1, 10))
+    end
+end
+
 @testset "camera matrices of scenes and plots" begin
     scene = Scene(size = (400, 300))
     cam3d!(scene)
@@ -231,6 +277,40 @@ end
 
         @test all(isfinite, scene.camera.projectionview[])
         @test scene.camera.upvector[] ≈ Vec3f(-1, 0, 0) atol = 1.0f-2
+    end
+
+    @testset "keyboard controls use how long a key was held" begin
+        scene = Scene(size = (400, 400))
+        e = events(scene)
+        cam = stage_cam!(scene, stage_size = 2.0, fov = 90.0)
+        e.tick[] = Makie.Tick(Makie.RegularRenderTick, 1, 1.0, 1.0)
+        t0 = time_ns()
+        e.keyboardbutton[] = KeyEvent(Keyboard.w, Keyboard.press)
+        t1 = time_ns()
+        sleep(0.05)
+        t2 = time_ns()
+        e.keyboardbutton[] = KeyEvent(Keyboard.w, Keyboard.release)
+        t3 = time_ns()
+        e.tick[] = Makie.Tick(Makie.RegularRenderTick, 2, 2.0, 1.0)
+        # keyboard_translationspeed * stage_size
+        speed = 0.5 * 2.0
+        @test 1.0e-9 * speed * (t2 - t1) <= norm(cam.lookat[]) <= 1.0e-9 * speed * (t3 - t0)
+
+        # arrow keys offset the view while offset_mod is held, and orbit otherwise
+        record_frame!(t) = e.tick[] = Makie.Tick(Makie.OneTimeRenderTick, 0, t, 0.1)
+        azimuth = cam.azimuth[]
+        record_frame!(0.0)
+        e.keyboardbutton[] = KeyEvent(Keyboard.left_shift, Keyboard.press)
+        e.keyboardbutton[] = KeyEvent(Keyboard.left, Keyboard.press)
+        record_frame!(0.1)
+        @test cam.relative_offset[] ≈ Vec2d(-1.125 * 0.1, 0)
+        @test cam.azimuth[] ≈ azimuth
+        e.keyboardbutton[] = KeyEvent(Keyboard.left_shift, Keyboard.release)
+        record_frame!(0.2)
+        e.keyboardbutton[] = KeyEvent(Keyboard.left, Keyboard.release)
+        record_frame!(0.3)
+        @test cam.relative_offset[] ≈ Vec2d(-1.125 * 0.1, 0)
+        @test cam.azimuth[] ≈ azimuth - 60 * 0.1
     end
 
     @testset "mouse controls" begin

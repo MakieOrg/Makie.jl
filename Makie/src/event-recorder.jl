@@ -9,7 +9,7 @@ function record_events(f, scene::Scene, path::String)
     result = Vector{Pair{Float64, Pair{Symbol, Any}}}()
     for field in fieldnames(Events)
         # Makie derives these from the recorded events
-        field in (:mousebuttonstate, :keyboardstate, :mousegesture) && continue
+        field in (:mousebuttonstate, :keyboardstate, :mousegesture, :last_tick_ns) && continue
         on(getfield(scene.events, field); priority = typemax(Int)) do value
             value = isa(value, Set) ? copy(value) : value
             push!(result, 1.0e-9 * time_ns() => (field => value))

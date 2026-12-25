@@ -102,6 +102,59 @@ function set_proj_view!(camera::Camera, projection, view)
     return camera.projection[] = projection
 end
 
+"""
+    HeldTime(camera, scene, buttons)
+
+Tracks for how many seconds each button in `buttons()` was held. `buttons()` should
+return a `NamedTuple` of inputs to [`ispressed`](@ref).
+
+This is updated whenever a key or mouse button changes instead of once per tick, so
+that it includes keys that are pressed and released between two ticks. The
+listeners are attached to `camera`.
+"""
+mutable struct HeldTime{F, P <: NamedTuple, H <: NamedTuple}
+    const buttons::F
+    pressed::P
+    held::H
+    last_time::Float64
+end
+
+function HeldTime(camera::Camera, scene, buttons)
+    e = events(scene)
+    pressed = map(b -> ispressed(scene, b), buttons())
+    held = HeldTime(buttons, pressed, map(_ -> 0.0, pressed), interaction_time(e))
+    # Run after `Events` updated the button states, but before any listener that
+    # could consume the event.
+    for button_event in (e.keyboardbutton, e.mousebutton)
+        on(camera, button_event, priority = typemax(Int) - 1) do _
+            advance!(held, scene, interaction_time(e))
+            return Consume(false)
+        end
+    end
+    return held
+end
+
+function advance!(h::HeldTime, scene, time::Float64)
+    # tick time restarts when a recording starts
+    delta_time = max(0.0, time - h.last_time)
+    h.held = map((held, pressed) -> held + pressed * delta_time, h.held, h.pressed)
+    h.pressed = map(b -> ispressed(scene, b), h.buttons())
+    h.last_time = time
+    return
+end
+
+"""
+    take!(held::HeldTime, scene, time)
+
+Returns for how many seconds each button was held between the last call and `time`.
+"""
+function Base.take!(h::HeldTime, scene, time::Float64)
+    advance!(h, scene, time)
+    held = h.held
+    h.held = map(_ -> 0.0, held)
+    return held
+end
+
 function add_camera_computation!(graph::ComputeGraph, scene)
     # This includes all combinations of:
     # [world, eye, pixel, relative, clip] to [world, eye, pixel, relative, clip]

@@ -199,6 +199,10 @@ struct Events
     - `delta_time` which is the time since the last frame
     """
     tick::Observable{Tick}
+    """
+    The `time_ns()` at which `tick` was last updated. See `Makie.interaction_time`.
+    """
+    last_tick_ns::RefValue{UInt64}
 end
 
 function Base.show(io::IO, events::Events)
@@ -231,7 +235,8 @@ function Events()
         Observable(String[]),
         Observable(false),
         Observable(false),
-        Observable(Tick())
+        Observable(Tick()),
+        RefValue(time_ns())
     )
 
     connect_states!(events)
@@ -284,7 +289,27 @@ function connect_states!(e::Events; drag_threshold = 2.0)
         # This never consumes because it just keeps track of the state
         return Consume(false)
     end
+
+    on(e.tick, priority = typemax(Int)) do _
+        e.last_tick_ns[] = time_ns()
+        return Consume(false)
+    end
     return
+end
+
+"""
+    interaction_time(events::Events)
+
+Return the current time on the same scale as `events.tick[].time`.
+
+In a window, this includes the time since the last tick, so that events between two
+frames can be timed. When recording, time only passes with ticks. There it is the
+time of the last tick, which keeps recordings reproducible.
+"""
+function interaction_time(e::Events)
+    tick = e.tick[]
+    tick.state === OneTimeRenderTick && return tick.time
+    return tick.time + 1.0e-9 * (time_ns() - e.last_tick_ns[])
 end
 
 """
@@ -309,7 +334,7 @@ end
 
 function Base.empty!(events::Events)
     for field in fieldnames(Events)
-        field in (:mousebuttonstate, :keyboardstate) && continue
+        field in (:mousebuttonstate, :keyboardstate, :last_tick_ns) && continue
         obs = getfield(events, field)
         for (prio, f) in obs.listeners
             prio == typemax(Int) && continue
