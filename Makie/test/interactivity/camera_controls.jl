@@ -99,6 +99,28 @@
     @test init == Makie._PICK_COUNTER[]
 end
 
+@testset "cam3d! continues the same drag on release" begin
+    for button in (Mouse.left, Mouse.right)
+        scene = Scene(size = (800, 600))
+        cam3d!(scene, fixed_axis = true, cad = false)
+        cc = cameracontrols(scene)
+        e = events(scene)
+        eye, lookat = cc.eyeposition[], cc.lookat[]
+        e.mouseposition[] = (400, 250)
+        e.mousebutton[] = MouseButtonEvent(button, Mouse.press)
+        # the release event can be the first to see the last mouse position
+        e.mouseposition.val = (480, 290)
+        e.mousebutton[] = MouseButtonEvent(button, Mouse.release)
+        @test !(cc.eyeposition[] ≈ eye)
+        if button == Mouse.left # rotation
+            @test cc.lookat[] ≈ lookat
+        else # translation
+            @test !(cc.lookat[] ≈ lookat)
+            @test cc.eyeposition[] - cc.lookat[] ≈ eye - lookat
+        end
+    end
+end
+
 @testset "camera matrices of scenes and plots" begin
     scene = Scene(size = (400, 300))
     cam3d!(scene)
