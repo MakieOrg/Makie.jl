@@ -156,12 +156,22 @@ end
 get_prerender(::Plot) = GLAbstraction.EmptyPrerender()
 get_postrender(::Plot) = GLAbstraction.EmptyPostrender()
 
+function reinitialize_renderobject!(screen::Screen, glscene::GLScene, robj::RenderObject)
+    GLAbstraction.clear_instructions!(robj)
+    initialize_renderobject!(screen, glscene, robj, screen.cache2plot[robj.id])
+    return
+end
+
+function reinitialize_renderobject!(screen::Screen, robj::RenderObject)
+    (; scenes, scene_to_gl_scene) = screen.render_context
+    scene = Makie.parent_scene(screen.cache2plot[robj.id])
+    return reinitialize_renderobject!(screen, scenes[scene_to_gl_scene[objectid(scene)]], robj)
+end
+
 function reinitialize_renderobjects!(screen::Screen)
     for glscene in screen.render_context.scenes
         for robj in glscene.renderobjects
-            GLAbstraction.clear_instructions!(robj)
-            plot = screen.cache2plot[robj.id]
-            initialize_renderobject!(screen, glscene, robj, plot)
+            reinitialize_renderobject!(screen, glscene, robj)
         end
     end
     return
