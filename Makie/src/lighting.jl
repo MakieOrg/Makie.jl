@@ -302,7 +302,9 @@ function register_multi_light_computation(scene, MAX_LIGHTS, MAX_PARAMS)
         scene.compute,
         [:lights, :eye_to_world],
         [:N_lights, :light_types, :light_colors, :light_parameters]
-    ) do lights, iview
+    ) do all_lights, iview
+        # EnvironmentLight can't be represented here, like in :lighting_mode
+        lights = filter(l -> !isa(l, EnvironmentLight), all_lights)
 
         n_lights = 0
         n_params = 0
