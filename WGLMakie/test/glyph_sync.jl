@@ -173,19 +173,20 @@ end
     end
 end
 
+function open_page()
+    server = Bonito.Server("127.0.0.1", 0)
+    page = Bonito.HTTPServer.ElectronDisplay(;
+        app = edisplay.window.app,
+        options = Dict{String, Any}("show" => false, "webPreferences" => Dict("offscreen" => true, "backgroundThrottling" => false))
+    )
+    page.browserdisplay.server = server
+    return page, server
+end
+
 @testset "Figure on two open pages" begin
     figure = Figure(size = (300, 160))
     label = Label(figure[1, 1], "Two pages ßŋ", fontsize = 30, font = Makie.to_font("TeX Gyre Heros Makie"))
     scene = Makie.get_scene(figure)
-    function open_page()
-        server = Bonito.Server("127.0.0.1", 0)
-        page = Bonito.HTTPServer.ElectronDisplay(;
-            app = edisplay.window.app,
-            options = Dict{String, Any}("show" => false, "webPreferences" => Dict("offscreen" => true, "backgroundThrottling" => false))
-        )
-        page.browserdisplay.server = server
-        return page, server
-    end
     (first_page, first_server), (second_page, second_server) = open_page(), open_page()
     try
         display(first_page, App(figure))

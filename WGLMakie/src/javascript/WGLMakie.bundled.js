@@ -22867,11 +22867,10 @@ function create_plot(scene, data) {
     }
     return new PlotClass(scene, data);
 }
-function connect_plot(scene, plot) {
+function connect_plot(scene, plot_data, uniforms) {
     const cam = scene.wgl_camera;
     const identity = new Wh(new D());
-    const uniforms = plot.mesh ? plot.mesh.material.uniforms : plot.plot_data.uniforms;
-    const space = plot.plot_data.cam_space;
+    const space = plot_data.cam_space;
     if (space == "data") {
         uniforms.view = cam.view;
         uniforms.projection = cam.projection;
@@ -22895,8 +22894,8 @@ function connect_plot(scene, plot) {
     const { px_per_unit  } = scene.screen;
     uniforms.resolution = cam.resolution;
     uniforms.px_per_unit = new Wh(px_per_unit);
-    if (plot.plot_data.uniforms.preprojection) {
-        const { space , markerspace  } = plot.plot_data;
+    if (plot_data.uniforms.preprojection) {
+        const { space , markerspace  } = plot_data;
         uniforms.preprojection = cam.preprojection_matrix(space, markerspace);
     }
     uniforms.light_direction = scene.light_direction;
@@ -23146,9 +23145,7 @@ class Plot {
     deserialized_uniforms = {};
     type = "";
     constructor(scene, data){
-        this.plot_data = data;
-        connect_plot(scene, this);
-        this.deserialized_uniforms = deserialize_uniforms(scene, data.uniforms);
+        this.set_data(scene, data);
         this.name = data.name;
         this.uuid = data.uuid;
         this.parent = scene;
@@ -23158,6 +23155,11 @@ class Plot {
                     expand_compressed(value)
                 ]));
         this.update_observable.on(this.update_callback);
+    }
+    set_data(scene, data) {
+        this.plot_data = data;
+        connect_plot(scene, data, data.uniforms);
+        this.deserialized_uniforms = deserialize_uniforms(scene, data.uniforms);
     }
     init_mesh() {
         this.mesh.plot_uuid = this.plot_data.uuid;
@@ -23184,7 +23186,7 @@ class Plot {
             return;
         }
         this.parent.remove(this.mesh);
-        connect_plot(scene, this);
+        connect_plot(scene, this.plot_data, this.mesh.material.uniforms);
         scene.add(this.mesh);
         this.parent = scene;
         scene.screen.request_render?.();
@@ -23199,7 +23201,9 @@ class Plot {
         const { attributes , interleaved_attributes  } = geometry;
         const { uniforms  } = mesh.material;
         data.forEach(([key, value])=>{
-            if (key in uniforms) {
+            if (key === "program") {
+                this.replace_program(value);
+            } else if (key in uniforms) {
                 this.update_uniform(key, value);
             } else if (key in attributes || interleaved_attributes && key in interleaved_attributes) {
                 this.update_buffer(key, value);
@@ -24498,6 +24502,15 @@ class Mesh extends Plot {
         } else {
             this.mesh = create_mesh(this);
         }
+        this.init_mesh();
+    }
+    replace_program(data) {
+        this.set_data(this.parent, data);
+        const { geometry , material  } = create_mesh(this);
+        this.mesh.geometry.dispose();
+        this.mesh.material.dispose();
+        this.mesh.geometry = geometry;
+        this.mesh.material = material;
         this.init_mesh();
     }
 }

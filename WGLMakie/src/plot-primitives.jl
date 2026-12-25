@@ -128,11 +128,13 @@ function create_wgl_renderobject(callback, attr, inputs; rename_updates = nothin
     # default case
     haskey(attr, :uniform_clip_planes) || Makie.add_computation!(attr, Val(:uniform_clip_planes))
     (:gl_zindex in inputs) || push!(inputs, :gl_zindex)
+    # Separate from the renderobject, so that displayed plots stay connected when it's replaced
+    Makie.add_constant!(attr, :wgl_update_obs, Observable{Any}([]))
+    push!(inputs, :wgl_update_obs)
 
-    register_computation!(attr, inputs, [:wgl_renderobject, :wgl_update_obs]) do args, changed, last
+    register_computation!(attr, inputs, [:wgl_renderobject]) do args, changed, last
         if isnothing(last)
-            program = callback(args)
-            return (program, Observable{Any}([]))
+            return (callback(args),)
         else
             updates = plot_updates(args, changed)
             if !isnothing(rename_updates)
@@ -142,7 +144,7 @@ function create_wgl_renderobject(callback, attr, inputs; rename_updates = nothin
             end
             last.wgl_renderobject[:visible] = args.visible
             last.wgl_renderobject[:gl_zindex] = args.gl_zindex
-            update_values!(last.wgl_update_obs, Bonito.LargeUpdate(updates))
+            update_values!(args.wgl_update_obs, Bonito.LargeUpdate(updates))
             return skip_update
         end
     end
@@ -707,7 +709,33 @@ function mesh_program(attr)
     buffers[:faces] = faces
 
     frag = deindexed ? "#define MESH_STROKE\n" * lasset("mesh.frag") : lasset("mesh.frag")
-    return create_shader(buffers, uniforms, lasset("mesh.vert"), frag)
+    program = create_shader(buffers, uniforms, lasset("mesh.vert"), frag)
+    program[:supports_strokes] = deindexed
+    return program
+end
+
+# Stroking needs the de-indexed mesh path, which replaces the shared vertices by one per
+# triangle corner. So it is only taken once a plot has strokes, and kept if they are removed.
+function supports_strokes(plot::Union{Makie.Mesh, Surface})
+    haskey(plot.attributes, :wgl_renderobject) || return !iszero(plot.strokewidth[])
+    return plot.attributes[:wgl_renderobject].value[][:supports_strokes]::Bool
+end
+
+"""
+    needs_new_program(plot)
+
+Whether `plot` has attributes that the shader and buffers it is displayed with don't support.
+"""
+needs_new_program(::Plot) = false
+needs_new_program(plot::Union{Makie.Mesh, Surface}) = !iszero(plot.strokewidth[]) && !supports_strokes(plot)
+
+# Replaces the shader and buffers of a plot everywhere it is displayed
+function replace_program!(scene::Scene, plot::Plot)
+    delete!(plot.attributes, :wgl_renderobject, force = true)
+    program = copy(serialize_three(scene, plot))
+    updater = pop!(program, :updater)
+    updater[] = Bonito.LargeUpdate([[:program, program]])
+    return
 end
 
 function register_wgl_mesh_expansion!(attr)
@@ -770,17 +798,18 @@ function deindexed_mesh_inputs()
 end
 
 # JS buffers and uniforms keep the standard names, so updates of the de-indexed
-# buffers have to be renamed to reach them
+# buffers have to be renamed to reach them. This is a NamedTuple, because displaying a plot
+# twice has to register an identical computation.
 function deindexed_mesh_renames()
-    return Dict(
-        :wgl_mesh_positions => :positions_transformed_f32c,
-        :wgl_mesh_faces => :faces,
-        :wgl_mesh_vertex_index => :vertex_index,
-        :wgl_mesh_normals => :normals,
-        :wgl_mesh_uv => :texturecoordinates,
-        :wgl_mesh_vertex_color => :vertex_color,
-        :wgl_stroke_data => :stroke_data,
-        :wgl_viewport_origin => :viewport_origin,
+    return (
+        wgl_mesh_positions = :positions_transformed_f32c,
+        wgl_mesh_faces = :faces,
+        wgl_mesh_vertex_index = :vertex_index,
+        wgl_mesh_normals = :normals,
+        wgl_mesh_uv = :texturecoordinates,
+        wgl_mesh_vertex_color = :vertex_color,
+        wgl_stroke_data = :stroke_data,
+        wgl_viewport_origin = :viewport_origin,
     )
 end
 
@@ -828,9 +857,7 @@ function create_shader(scene::Scene, plot::Makie.Mesh)
     map!(to_3x3, attr, :pattern_uv_transform, :wgl_uv_transform)
     backend_colors!(attr)
 
-    # Stroking needs the de-indexed mesh path, which replaces the shared vertices by one
-    # per triangle corner, so it is only taken when stroking is enabled at plot creation.
-    if plot.stroke_enabled[]::Bool
+    if supports_strokes(plot)
         register_wgl_mesh_expansion!(attr)
         register_wgl_mesh_stroke!(attr)
         return create_wgl_renderobject(
@@ -881,9 +908,7 @@ function create_shader(scene::Scene, plot::Surface)
     end
     Makie.add_computation!(attr, Val(:uniform_clip_planes))
 
-    # Stroking needs the de-indexed mesh path, at the cost of losing vertex sharing,
-    # so it is only taken when stroking is enabled at plot creation.
-    if !iszero(plot.strokewidth[])
+    if supports_strokes(plot)
         Makie.register_surface_stroke!(attr)
         register_wgl_mesh_expansion!(attr)
         register_wgl_mesh_stroke!(attr)

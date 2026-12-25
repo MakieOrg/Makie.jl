@@ -17,14 +17,14 @@ import { get_texture_atlas } from "./TextureAtlas.js";
  * Connects a plot to a scene by setting up the necessary camera uniforms.
  *
  * @param {THREE.Scene} scene - The scene object containing the camera and screen information.
- * @param {Plot} plot - The plot object to be connected to the scene.
+ * @param {Object} plot_data - The serialized plot to be connected to the scene.
+ * @param {Object} uniforms - The uniforms of the plot, which get filled in.
  */
-function connect_plot(scene, plot) {
+function connect_plot(scene, plot_data, uniforms) {
     // fill in the camera uniforms, that we don't sent in serialization per plot
     const cam = scene.wgl_camera;
     const identity = new THREE.Uniform(new THREE.Matrix4());
-    const uniforms = plot.mesh ? plot.mesh.material.uniforms : plot.plot_data.uniforms;
-    const space = plot.plot_data.cam_space;
+    const space = plot_data.cam_space;
     if (space == "data") {
         uniforms.view = cam.view;
         uniforms.projection = cam.projection;
@@ -50,8 +50,8 @@ function connect_plot(scene, plot) {
     uniforms.resolution = cam.resolution;
     uniforms.px_per_unit = new THREE.Uniform(px_per_unit);
 
-    if (plot.plot_data.uniforms.preprojection) {
-        const { space, markerspace } = plot.plot_data;
+    if (plot_data.uniforms.preprojection) {
+        const { space, markerspace } = plot_data;
         uniforms.preprojection = cam.preprojection_matrix(
             space,
             markerspace
@@ -102,9 +102,7 @@ export class Plot {
     type = "";
 
     constructor(scene, data) {
-        this.plot_data = data;
-        connect_plot(scene, this);
-        this.deserialized_uniforms = deserialize_uniforms(scene, data.uniforms);
+        this.set_data(scene, data);
         this.name = data.name;
         this.uuid = data.uuid;
         this.parent = scene;
@@ -114,6 +112,12 @@ export class Plot {
             data.map(([key, value]) => [key, expand_compressed(value)])
         );
         this.update_observable.on(this.update_callback);
+    }
+
+    set_data(scene, data) {
+        this.plot_data = data;
+        connect_plot(scene, data, data.uniforms);
+        this.deserialized_uniforms = deserialize_uniforms(scene, data.uniforms);
     }
 
     init_mesh() {
@@ -146,7 +150,7 @@ export class Plot {
             return;
         }
         this.parent.remove(this.mesh);
-        connect_plot(scene, this);
+        connect_plot(scene, this.plot_data, this.mesh.material.uniforms);
         scene.add(this.mesh);
         this.parent = scene;
         scene.screen.request_render?.();
@@ -163,7 +167,9 @@ export class Plot {
         const { attributes, interleaved_attributes } = geometry;
         const { uniforms } = mesh.material;
         data.forEach(([key, value]) => {
-            if (key in uniforms) {
+            if (key === "program") {
+                this.replace_program(value);
+            } else if (key in uniforms) {
                 this.update_uniform(key, value);
             } else if (key in attributes || (interleaved_attributes &&
                 key in interleaved_attributes)) {
@@ -298,6 +304,18 @@ export class Mesh extends Plot {
         } else {
             this.mesh = create_mesh(this);
         }
+        this.init_mesh();
+    }
+
+    // E.g. for strokes, which need another shader and no shared vertices.
+    // Keeps `this.mesh`, since its id decides the drawing order of plots at the same depth.
+    replace_program(data) {
+        this.set_data(this.parent, data);
+        const { geometry, material } = create_mesh(this);
+        this.mesh.geometry.dispose();
+        this.mesh.material.dispose();
+        this.mesh.geometry = geometry;
+        this.mesh.material = material;
         this.init_mesh();
     }
 }

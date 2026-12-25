@@ -105,6 +105,7 @@ function poll_all_plots(scene)
         pp = Makie.parent_scene(p)
         Makie.scene_visible(pp) || return nothing
         if haskey(p, :wgl_renderobject)
+            needs_new_program(p) && replace_program!(pp, p)
             try
                 # Skip updating invisible renderobjects
                 # This is basically `if is_visible || was_visible`, which makes
