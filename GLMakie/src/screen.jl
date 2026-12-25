@@ -366,7 +366,9 @@ function _apply_config!(screen::Screen, config::ScreenConfig; start_renderloop::
     if screen.owns_glscreen
         gl_switch_context!(glw)
         GLFW.SetWindowAttrib(glw, GLFW.FOCUS_ON_SHOW, config.focus_on_show)
-        GLFW.SetWindowAttrib(glw, GLFW.DECORATED, config.decorated)
+        # Windows enforces a minimum width for windows with decorations, which small
+        # scenes would adopt. They are added when the window is shown.
+        GLFW.SetWindowAttrib(glw, GLFW.DECORATED, config.decorated && config.visible)
         GLFW.SetWindowTitle(glw, config.title)
         if GLFW.GetPlatform() != GLFW.PLATFORM_WAYLAND
             GLFW.SetWindowAttrib(glw, GLFW.FLOATING, config.float)
@@ -430,6 +432,9 @@ function set_screen_visibility!(screen::Screen, visible::Bool)
         error(unimplemented_error)
     end
 
+    if !isnothing(screen.config)
+        GLFW.SetWindowAttrib(screen.glscreen, GLFW.DECORATED, screen.config.decorated && visible)
+    end
     set_screen_visibility!(screen.glscreen, visible)
     if visible
         macos_set_dock_visible(true)

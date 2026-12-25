@@ -623,6 +623,16 @@ end
     # @test eltype(p6.gl_renderobject[].vertexarray.buffers["intensity"]) === N0f8
 end
 
+@testset "Small hidden windows keep their size" begin
+    # This used to fail on Windows, which has a minimum size for decorated windows
+    for width in (32, 96)
+        scene = Scene(size = (width, 100))
+        screen = GLMakie.Screen(scene; visible = false, start_renderloop = false)
+        @test size(scene) == (width, 100)
+        close(screen)
+    end
+end
+
 @testset "FXAA does not depend on the position" begin
     scene = Scene(size = (240, 240), camera = campixel!, backgroundcolor = :white)
     positions = [Point2f(x, y) for x in 12:24:240 for y in 12:24:240]
