@@ -44,6 +44,14 @@
         @test 99.9 * dt < real_dt < 100.1 * dt
     end
 
+    @testset "busysleep() includes the budget" begin
+        Makie.reset!(timer, 0.03)
+        timer.budget = 0.03
+        t = timer.last_time
+        Makie.busysleep(timer)
+        @test 1.0e-9 * (time_ns() - t) >= 0.06
+    end
+
     @testset "callbacks" begin
         counter = Ref(0)
         timer = Makie.BudgetedTimer(1.0 / 30.0, false) do timing
