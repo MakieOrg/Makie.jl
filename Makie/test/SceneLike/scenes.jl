@@ -54,6 +54,13 @@ end
         @test scene.compute.lighting_mode[] == MultiLightShading
     end
 
+    @testset "Lights from the theme" begin
+        lights = [AmbientLight(RGBf(0.1, 0.1, 0.1)), PointLight(RGBf(1, 0, 0), Point3f(1)), PointLight(RGBf(0, 1, 0), Point3f(2))]
+        scene = with_theme(() -> Scene(), Theme(; lights))
+        @test scene.compute.ambient_color[] == RGBf(0.1, 0.1, 0.1)
+        @test get_lights(scene) == lights[2:3]
+    end
+
     @testset "Helper functions" begin
         f, a, p = scatter(rand(Point3f, 10))
         @test length(get_lights(a)) == 1
