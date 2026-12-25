@@ -114,7 +114,11 @@ function closest_point_on_line_interpolation_2D(A::Point2f, B::Point2f, P::Point
     return clamp(f, 0.0f0, 1.0f0)
 end
 
-get_picked_model_space_rect(plot::Image, idx) = Rect2d(model_space_boundingbox(plot))
+# Signed rect from the `image[1, 1]` corner, so reversed bounds keep their direction.
+function get_picked_model_space_rect(plot::Image, idx)
+    p00, _, p11, _ = plot.positions_transformed_f32c[]
+    return Rect2d(Point2d(p00[1], p00[2]), Vec2d(p11[1] - p00[1], p11[2] - p00[2]))
+end
 
 function get_picked_model_space_rect(plot::Heatmap, idx)
     # make sure x/y_transformed_f32c exist
@@ -177,6 +181,9 @@ function interpolated_edge_to_cell_index(i_interp, size, one_based = false)
     return i_low, i_high, local_interpolation
 end
 
+rect_fraction_in_dim_order(plot::Image, uv) = Vec2d(Makie.image_dims_to_xy(plot.transpose[], uv...))
+rect_fraction_in_dim_order(plot, uv) = uv
+
 function InterpolatedAccessor(
         plot::Plot, rect::Rect2, idx::Integer;
         edge_based = false,
@@ -188,7 +195,7 @@ function InterpolatedAccessor(
     isnan(pos) && return nothing
 
     if !edge_based
-        ij_interp = (pos - origin(rect)) ./ widths(rect) .* size
+        ij_interp = rect_fraction_in_dim_order(plot, (pos - origin(rect)) ./ widths(rect)) .* size
         ij_low, ij_high, interp = interpolated_edge_to_cell_index(ij_interp, size, edge_based)
         return InterpolatedAccessor(ij_low, ij_high, interp, size)
     else
@@ -208,7 +215,7 @@ function IndexedAccessor(plot::Image, idx)
     isnan(pos) && return nothing
 
     size = Base.size(plot.image[])
-    ij_interp = (pos - origin(rect)) ./ widths(rect) .* size
+    ij_interp = rect_fraction_in_dim_order(plot, (pos - origin(rect)) ./ widths(rect)) .* size
     ij = clamp.(ceil.(Int, ij_interp), 1, size)
     return IndexedAccessor(ij, size)
 end

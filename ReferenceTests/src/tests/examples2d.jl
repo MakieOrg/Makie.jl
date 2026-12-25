@@ -62,7 +62,7 @@ end
 @reference_test "image" begin
     fig = Figure()
     image(fig[1, 1], Makie.logo(), axis = (; aspect = DataAspect()))
-    image(fig[1, 2], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
+    image(fig[2, 1], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
     fig
 end
 
@@ -638,7 +638,10 @@ end
         img[end, ib] = 255 - v
     end
 
-    kw(p, interpolate) = (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect()), interpolate = interpolate, colormap = [:white, :black])
+    kw(p, interpolate) = merge(
+        (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect(), yreversed = false), interpolate = interpolate, colormap = [:white, :black]),
+        p === image ? (; transpose = false) : (;),
+    )
 
     for (i, p) in enumerate([heatmap, image])
         for (j, interpolate) in enumerate([true, false])

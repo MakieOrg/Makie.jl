@@ -269,7 +269,7 @@ Fill in values that can only be calculated when we have all other attributes fil
 calculated_attributes!(plot::T) where {T} = calculated_attributes!(T, plot)
 
 """
-Plots an image on a rectangle bounded by `x` and `y` (defaults to size of image).
+Plots an image on a rectangle bounded by `x` and `y`.
 """
 @recipe Image (
     x::EndPoints,
@@ -279,6 +279,20 @@ Plots an image on a rectangle bounded by `x` and `y` (defaults to size of image)
     "Sets whether colors should be interpolated between pixels."
     interpolate = true
     """
+    Sets which matrix index runs along x. The default `transpose = true` runs
+    the first index along y and the second along x, the usual image layout
+    (`FileIO.load`, NumPy, OpenCV): `image[i, j]` is the pixel in row `i` and
+    column `j`. With `transpose = false` the first index runs along x and the
+    second along y, like in `heatmap`. The pixel `image[1, 1]` always sits at
+    the start of the x and y ranges.
+
+    `image` sets `yreversed = true` and `aspect = DataAspect()` when it creates
+    the axis, so that rows go down and pixels are square. Use `xreversed` and
+    `yreversed` on the axis to show matrices stored with a different corner
+    first.
+    """
+    transpose = true
+    """
     Hides the background image used when the `image` argument is a `Resampler`.
     This may be useful with transparent images. Has no effect for other inputs.
     """
@@ -287,15 +301,25 @@ Plots an image on a rectangle bounded by `x` and `y` (defaults to size of image)
     mixin_colormap_attributes()...
     fxaa = false
     """
-    Sets a transform for uv coordinates, which controls how the image is mapped to its rectangular area.
-    The attribute can be `I`, `scale::VecTypes{2}`, `(translation::VecTypes{2}, scale::VecTypes{2})`,
+    Sets an extra transform for the image's uv coordinates, composed on top of
+    `transpose`. It acts in the matrix's own uv space: `(0, 0)` sits at the
+    corner of `image[1, 1]`, the first uv coordinate runs along array dim 1 and
+    the second along dim 2, both normalized to `0..1`. The attribute can be `I`,
+    `scale::VecTypes{2}`, `(translation::VecTypes{2}, scale::VecTypes{2})`,
     any of `:rotr90`, `:rotl90`, `:rot180`, `:swap_xy`/`:transpose`, `:flip_x`, `:flip_y`, `:flip_xy`, or most
     generally a `Makie.Mat{2, 3, Float32}` or `Makie.Mat3f` as returned by `Makie.uv_transform()`.
     They can also be changed by passing a tuple `(op3, op2, op1)`.
+    In CairoMakie the transform only applies when the image is drawn as a single
+    texture; it is ignored when rendering falls back to per-cell rectangles
+    (vector output with `interpolate = false`, or with clip planes).
     """
     uv_transform = automatic
     colormap = [:black, :white]
 end
+
+# `transpose` picks the default extents in `convert_arguments`, so it rides as
+# a convert kwarg in addition to being readable as an attribute from backends.
+used_attributes(::Type{<:Image}, args...) = (:transpose,)
 
 """
 Plots a `data` matrix as a heatmap, i.e. a collection of rectangles colored

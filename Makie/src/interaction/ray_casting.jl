@@ -183,8 +183,8 @@ end
 
 function ray_rect_intersection(rect::Rect2, ray::Ray)
     possible_hit = ray.origin - ray.origin[3] / ray.direction[3] * ray.direction
-    min = minimum(rect); max = maximum(rect)
-    if all(min <= possible_hit[Vec(1, 2)] <= max)
+    corner1 = origin(rect); corner2 = corner1 + widths(rect)
+    if all(min.(corner1, corner2) .<= possible_hit[Vec(1, 2)] .<= max.(corner1, corner2))
         return possible_hit
     end
     return Point3f(NaN)
