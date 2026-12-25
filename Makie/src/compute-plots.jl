@@ -236,7 +236,8 @@ function register_colormapping_without_color!(attr::ComputeGraph)
         conv_colormap = to_colormap(icm)
         if a < 1.0
             alpha_colormap = add_alpha.(conv_colormap, a)
-            raw_colormap .= add_alpha.(raw_colormap, a)
+            # not in-place, because `raw_colormap` can be the array passed by the user
+            raw_colormap = add_alpha.(raw_colormap, a)
         else
             alpha_colormap = conv_colormap
         end

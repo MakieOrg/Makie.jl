@@ -42,6 +42,19 @@ plot_types = [
     end
 end
 
+@testset "alpha updates a plot with a vector colormap" begin
+    colormap = [RGBAf(1, 0, 0, 0), RGBAf(1, 0, 0, 1)]
+    f, ax, p = image([0.0 1.0]; colormap)
+    updates = test_updates(p.alpha_colormap)
+    for (n, a) in enumerate([0.5, 0.25, 1.0, 0.5])
+        p.alpha = a
+        @test p.alpha_colormap[] == [RGBAf(1, 0, 0, 0), RGBAf(1, 0, 0, a)]
+        @test updates[] == n
+    end
+    # the user's colormap is not written to
+    @test colormap == [RGBAf(1, 0, 0, 0), RGBAf(1, 0, 0, 1)]
+end
+
 @testset "text updating colormap" begin
     f, a, p = text(fill("aa", 10); position = rand(Point2f, 10), color = 1:10)
     p.colormap = :blues
