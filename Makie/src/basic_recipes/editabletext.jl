@@ -742,7 +742,7 @@ function attach_editabletext_events!(
                 offset = _mouse_to_offset(Point2f(mpos))
 
                 # Multi-click handling
-                now = events(parent).tick[].time
+                now = interaction_time(events(parent))
                 ctrl_or_cmd = ispressed(parent, Keyboard.left_super | Keyboard.right_super) ||
                     ispressed(parent, Keyboard.left_control | Keyboard.right_control)
 

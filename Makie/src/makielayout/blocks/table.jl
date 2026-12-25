@@ -549,7 +549,7 @@ function initialize_block!(t::Table)
 
             elseif row isa Int && row > 0 && col > 0
                 actual_row = get_actual_row(plot, row)
-                current_time = e.tick[].time
+                current_time = interaction_time(e)
 
                 # Double click check (same cell)
                 if current_time - last_click_time[] < 0.3 && last_click_cell[] == (actual_row, col)

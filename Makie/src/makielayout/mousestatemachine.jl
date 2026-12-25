@@ -304,8 +304,7 @@ function button_changed!(handle::MouseEventHandle, event::MouseButtonEvent; doub
         if was_dragging
             consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdragstop, gesture.button), sample)
         elseif handle.inside && !gesture.dragged
-            # Tick time makes replayed and recorded events time double clicks consistently.
-            t = e.tick[].time
+            t = interaction_time(e)
             last_t, last_button = handle.last_click
             if last_button == gesture.button && 0 <= t - last_t < doubleclick_interval
                 handle.last_click = (-Inf, gesture.button)

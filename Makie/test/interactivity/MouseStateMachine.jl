@@ -708,6 +708,29 @@ end
     ]
 end
 
+@testset "double clicks between two frames of a window" begin
+    scene = Scene(size = (800, 600))
+    e = events(scene)
+    msm = addmouseevents!(scene, Observable(Rect2(200, 200, 400, 300)))
+    e.mouseposition[] = (300, 300)
+    double_clicks = Ref(0)
+    onmouseleftdoubleclick(_ -> double_clicks[] += 1, msm)
+    function click_twice(tick_time, delay)
+        e.tick[] = Makie.Tick(Makie.RegularRenderTick, 1, tick_time, 1.0)
+        for _ in 1:2
+            e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press)
+            e.mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release)
+            sleep(delay)
+        end
+        return
+    end
+
+    click_twice(1.0, 0.3)
+    @test double_clicks[] == 0
+    click_twice(3.0, 0.01)
+    @test double_clicks[] == 1
+end
+
 @testset "Mouse positions in an offset viewport" begin
     root = Scene(size = (800, 600))
     viewport = Rect2i(100, 50, 400, 300)
