@@ -750,7 +750,10 @@ FxaaFloat4 FxaaPixelShader(
     FxaaFloat lumaEndP = FxaaLuma(FxaaTexTop(tex, posP));
 /*--------------------------------------------------------------------------*/
     if(!pairN) lumaNN = lumaSS;
-    FxaaFloat gradientScaled = gradient * 1.0/4.0;
+    // The end of an edge often has exactly this gradient. The offset makes sure that
+    // it is found if texture coordinates are rounded (e.g. with llvmpipe). It is far
+    // below one step of an 8 bit color.
+    FxaaFloat gradientScaled = gradient * 1.0/4.0 - 1.0e-5;
     FxaaFloat lumaMM = lumaM - lumaNN * 0.5;
     FxaaFloat subpixF = subpixD * subpixE;
     FxaaBool lumaMLTZero = lumaMM < 0.0;

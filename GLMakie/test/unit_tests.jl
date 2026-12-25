@@ -623,6 +623,15 @@ end
     # @test eltype(p6.gl_renderobject[].vertexarray.buffers["intensity"]) === N0f8
 end
 
+@testset "FXAA does not depend on the position" begin
+    scene = Scene(size = (240, 240), camera = campixel!, backgroundcolor = :white)
+    positions = [Point2f(x, y) for x in 12:24:240 for y in 12:24:240]
+    scatter!(scene, positions; color = :black, markersize = 12, strokewidth = 2, strokecolor = :red, fxaa = true)
+    img = colorbuffer(scene; px_per_unit = 1)
+    @test allequal(img[i:(i + 23), j:(j + 23)] for i in 1:24:240 for j in 1:24:240)
+    GLMakie.closeall()
+end
+
 struct RasterizedMarker end
 
 Makie.to_spritemarker(m::RasterizedMarker) = m
