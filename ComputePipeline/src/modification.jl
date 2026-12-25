@@ -204,13 +204,9 @@ function _disconnect_cross_graph_parent!(attr::ComputeGraph, edge::ComputeEdge)
     # Remove other -> this graph connections:
     # Delete this edge if it has inputs in/from another graph
     # Note: edge outputs are expected to be in the same graph as their parent edge.
-    for input in edge.inputs
-        # haskey for performance, in for safety
-        if !haskey(attr.outputs, input.name) || !in(input, values(attr.outputs))
-            delete!(edge)
-        end
-    end
-
+    # haskey for performance, in for safety
+    outside(input) = !haskey(attr.outputs, input.name) || !in(input, values(attr.outputs))
+    any(outside, edge.inputs) && delete!(edge)
     return
 end
 
@@ -430,9 +426,13 @@ invalid_callback(args...) = error("The output node related to this callback is i
 # Warning: This does not completely disconnect the edge. Its outputs may still
 # refer to it
 function _disconnect_edge_from_inputs!(edge::ComputeEdge)
-    # disconnect old input.parent.dependents -> edge connections
-    for old in edge.inputs
-        filter!(e -> e !== edge, old.parent.dependents::Vector{ComputeEdge{ComputeGraph}})
+    # Disconnect old input.parent.dependents -> edge connections. Each parent
+    # contains `edge` once. Search from the end, because a scene deletes its
+    # newest plots first and its graph can have many thousand dependents.
+    for parent in unique(input.parent for input in edge.inputs)
+        dependents = parent.dependents::Vector{ComputeEdge{ComputeGraph}}
+        i = findlast(e -> e === edge, dependents)
+        isnothing(i) || deleteat!(dependents, i)
     end
     return
 end
@@ -564,7 +564,12 @@ function modify_edge!(edge::ComputeEdge{ComputeGraph}; notify_observables::Bool 
 
         # add reference to `new_edge` in all of it's inputs
         for new in new_edge.inputs
-            push!(new.parent.dependents::Vector{ComputeEdge{ComputeGraph}}, new_edge)
+            dependents = new.parent.dependents::Vector{ComputeEdge{ComputeGraph}}
+            # `new_edge` can only be in `dependents` already if an earlier input
+            # has the same parent, in which case it is the last entry
+            if isempty(dependents) || last(dependents) !== new_edge
+                push!(dependents, new_edge)
+            end
         end
 
         if haskey(kwargs, :outputs)

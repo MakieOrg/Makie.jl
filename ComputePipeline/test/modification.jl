@@ -481,6 +481,37 @@ end
         @test_throws ResolveException{DomainError} child.diff[]
         @test isempty(sums)
     end
+
+    @testset "disconnect! children of a shared parent" begin
+        parent = ComputeGraph()
+        add_input!(parent, :a, 1)
+        add_input!(parent, :b, 2)
+        # two outputs of the same edge, so each child has two inputs from it
+        map!((a, b) -> (a + b, a - b), parent, [:a, :b], [:sum, :diff])
+        children = map(1:4) do _
+            child = ComputeGraph()
+            map!(*, child, [parent.sum, parent.diff], :product)
+            return child
+        end
+        edges = [child.product.parent for child in children]
+        dependents = parent.sum.parent.dependents
+        @test dependents == edges
+
+        ComputePipeline.disconnect!(children[2])
+        @test dependents == edges[[1, 3, 4]]
+        ComputePipeline.disconnect!(children[4])
+        @test dependents == edges[[1, 3]]
+
+        # replacing inputs also registers an edge only once per parent
+        ComputePipeline.modify_edge!(edges[1], inputs = [parent.diff, parent.sum])
+        @test dependents == [edges[3], children[1].product.parent]
+        ComputePipeline.disconnect!(children[1])
+        ComputePipeline.disconnect!(children[3])
+        @test isempty(dependents)
+
+        parent.a = 5
+        @test parent.sum[] == 7
+    end
 end
 
 @testset "explicit node initialization" begin
