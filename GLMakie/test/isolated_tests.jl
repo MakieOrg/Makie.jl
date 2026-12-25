@@ -49,3 +49,13 @@
         @test valid == Float32[1, 2, 1, 1, 1, 1, 1, 1, 2, 1]
     end
 end
+
+@testset "shader files are precompile dependencies" begin
+    cachepath = Base.pkgorigins[Base.PkgId(GLMakie)].cachepath
+    _, dependencies = Base.cache_dependencies(cachepath)
+    # Julia 1.10 returns (path, mtime)
+    paths = Set(normpath(x isa Tuple ? x[1] : x) for x in dependencies)
+    for (root, _, files) in walkdir(GLMakie.SHADER_DIR), file in files
+        @test normpath(joinpath(root, file)) in paths
+    end
+end

@@ -107,6 +107,8 @@ function load_all_shaders(folder)
         if isdir(path)
             load_all_shaders(path)
         elseif any(x -> endswith(name, x), [".frag", ".vert", ".geom"])
+            # recompile GLMakie if the shader changes
+            include_dependency(path)
             path = relpath(path, SHADER_DIR)
             loadshader(replace(path, "\\" => "/"))
         end
