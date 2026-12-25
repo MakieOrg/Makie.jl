@@ -422,3 +422,12 @@ end
     delete!(cb)
     @test length(cdc.update.listeners) == count
 end
+
+@testset "Colorbars don't share a dim conversion" begin
+    f = Figure()
+    cb1 = Colorbar(f[1, 1]; colorrange = (0, 1))
+    cb2 = Colorbar(f[1, 2]; values = Categorical(["A", "B", "C"]))
+    @test cb1.dim_conversion[] isa Makie.ColorDimConvert
+    @test cb1.dim_conversion[] !== cb2.dim_conversion[]
+    @test cb2.dim_conversion[].dim_convert isa Makie.CategoricalConversion
+end

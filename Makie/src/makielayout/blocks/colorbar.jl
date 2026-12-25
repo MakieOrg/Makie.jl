@@ -300,6 +300,9 @@ function initialize_block!(cb::Colorbar; kwargs...)
     register_colormapping_without_color!(cb.attributes)
 
     # Auto dim conversion
+    if hasinput(cb.attributes, :dim_conversion) && cb.dim_conversion[] === automatic
+        update!(cb, dim_conversion = ColorDimConvert())
+    end
     cdc = cb.dim_conversion[]
     if hasinput(cb.attributes, :dim_conversion)
         # If :dim_conversion is a node rather than a ComputePipeline.Input it is
