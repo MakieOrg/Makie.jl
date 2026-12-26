@@ -610,6 +610,8 @@ end
 # the identity short-circuit in _cycle_position prevents double-counting
 # if it IS already there.
 function plot_cycle_index(parent::PlotList, plot::Plot)
+    # The clouds and boxplot of a raincloud share its cycle position
+    parent.parent isa RainClouds && return parent.parent.cycle_index[]
     scene = get_scene(parent)
     return _cycle_position(plot, Iterators.flatten((scene.plots, (parent,))))
 end

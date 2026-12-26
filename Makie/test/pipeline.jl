@@ -148,6 +148,28 @@ end
     @test pl4.linestyle[] == expected_dash
 end
 
+@testset "rainclouds cycle cloud and boxplot outlines with the fill" begin
+    cycle = [[:color, :strokecolor] => :color]
+    with_theme(RainClouds = (; clouds = hist, cycle), Hist = (; cycle)) do
+        ax = Axis(Figure()[1, 1])
+        colors = ax.scene.theme.palette.color[]
+        for i in 1:2
+            p = rainclouds!(ax, fill(i, 5), 1:5)
+            cloud, _, box = p.plots
+            @test cloud.color[] == cloud.strokecolor[] == colors[i]
+            @test box.color[] == box.strokecolor[] == colors[i]
+
+            p.clouds = violin
+            @test only(cloud.plots) isa Violin
+            @test cloud.color[] == cloud.strokecolor[] == colors[i]
+        end
+
+        specs = [PlotSpec(:RainClouds, fill(i, 5), 1:5) for i in 3:4]
+        pl = plotlist!(ax, specs)
+        @test [p.plots[1].strokecolor[] for p in pl.plots] == colors[3:4]
+    end
+end
+
 function test_default(arg)
     _, _, pl1 = plot(arg)
 
