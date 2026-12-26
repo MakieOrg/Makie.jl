@@ -157,6 +157,13 @@ function _rectanglezoom_data_position(ax::Axis, point, transform, inverse_transf
 end
 
 function process_interaction(r::RectangleZoom, event::MouseEvent, ax::Axis)
+    if event.type === MouseEventTypes.leftup || event.type === MouseEventTypes.downoutside
+        if !r.active[]
+            r.from = nothing
+        end
+        return Consume(false)
+    end
+
     # only rectangle zoom if modifier is pressed (defaults to true)
     ispressed(ax.scene, r.modifier) || return Consume(false)
     # TODO: actually, the data from the mouse event should be transformed already
@@ -171,31 +178,36 @@ function process_interaction(r::RectangleZoom, event::MouseEvent, ax::Axis)
         return Consume(false)
     end
 
-    if event.type === MouseEventTypes.leftdragstart
-        initialize_selection_mesh!(r, ax)
-        data = _rectanglezoom_data_position(ax, event.data, transf, inv_transf)
-        prev_data = _rectanglezoom_data_position(ax, event.prev_data, transf, inv_transf)
+    if event.type === MouseEventTypes.leftdown
+        # A newly activated interaction can miss the drag start.
+        r.from = _rectanglezoom_data_position(ax, event.data, transf, inv_transf)
+        return Consume(false)
 
-        r.from = prev_data
-        r.to = data
+    elseif event.type === MouseEventTypes.leftdragstart || event.type === MouseEventTypes.leftdrag
+        if event.type === MouseEventTypes.leftdragstart
+            r.from = _rectanglezoom_data_position(ax, event.prev_data, transf, inv_transf)
+        end
+        isnothing(r.from) && return Consume(false)
+        if !r.active[]
+            initialize_selection_mesh!(r, ax)
+        end
+        r.to = _rectanglezoom_data_position(ax, event.data, transf, inv_transf)
         r.rectnode[] = _chosen_limits(r, ax)
-        r.active[] = true
-        return Consume(true)
-
-    elseif event.type === MouseEventTypes.leftdrag
-        data = _rectanglezoom_data_position(ax, event.data, transf, inv_transf)
-
-        r.to = data
-        r.rectnode[] = _chosen_limits(r, ax)
+        r.active[] || (r.active[] = true)
         return Consume(true)
 
     elseif event.type === MouseEventTypes.leftdragstop
+        if !r.active[]
+            r.from = nothing
+            return Consume(false)
+        end
         try
             r.callback(r.rectnode[])
         catch e
             @warn "error in rectangle zoom" exception = (e, Base.catch_backtrace())
         end
         r.active[] = false
+        r.from = r.to = nothing
         return Consume(true)
     end
 
