@@ -103,6 +103,7 @@ end
     include("uniform_updates.jl")
     include("glyph_sync.jl")
     include("strokes.jl")
+    include("several_pages.jl")
     include("resync.jl")
 
     @testset "window open/closed" begin

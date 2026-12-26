@@ -68,9 +68,10 @@ function apply_real_size!(
             # We dont need to serialize again!
             resize!(scene, size_tuple...)
         end
-        if screen.needs_resync
+        if screen.needs_resync || length(scene.current_screens) > 1
             # plots were inserted/deleted after the eager serialization
-            # started - take a fresh snapshot
+            # started, or changed, which only other open pages received -
+            # take a fresh snapshot
             screen.needs_resync = false
             serialized = serialize_scene(screen.session, scene, serialized)
         end

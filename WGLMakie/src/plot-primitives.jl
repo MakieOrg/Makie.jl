@@ -128,6 +128,7 @@ function create_wgl_renderobject(callback, attr, inputs; rename_updates = nothin
     # default case
     haskey(attr, :uniform_clip_planes) || Makie.add_computation!(attr, Val(:uniform_clip_planes))
     (:gl_zindex in inputs) || push!(inputs, :gl_zindex)
+    already_displayed = haskey(attr, :wgl_renderobject)
     # Separate from the renderobject, so that displayed plots stay connected when it's replaced
     Makie.add_constant!(attr, :wgl_update_obs, Observable{Any}([]))
     push!(inputs, :wgl_update_obs)
@@ -148,13 +149,17 @@ function create_wgl_renderobject(callback, attr, inputs; rename_updates = nothin
             return skip_update
         end
     end
-    try
-        return attr[:wgl_renderobject][]
+    renderobject = try
+        attr[:wgl_renderobject][]
     catch e
         delete!(attr, :wgl_renderobject, force = true)
         rethrow(e)
-        return nothing
     end
+    already_displayed || return renderobject
+    # The renderobject still has the data of the first display. Later changes are only sent to
+    # the pages that are already open, so another page needs the current data.
+    names = Tuple(inputs)
+    return callback(NamedTuple{names}(map(name -> attr[name][], names)))
 end
 
 function handle_color_getter!(uniform_dict)
