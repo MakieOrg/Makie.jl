@@ -128,3 +128,14 @@ end
     obs.val = [1, 1] # Integers are not convertible to Irrational, so if the type was "solidified" here, there should be a conversion error
     @test_nowarn notify(obs)
 end
+
+@testset "powers of time units" begin
+    for unit in (u"s^-1", u"ms^-1", u"s^2")
+        f, ax, pl = lines((1:10) .* unit, 1:10)
+        @test pl[1][] == Point2.(1:10, 1:10)
+        @test ax.dim1_conversion[].unit[] == only(typeof(unit).parameters[1])
+    end
+    f, ax, pl = lines((1:10)u"s^-1", 1:10)
+    lines!(ax, (1:10)u"ms^-1", 1:10)
+    @test ax.scene.plots[end][1][] == Point2.(1000 .* (1:10), 1:10)
+end
