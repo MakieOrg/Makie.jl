@@ -358,9 +358,8 @@ function draw_atomic(screen::Screen, scene::Scene, plot::Scatter)
             return error("Unsupported markerspace for FastPixel marker: $space")
         end
 
-        register_computation!(attr, [:marker], [:sdf_marker_shape]) do (marker,), changed, last
-            return (marker.marker_type,)
-        end
+        # Match the other backends and use the square branch in dots.frag.
+        add_constant!(attr, :sdf_marker_shape, Cint(1))
 
         uniforms = [
             :positions_transformed_f32c,
