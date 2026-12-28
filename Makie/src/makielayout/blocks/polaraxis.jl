@@ -13,6 +13,7 @@ function initialize_block!(po::PolarAxis; palette = nothing)
         po.blockscene, scenearea, backgroundcolor = po.backgroundcolor,
         clear = true
     )
+    cameracontrols!(po.scene, AxisCamera())
     map!(to_color, po.scene, po.scene.backgroundcolor, po.backgroundcolor)
 
     po.overlay = Scene(
