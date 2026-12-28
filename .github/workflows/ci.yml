@@ -74,6 +74,14 @@ jobs:
     uses: ./.github/workflows/_docs.yml
     secrets: inherit
 
+  # Experimental, so it is not one of the required jobs of `finalize`
+  wasm:
+
+    uses: ./.github/workflows/_wasm.yml
+    permissions:
+      contents: read
+      statuses: write
+
   finalize:
     name: CI result
     runs-on: ubuntu-latest
