@@ -20,6 +20,9 @@ struct EmptyCamera <: AbstractCamera end
 get_space(::EmptyCamera) = :clip
 is3D(::EmptyCamera) = false
 
+# Used by the 2D axes, which set their projection themselves
+struct AxisCamera <: AbstractCamera end
+
 @enum RaymarchAlgorithm begin
     IsoValue # 0
     Absorption # 1

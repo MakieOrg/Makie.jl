@@ -128,6 +128,8 @@ function initialize_block!(ax::Axis; palette = nothing)
     ax.elements = elements
 
     scene = Scene(ax.blockscene, viewport = Rect2i(0, 0, 0, 0))
+    cameracontrols!(scene, AxisCamera())
+
     bg_scene = Scene(
         ax.blockscene, camera = campixel!, viewport = scene.viewport,
         clear = map(c -> alpha(to_color(c)) == 1, ax.backgroundcolor),
