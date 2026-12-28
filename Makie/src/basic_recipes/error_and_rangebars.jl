@@ -179,13 +179,13 @@ function _plot_bars!(plot)
         [widths[i] for i in 1:length(widths) for j in 1:2], isvisible
     end
 
-    map!(attr, [:color], :whiskercolors) do color
+    map!(attr, :color, :whiskercolors) do color
         # we have twice as many linesegments for whiskers as we have errorbars, so we
-        # need to duplicate colors if a vector of colors is given
+        # need to duplicate colors if a vector of colors is given.
         if color isa AbstractVector
-            return repeat(to_color(color), inner = 2)::RGBColors
+            return Ref{Any}(repeat(color, inner = 2))
         else
-            return to_color(color)::RGBAf
+            return Ref{Any}(color)
         end
     end
     lattr = shared_attributes(plot, LineSegments)
