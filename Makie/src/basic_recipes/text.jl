@@ -35,13 +35,6 @@ convert_attribute(x::AbstractVector, ::key"text", ::key"text") = Ref{Any}(vec(x)
 to_string_arr(text::AbstractVector) = text
 to_string_arr(text) = [text]
 
-# The producer hands back the same array when the text is untouched, and `is_same`
-# reads an aliased array as changed because it cannot tell one from a mutated one.
-# Saying whether the text changed rather than leaving it to be guessed keeps a
-# position update from re-running layout, which for an image handler (LaTeX) is the
-# difference between moving a label and recompiling it.
-text_update(value, changed::Bool) = ExplicitUpdate(Ref{Any}(value), changed ? :force : :deny)
-
 function register_arguments!(::Type{Text}, attr::ComputeGraph, user_kw, input_args)
     # Set up Inputs
     inputs = _register_input_arguments!(attr, input_args)
@@ -50,7 +43,6 @@ function register_arguments!(::Type{Text}, attr::ComputeGraph, user_kw, input_ar
     # position and text attributes supplementing data not in arguments.
     # For conversion we want to move position data into the argument pipeline
     # and String-like data into attributes. Do this here:
-    pushfirst!(inputs, :position, :text)
     if !haskey(attr, :text)
         add_input!(AttributeConvert(:text, :text), attr, :text, get(user_kw, :text, ""))
     end
@@ -58,29 +50,40 @@ function register_arguments!(::Type{Text}, attr::ComputeGraph, user_kw, input_ar
         add_input!(AttributeConvert(:position, :text), attr, :position, get(user_kw, :position, (0.0, 0.0)))
     end
 
-    register_computation!(attr, inputs, [:_positions, :_text_update]) do inputs, changed, @nospecialize(cached)
-        a_pos, a_text, args... = values(inputs)
-        _, text_changed, args_changed... = values(changed)
+    positions = _resolve_text_argument_deprecations!(attr, inputs, to_value.(input_args))
 
-        # Note: Could add RichText
-        if args isa Tuple{<:Union{AbstractString, RichText}}
-            # position data will always be wrapped in a Vector, so strings should too
-            return ((a_pos,), text_update([args[1]], args_changed[1]))
-        elseif args isa Tuple{<:AbstractVector{<:Union{AbstractString, RichText}}}
-            return ((a_pos,), text_update(args[1], args_changed[1]))
-        elseif args isa Tuple{<:AbstractVector{<:Tuple{<:Any, <:VecTypes}}}
-            # [(text, pos), ...] argument
-            return ((last.(args[1]),), text_update(first.(args[1]), args_changed[1]))
-        else # assume position data
-            return (args, text_update(to_string_arr(a_text), text_changed))
-        end
-    end
-
-    map!(unwrap_explicit_update, attr, :_text_update, :input_text)
-
-    _register_text_argument_conversion!(attr, attr._positions[], user_kw)
+    _register_text_argument_conversion!(attr, positions, user_kw)
 
     return
+end
+
+function _resolve_text_argument_deprecations!(attr, inputs, args)
+    if args isa Tuple{<:Union{AbstractString, RichText}}
+        map!(tuple, attr, :position, :_positions)
+        map!(to_string_arr, attr, only(inputs), :input_text)
+        output = attr._positions[]
+
+    elseif args isa Tuple{<:AbstractVector{<:Union{AbstractString, RichText}}}
+        map!(tuple, attr, :position, :_positions)
+        ComputePipeline.alias!(attr, only(inputs), :input_text)
+        output = attr._positions[]
+
+    elseif args isa Tuple{<:AbstractVector{<:Tuple{<:Any, <:VecTypes}}}
+        @warn "Passing a vector of (str, pos) tuples to text has been deprecated. Pass them separately as `text!(parent, positions, text = strings)`."
+        map!(attr, only(inputs), [:_positions, :input_text]) do text_pos
+            return (last.(text_pos),), first.(text_pos)
+        end
+        output = (last.(args[1]),)
+
+    else # assume position data
+        map!((args...) -> args, attr, inputs, :_positions)
+        map!(to_string_arr, attr, :text, :input_text)
+        output = args
+    end
+
+    ComputePipeline.set_type!(attr.input_text, Any)
+
+    return output
 end
 
 function _register_text_argument_conversion!(attr, input_args, user_kw)

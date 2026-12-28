@@ -290,16 +290,15 @@ function Scene(;
         parent = nothing,
         visible = Observable(true),
         lights = automatic,
-        theme = Attributes(),
+        theme = Theme(),
         lifetime = Observables.ObservableLifetime(),
         theme_kw...
     )
 
-    global_theme = merge_theme!(copy(theme), current_default_theme())
-    m_theme = merge_theme!(Attributes(theme_kw), global_theme)
+    m_theme = modified_default_theme!(Theme(), theme = theme, kwargs = theme_kw)
 
     bg = let
-        # prioritize kwargs over theme
+        # get from kwargs first in case backgroundcolor is given as an observable
         init = get(theme_kw, :backgroundcolor, m_theme[:backgroundcolor])
         map(to_color, convert(Observable{Any}, init), ignore_equal_values = true)
     end

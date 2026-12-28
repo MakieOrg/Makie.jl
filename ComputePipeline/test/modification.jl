@@ -448,17 +448,20 @@ end
     end
 
     @testset "disconnect! with observed children" begin
-        function connected_graphs()
+        function connected_graphs(init = 4.0)
             parent = ComputeGraph()
-            add_input!(parent, :x, 4.0)
+            add_input!(parent, :x, init)
             map!(sqrt, parent, :x, :y)
             child = ComputeGraph()
             add_input!(child, :z, 1.0)
             map!(+, child, [parent.y, child.z], :sum)
             map!(-, child, [parent.y, child.z], :diff)
-            sums = Float64[]
-            on(sum -> push!(sums, sum), child.sum)
-            return parent, child, sums
+            _sums = Float64[]
+            try
+                on(sum -> push!(_sums, sum), child.sum)
+            catch e
+            end
+            return parent, child, _sums
         end
 
         parent, child, sums = connected_graphs()
@@ -471,14 +474,22 @@ end
         child.z = 2.0
         @test sums == [4.0]
 
-        # An unresolvable node must not get in the way of disconnecting. Its
-        # children continue to fail with the original error.
+        # An unresolvable node must not get in the way of disconnecting.
+        # If a previous value can be used it should be used
         parent, child, sums = connected_graphs()
         @test_throws ResolveException{DomainError} parent.x = -1.0
         ComputePipeline.disconnect!(parent)
         @test isempty(parent.y.parent.dependents)
-        @test_throws ResolveException{DomainError} child.sum[]
-        @test_throws ResolveException{DomainError} child.diff[]
+        @test child.sum[] == 3.0
+        @test child.diff[] == 1.0
+        @test isempty(sums)
+
+        # If it can't be used there should be a node-not-resolvable error at runtime
+        parent, child, sums = connected_graphs(-1.0)
+        ComputePipeline.disconnect!(parent)
+        @test isempty(parent.y.parent.dependents)
+        @test_throws ResolveException{ErrorException} child.sum[] == 3.0
+        @test_throws ResolveException{ErrorException} child.diff[] == 1.0
         @test isempty(sums)
     end
 end
@@ -922,6 +933,25 @@ end
         graph.in2 = 2
         @test graph.out[] == 3
         check_compute_identity(graph.out1.parent, first_resolve = false, reuse_refs = true)
+
+        # And this
+        graph = ComputeGraph()
+        add_input!(graph, :in1, 1)
+        ComputePipeline.alias!(graph, :in1, :out1)
+        @assert !isdefined(graph.out1, :value) "Test Condition invalid"
+
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = identity)
+        @test !isdefined(graph.out1, :value) # mainly don't throw
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = ComputePipeline.compute_identity)
+        @test !isdefined(graph.out1, :value) # mainly don't throw
+
+        ComputePipeline.set_type!(graph.out1, Any)
+        @assert isdefined(graph.out1, :value) && !isassigned(graph.out1.value) "Test Condition invalid"
+
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = identity)
+        @test !isassigned(graph.out1.value) # mainly don't throw
+        ComputePipeline.modify_edge!(graph.out1.parent, callback = ComputePipeline.compute_identity)
+        @test !isassigned(graph.out1.value) # mainly don't throw
     end
 
     @testset "preserved callbacks" begin

@@ -397,8 +397,7 @@ end
         @testset "Theme inherited" begin
             color_obs = Observable{Any}(:magma)
             with_theme(colormap = color_obs) do
-                # TODO: Should we to_value before adding to theme=
-                @test theme[:colormap] === color_obs
+                @test to_value(theme[:colormap]) === to_value(color_obs)
                 @test isempty(color_obs.listeners)
                 scene = Scene()
                 @test isempty(color_obs.listeners)
@@ -417,7 +416,7 @@ end
         @testset "Theme overwrite" begin
             color_obs = Observable{Any}(:RdBu)
             with_theme(Scatter = Attributes(colormap = color_obs)) do
-                @test theme[:Scatter][:colormap] === color_obs
+                @test to_value(theme[:Scatter][:colormap]) === to_value(color_obs)
                 @test isempty(color_obs.listeners)
                 scene = Scene()
                 @test isempty(color_obs.listeners)
@@ -450,7 +449,7 @@ end
         @testset "Theme inherited" begin
             fontsize_obs = Observable{Float32}(20.0)
             with_theme(fontsize = fontsize_obs) do
-                @test theme[:fontsize] === fontsize_obs
+                @test to_value(theme[:fontsize]) === to_value(fontsize_obs)
                 @test isempty(fontsize_obs.listeners)
                 f, a = Axis()
                 @test length(fontsize_obs.listeners) == 0
@@ -466,7 +465,7 @@ end
         @testset "Theme overwrite" begin
             fontsize_obs = Observable{Float32}(30.0)
             with_theme(Axis = Attributes(titlesize = fontsize_obs)) do
-                @test theme[:Axis][:titlesize] === fontsize_obs
+                @test to_value(theme[:Axis][:titlesize]) === to_value(fontsize_obs)
                 @test isempty(fontsize_obs.listeners)
                 f, a = Axis()
                 @test length(fontsize_obs.listeners) == 0

@@ -498,21 +498,32 @@ end
 # Should this be allowed?
 convert_for_attribute(::UnionAll, x) = x
 
-# If a concrete union is given, try each conversion option until one work
+# If a concrete union is given, try each conversion option until one works
 function convert_for_attribute(t::Union, x)
     try
         y1 = convert_for_attribute(t.a, x)
         (y1 isa t.a) && return y1
-    catch e
+    catch
+        # the methods using types probably error when trying to convert a value
+        # to an incompatible type. This is fine here, since we still have the
+        # right side of the Union
     end
 
     try
         y2 = convert_for_attribute(t.b, x)
         (y2 isa t.b) && return y2
-    catch e
+    catch
+        # If the right side fails and we aren't the correct type originally we
+        # failed to convert. (We still try conversions if x isa t in case the
+        # conversion does more than just adjust the type of the value.)
+        if x isa t
+            return x
+        else
+            rethrow()
+        end
     end
 
-    return x
+    return
 end
 
 convert_for_attribute(::Any, x) = x
@@ -561,7 +572,7 @@ function (::BlockAttributeConvert{T})(x, @nospecialize(changed), @nospecialize(c
     return (convert_for_attribute(T, x[1]),)
 end
 
-function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox; kwdict_complete = false)
+function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox)
     # first sort out all user kwargs that correspond to block attributes
     graph = ComputeGraph()
 

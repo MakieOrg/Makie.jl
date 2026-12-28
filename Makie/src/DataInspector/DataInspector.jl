@@ -278,7 +278,7 @@ function DataInspector(obj; blocking = false, kwargs...)
                     # Channel task may swallow errors, Julia#51597
                     @info "Error occurred in tooltip update:"
                     Base.showerror(Base.stderr, err)
-                    rethrow(err)
+                    rethrow()
                 end
             end
         end

@@ -109,14 +109,14 @@ end
 end
 
 @testset "old text syntax" begin
-    text("text", position = Point2f(0, 0))
-    text(["text"], position = [Point2f(0, 0)])
-    text(["text", "text"], position = [Point2f(0, 0), Point2f(1, 1)])
-    text(collect(zip(["text", "text"], [Point2f(0, 0), Point2f(1, 1)])))
-    text(L"text", position = Point2f(0, 0))
-    text([L"text"], position = [Point2f(0, 0)])
-    text([L"text", L"text"], position = [Point2f(0, 0), Point2f(1, 1)])
-    text(collect(zip([L"text", L"text"], [Point2f(0, 0), Point2f(1, 1)])))
+    @test_logs (:warn,) text("text", position = Point2f(0, 0))
+    @test_logs (:warn,) text(["text"], position = [Point2f(0, 0)])
+    @test_logs (:warn,) text(["text", "text"], position = [Point2f(0, 0), Point2f(1, 1)])
+    @test_logs (:warn,) text(collect(zip(["text", "text"], [Point2f(0, 0), Point2f(1, 1)])))
+    @test_logs (:warn,) text(L"text", position = Point2f(0, 0))
+    @test_logs (:warn,) text([L"text"], position = [Point2f(0, 0)])
+    @test_logs (:warn,) text([L"text", L"text"], position = [Point2f(0, 0), Point2f(1, 1)])
+    @test_logs (:warn,) text(collect(zip([L"text", L"text"], [Point2f(0, 0), Point2f(1, 1)])))
 end
 
 @testset "Text type changes" begin

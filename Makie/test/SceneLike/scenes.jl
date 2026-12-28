@@ -6,6 +6,14 @@
     end
     @test theme(nothing, :nonexistent, default = 1) == 1
     @test theme(scene, :nonexistent, default = 1) == 1
+
+    parent = Scene(subtheme = Theme())
+    @test isempty(parent.theme.subtheme)
+    child = with_theme(subtheme = Theme(a = 1)) do
+        Scene(parent)
+    end
+    @test haskey(child.theme.subtheme, :a)
+    @test isempty(parent.theme.subtheme)
 end
 
 @testset "Lighting" begin
