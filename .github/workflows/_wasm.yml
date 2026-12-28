@@ -30,9 +30,6 @@ jobs:
           julia --project=wasm/build -e 'import Pkg; Pkg.instantiate()'
           npm install --prefix wasm --no-save playwright
           cd wasm && npx playwright install --with-deps chromium
-      - name: Record random interactions in Julia
-        timeout-minutes: 15
-        run: for seed in 1 2 3; do julia --project=wasm wasm/test/replay.jl "wasm/apps/$APP.jl" $seed; done
       - name: Build
         timeout-minutes: 30
         run: |
@@ -54,6 +51,9 @@ jobs:
           -f state=success -f context="WebAssembly app"
           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/${{ steps.page.outputs.artifact-id }}"
           -f description="Open the interactive Makie app"
+      - name: Record random interactions in Julia
+        timeout-minutes: 15
+        run: for seed in 1 2 3; do julia --project=wasm wasm/test/replay.jl "wasm/apps/$APP.jl" $seed; done
       - name: Repeat the interactions in the module
         run: for seed in 1 2 3; do node wasm/test/replay.mjs "$APP" $seed; done
       - name: Test the page
