@@ -250,7 +250,7 @@ function DataInspector(obj; blocking = false, kwargs...)
     validate_attribute_keys(DataInspector, kwdict, tuple())
 
     tt = tooltip!(
-        obj, attr.tooltip, Point3d(0), text = "", visible = false,
+        parent, attr.tooltip, Point3d(0), text = "", visible = false,
         xautolimits = false, yautolimits = false, zautolimits = false,
         transformation = :nothing
     )
