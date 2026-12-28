@@ -150,9 +150,10 @@ function _disconnect_cross_graph_children!(attr::ComputeGraph, edge::ComputeEdge
                             name = Symbol(node.name, string(objectid(attr)))
                             get(dep.graph.outputs, name) do
                                 try
-                                    # try getting an up to date value
+                                    # try resolving to get an up-to-date value
                                     add_constant!(dep.graph, name, node[])
                                 catch e
+                                    e isa ResolveException || rethrow()
                                     if is_initialized(node)
                                         # fallback on previous values
                                         add_constant!(dep.graph, name, node.value[])

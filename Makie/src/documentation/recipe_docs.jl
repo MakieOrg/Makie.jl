@@ -687,11 +687,8 @@ function field_docs(::Type{T}, attr::DocumentedAttributes, names::Symbol...) whe
     println(io)
 
     # Example
-    examples_dict = try
-        attribute_examples(T)
-    catch
-        nothing
-    end
+    examples_dict = applicable(attribute_examples, T) ? attribute_examples(T) : nothing
+
     if examples_dict isa Dict && haskey(examples_dict, merged_key)
         examples = examples_dict[merged_key]
         if examples isa Vector && !isempty(examples)

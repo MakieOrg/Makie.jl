@@ -282,6 +282,7 @@ struct ResolveException{E <: Exception} <: Exception
     start::Computed
     error::E
 end
+ResolveException(start, e::ResolveException) = e
 
 struct SelectException <: Exception
     msg::String
@@ -649,7 +650,7 @@ function mark_resolved!(computed::Computed)
         try
             mark_resolved!(computed.parent)
         catch e
-            rethrow(ResolveException(computed, e))
+            throw(ResolveException(computed, e))
         end
     end
     return
@@ -1328,11 +1329,7 @@ function resolve!(computed::Computed)
         try
             resolve!(computed.parent)
         catch e
-            if e isa ResolveException
-                rethrow(e)
-            else
-                rethrow(ResolveException(computed, e))
-            end
+            throw(ResolveException(computed, e))
         end
     end
     return computed.value[]
@@ -1872,13 +1869,13 @@ Base.@nospecializeinfer function register_computation!(@nospecialize(f::Base.Cal
 
     try
         register_computation!(f, root(attr), _inputs, _outputs)
-    catch e
+    catch
         # If we fail to create the computation we remove the nesting information
         # we added
         for name in added_nesting
             cleanup_nested_key!(root(attr), name)
         end
-        rethrow(e)
+        rethrow()
     end
     return
 end
@@ -2341,13 +2338,13 @@ function map_latest!(f, attr::AbstractComputeGraph, inputs::Vector, outputs::Vec
 
     try
         map_latest!(f, root(attr), _inputs, _outputs; kwargs...)
-    catch e
+    catch
         # If we fail to create the computation we remove the nesting information
         # we added
         for name in added_nesting
             cleanup_nested_key!(root(attr), name)
         end
-        rethrow(e)
+        rethrow()
     end
     return
 end

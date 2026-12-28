@@ -391,11 +391,12 @@ function build_documented_attributes(expr::Expr, local_vars = tuple(); source = 
                 @assert isempty(state[2]) "Failed to build documented attributes: Nesting did not resolve correctly, leaving behind $state."
                 attr
             catch e
-                if !isnothing($source)
+                if isnothing($source)
+                    rethrow()
+                else
                     s = $source
-                    rethrow(NestedException("Failed to construct Attributes for $s:", e))
+                    throw(NestedException("Failed to construct Attributes for $s:", e))
                 end
-                rethrow()
             end
         end
     end
@@ -435,7 +436,7 @@ function build_documented_attributes!(output::Vector, expr::Expr, local_vars)
             try
                 build_documented_attributes!(output, block, local_vars)
             catch e
-                rethrow(NestedException("While building nested attributes for $key:", e))
+                throw(NestedException("While building nested attributes for $key:", e))
             end
             push!(output, :(Makie._end_nesting_layer!(state)))
 
@@ -477,7 +478,7 @@ function build_documented_attributes!(output::Vector, expr::Expr, local_vars)
                 try
                     Makie._merge_attributes!(attr, state, mixin)
                 catch e
-                    rethrow(NestedException("Failed to evaluate `$(string($(QuoteNode(mixin))))`:", e))
+                    throw(NestedException("Failed to evaluate `$(string($(QuoteNode(mixin))))`:", e))
                 end
                 @assert last(state[1]) == prev_state "Mixin must return to the previous state when finished"
             end

@@ -1280,7 +1280,7 @@ end
         @test true
     catch e
         @test false
-        rethrow(e)
+        rethrow()
     end
 end
 

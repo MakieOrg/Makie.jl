@@ -689,7 +689,7 @@ function get_limits(ax::Axis, tf, itf)
                 try
                     bb = apply_transform(itf, bb)
                 catch e
-                    @warn "Failed to apply inverse transform $itf to bounding box $bb. Falling back on data_limits()." exception = e
+                    @warn "Failed to apply inverse transform $itf to bounding box $bb. Falling back on data_limits()." exception = (e, Base.catch_backtrace())
                     bb = data_limits(ax.scene, exclude)
                 end
                 mini, maxi = extrema(Rect2d(bb))

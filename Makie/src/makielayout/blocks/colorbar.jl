@@ -240,7 +240,7 @@ function extract_and_process_colormap(plot::AbstractPlot, kwargs)
         add_default_colorbar_attributes(temp, plot)
     catch e
         @error("Failed to extract colormap from $(plotsym(typeof(plot))):")
-        rethrow(e)
+        rethrow()
     end
 
     func = plotfunc(plot)

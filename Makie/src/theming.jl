@@ -316,8 +316,8 @@ function with_theme(f, theme = Theme(); kwargs...)
         try
             set_theme!(theme; kwargs...)
             f()
-        catch e
-            rethrow(e)
+        catch
+            rethrow()
         finally
             set_theme!(previous_theme)
         end
