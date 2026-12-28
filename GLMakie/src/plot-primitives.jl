@@ -879,10 +879,21 @@ end
 
 
 function draw_atomic(screen::Screen, scene::Scene, plot::Image)
-    return draw_atomic_as_image(screen, scene, plot)
+    # OpenGL's texture origin is at the bottom, so the image-shader baseline (no
+    # uv_transform) shows dim 1 along x and dim 2 along decreasing y. flip_y
+    # turns that into the `transpose = false` layout, the transpose uv transform
+    # then swaps dims if needed. The user uv_transform composes on the left so
+    # it acts in the matrix's own uv space.
+    flip_y = Mat3f(1, 0, 0, 0, -1, 0, 0, 1, 1)
+    map!(plot.attributes, [:uv_transform, :transpose], :oriented_uv_transform) do T, transpose
+        tt = Makie.image_transpose_uv_transform(transpose)
+        T3 = isnothing(T) ? Mat3f(I) : Mat3f(T[1], T[2], 0, T[3], T[4], 0, T[5], T[6], 1)
+        return (T3 * tt * flip_y)[Vec(1, 2), Vec(1, 2, 3)]
+    end
+    return draw_atomic_as_image(screen, scene, plot; uv_transform_key = :oriented_uv_transform)
 end
 
-function draw_atomic_as_image(screen::Screen, scene::Scene, plot)
+function draw_atomic_as_image(screen::Screen, scene::Scene, plot; uv_transform_key::Symbol = :uv_transform)
     attr = generic_robj_setup(screen, scene, plot)
 
     Makie.add_computation!(attr, Val(:uniform_clip_planes))
@@ -896,7 +907,7 @@ function draw_atomic_as_image(screen::Screen, scene::Scene, plot)
     uniforms = [
         :positions_transformed_f32c,
         :lowclip_color, :highclip_color, :nan_color,
-        :model_f32c, :uv_transform,
+        :model_f32c, uv_transform_key,
     ]
 
     input2glname = Dict{Symbol, Symbol}(
@@ -904,6 +915,7 @@ function draw_atomic_as_image(screen::Screen, scene::Scene, plot)
         :alpha_colormap => :color_map, :scaled_colorrange => :color_norm,
         :lowclip_color => :lowclip, :highclip_color => :highclip,
         :scaled_color => :image, :model_f32c => :model,
+        uv_transform_key => :uv_transform,
     )
 
     robj = register_robj!(assemble_image_robj!, screen, scene, plot, inputs, uniforms, input2glname)
