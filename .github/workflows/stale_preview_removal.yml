@@ -3,6 +3,7 @@ name: Doc and Reference Images Preview Cleanup
 on:
   schedule:
     - cron: "0 0 * * *"
+  workflow_dispatch:
 
 jobs:
   doc-preview-cleanup:
@@ -17,6 +18,8 @@ jobs:
           version: '1'
       - name: Check for stale PR previews and reference images
         shell: julia {0}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           using Pkg
           pkg"activate --temp"
@@ -50,7 +53,8 @@ jobs:
           @info "Found $(length(pr_previews_docs)) doc previews and $(length(pr_previews_refimgs)) reference image previews"
 
           function all_prs()
-              query_prs(page) = JSON3.read(HTTP.get("https://api.github.com/repos/$repo/pulls?per_page=100;page=$(page)").body)
+              headers = ["Authorization" => "Bearer $(ENV["GITHUB_TOKEN"])"]
+              query_prs(page) = JSON3.read(HTTP.get("https://api.github.com/repos/$repo/pulls?per_page=100&page=$(page)", headers).body)
               prs = []
               page = 1
               while true

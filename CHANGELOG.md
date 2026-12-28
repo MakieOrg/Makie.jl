@@ -42,6 +42,7 @@
 - Fixed WGLMakie HTML widget `Menu` (`use_html_widgets = true`) not reflecting runtime changes to `menu.options`. The dropdown entries now rebuild so added/removed options stay in sync with `menu.options`. [#5827](https://github.com/MakieOrg/Makie.jl/pull/5827)
 - Fixed `tickalign` so that `0.5` centers ticks on the spine and `1` starts them at the inner spine edge, and added `tickalign` values `:out_spine` and `:in_spine`. [#5765](https://github.com/MakieOrg/Makie.jl/pull/5765)
 - Fixed trimmed and untrimmed `Axis` spine ends on reversed axes. [#5765](https://github.com/MakieOrg/Makie.jl/pull/5765)
+- Fixed `get_space` reporting `:clip` as a space of `Axis` and `PolarAxis` scenes. [#5961](https://github.com/MakieOrg/Makie.jl/pull/5961)
 
 ## [0.24.17] - 2026-10-30
 
