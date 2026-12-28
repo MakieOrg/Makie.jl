@@ -404,12 +404,12 @@ middle = Vec2f(resolution) / 2.0f0
 radius = (min(resolution...) / 2.0f0) - 50
 vertices = [
     (
-            VertexCS(
-                Vec2f((sin(2pi * (i / N)), cos(2pi * (i / N))) .* radius) .+ middle,
-                Vec4f(1, i / N, 0, 1),
-                Vec2f(40, 40)
-            ),
-        ) for i in 1:N
+        VertexCS(
+            Vec2f((sin(2pi * (i / N)), cos(2pi * (i / N))) .* radius) .+ middle,
+            Vec4f(1, i / N, 0, 1),
+            Vec2f(40, 40)
+        ),
+    ) for i in 1:N
 ]
 
 
