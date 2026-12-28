@@ -192,7 +192,10 @@ function reinterpret_faces(@nospecialize(plot), faces::Buffer)
 end
 
 function serialize_scene(session::Session, scene::Scene, ::Nothing = nothing)
+    return serialize_scene(session, scene, serialize_scene_properties(scene))
+end
 
+function serialize_scene_properties(scene::Scene)
     hexcolor(c) = "#" * hex(Colors.color(to_color(c)))
     pixel_area = lift(area -> Int32[minimum(area)..., widths(area)...], scene, viewport(scene); ignore_equal_values = true)
     cam_controls = cameracontrols(scene)
@@ -218,7 +221,7 @@ function serialize_scene(session::Session, scene::Scene, ::Nothing = nothing)
         return
     end
 
-    serialized = Dict{Symbol, Any}(
+    return Dict{Symbol, Any}(
         :viewport => pixel_area,
         :backgroundcolor => lift(hexcolor, scene, scene.backgroundcolor; ignore_equal_values = true),
         :backgroundcolor_alpha => lift(Colors.alpha, scene, scene.backgroundcolor; ignore_equal_values = true),
@@ -232,7 +235,6 @@ function serialize_scene(session::Session, scene::Scene, ::Nothing = nothing)
         :visible => scene.visible,
         :uuid => js_uuid(scene)
     )
-    return serialize_scene(session, scene, serialized)
 end
 
 function serialize_scene(session::Session, scene::Scene, previous::AbstractDict)

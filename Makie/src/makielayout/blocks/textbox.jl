@@ -275,8 +275,7 @@ function validate_textbox(str, validator::Regex)
     return !isnothing(m) && m.match == str
 end
 
-is_allowed(_, ::Nothing) = true
-is_allowed(char, restriction::Function) = restriction(char)::Bool
+is_allowed(char, @nospecialize(restriction)) = restriction === nothing || restriction(char)::Bool
 
 """
     reset!(tb::Textbox)

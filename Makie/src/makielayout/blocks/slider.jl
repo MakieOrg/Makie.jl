@@ -200,10 +200,13 @@ function valueindex(sliderrange, value)
     return nothing
 end
 
-fraction_at_index(sliderrange, index) = length(sliderrange) == 1 ? 0.0 : (index - 1) / (length(sliderrange) - 1)
+function fraction_at_index(@nospecialize(sliderrange), index)
+    n = length(sliderrange)::Int
+    return n == 1 ? 0.0 : (index - 1) / (n - 1)
+end
 
-function closest_fractionindex(sliderrange, fraction)
-    n = length(sliderrange)
+function closest_fractionindex(@nospecialize(sliderrange), fraction)
+    n = length(sliderrange)::Int
     onestepfrac = 1 / (n - 1)
     i = round(Int, fraction / onestepfrac) + 1
     return min(max(i, 1), n)

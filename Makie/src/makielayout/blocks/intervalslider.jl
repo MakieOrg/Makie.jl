@@ -142,7 +142,7 @@ function initialize_block!(isl::IntervalSlider)
         if state[] in (:min, :max)
             if isl.snap[]
                 snapindex = closest_fractionindex(isl.range[], fraction)
-                fraction = (snapindex - 1) / (length(isl.range[]) - 1)
+                fraction = (snapindex - 1) / (length(isl.range[])::Int - 1)
             end
             if state[] === :min
                 # if the mouse crosses over the current max, reverse
@@ -161,7 +161,7 @@ function initialize_block!(isl::IntervalSlider)
                     displayed_sliderfractions[] = (displayed_sliderfractions[][1], fraction)
                 end
             end
-            newindices = closest_fractionindex.(Ref(isl.range[]), displayed_sliderfractions[])
+            newindices = map(fraction -> closest_fractionindex(isl.range[], fraction), displayed_sliderfractions[])
 
             if isl.selected_indices[] != newindices
                 isl.selected_indices[] = newindices
@@ -171,16 +171,16 @@ function initialize_block!(isl::IntervalSlider)
 
             clamped_fracdif = clamp(fracdif, -start_disp_fractions[][1], 1 - start_disp_fractions[][2])
 
-            ntarget = round(Int, length(isl.range[]) * clamped_fracdif)
+            ntarget = round(Int, length(isl.range[])::Int * clamped_fracdif)
 
             nlow = -startindices[][1] + 1
-            nhigh = length(isl.range[]) - startindices[][2]
+            nhigh = length(isl.range[])::Int - startindices[][2]
             nchange = clamp(ntarget, nlow, nhigh)
 
             newindices = startindices[] .+ nchange
 
             displayed_sliderfractions[] = if isl.snap[]
-                (newindices .- 1) ./ (length(isl.range[]) - 1)
+                (newindices .- 1) ./ (length(isl.range[])::Int - 1)
             else
                 start_disp_fractions[] .+ clamped_fracdif
             end

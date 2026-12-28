@@ -84,6 +84,12 @@ using Makie: Mat4f, Vec2d, Vec3d, Point2d, Point3d, Point4d
         # TODO: test the rest
     end
 
+    @testset "positions with a model" begin
+        scaling, model = Makie.LinearScaling(Vec3d(2), Vec3d(1)), Makie.translationmatrix(Vec3d(1, 0, 0))
+        @test @inferred(Makie.model_f32_convert(scaling, model, Point2d(1, 2))) == Point3f(5, 5, 1)
+        @test @inferred(Makie.model_f32_convert(nothing, model, Point2d(1, 2))) == Point3f(2, 2, 0)
+    end
+
     @testset "model_f32c and positions_transformed_f32c" begin
         function apply_random_transform!(plot, s, t, rotate = true)
             trans = t .* (2.0 .* rand(Vec2{Float64}) .- 1.0)

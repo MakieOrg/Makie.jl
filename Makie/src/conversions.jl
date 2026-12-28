@@ -619,6 +619,26 @@ function convert_arguments(
     return (merge(converted),)
 end
 
+# Flat meshes have no normals to add, so they can be merged directly. The type of the result does not depend on their number.
+function convert_arguments(
+        ::Type{<:Mesh},
+        meshes::Vector{GeometryBasics.SimpleMesh{2, T, GLTriangleFace}}
+    ) where {T <: Union{Float32, Float64}}
+
+    positions = Point{2, T}[]
+    triangles = GLTriangleFace[]
+    views = UnitRange{UInt32}[]
+    for mesh in meshes
+        offset = length(positions)
+        first_face = length(triangles) + 1
+        append!(positions, coordinates(mesh))
+        append!(triangles, (GLTriangleFace((face .+ offset)...) for face in faces(mesh)))
+        push!(views, first_face:length(triangles))
+    end
+    length(meshes) == 1 && empty!(views)
+    return (GeometryBasics.Mesh((; position = positions), triangles, views),)
+end
+
 function convert_arguments(MT::Type{<:Mesh}, xyz::AbstractPolygon)
     m = GeometryBasics.mesh(xyz; pointtype = float_type(xyz), facetype = GLTriangleFace)
     return convert_arguments(MT, m)

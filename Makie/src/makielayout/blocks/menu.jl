@@ -254,7 +254,7 @@ function initialize_block!(m::Menu; default = 1)
     on(blockscene, m.layoutobservables.computedbbox) do cbb
         selectionarea[] = Rect2d(origin(cbb), widths(cbb))
         ch = height(cbb)
-        selectiontextpos[] = cbb.origin + Point2f(m.textpadding[][1], ch / 2)
+        selectiontextpos[] = cbb.origin + Point2f(Float32(m.textpadding[][1])::Float32, ch / 2)
     end
 
     textpositions = Observable(zeros(Point2f, length(optionstrings[])); ignore_equal_values = true)
@@ -278,8 +278,7 @@ function initialize_block!(m::Menu; default = 1)
     on(optionstrings) do strings
         N = length(strings)
         if N != length(textpositions[])
-            resize!(textpositions[], N)
-            notify(textpositions)
+            textpositions[] = zeros(Point2f, N)
         end
         update!(optiontexts, text = strings, color = _option_text_colors(0, strings, m, filtered_indices))
         return
@@ -304,7 +303,7 @@ function initialize_block!(m::Menu; default = 1)
         heights_cumsum = [zero(eltype(heights)); cumsum(heights)]
         list_y_bounds[] = h .- heights_cumsum
         texts_y = @views h .- 0.5 .* (heights_cumsum[1:(end - 1)] .+ heights_cumsum[2:end])
-        textpositions[] = Point2f.(pad[1], texts_y)
+        textpositions[] = Point2f.(Float32(pad[1])::Float32, texts_y)
         w_bbox = width(bbox)
         # need to manipulate the vectors themselves, otherwise update errors when lengths change
         resize!(optionrects.val, length(heights))
@@ -348,7 +347,7 @@ function initialize_block!(m::Menu; default = 1)
             is_inside_menuscene = true
             # Is inside the expanded menu selection (the polys cover the whole
             # selectable area and are in pixel space relative to menuscene)
-            if any(r -> mp in r, optionpolys[1][])
+            if any(r -> mp in r, optionrects[])
                 is_over_options = true
                 was_inside_options[] = true
                 # we either clicked on an item or hover it

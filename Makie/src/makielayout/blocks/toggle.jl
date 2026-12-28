@@ -12,32 +12,21 @@ function _perform_toggle_animation(animating, button_endpoint_inactive, button_e
     end
     animating[] = true
 
-    anim_posfrac = Animations.Animation(
-        [0, t.toggleduration[]],
-        !t.active[] ? [1.0, 0.0] : [0.0, 1.0],
-        Animations.sineio()
-    )
-
-    coloranim = Animations.Animation(
-        [0, t.toggleduration[]],
-        !t.active[] ? [t.framecolor_active[], t.framecolor_inactive[]] : [t.framecolor_inactive[], t.framecolor_active[]],
-        Animations.sineio()
-    )
+    from, to = t.active[] ? (0.0, 1.0) : (1.0, 0.0)
+    duration = t.toggleduration[]
+    color_inactive, color_active = to_color(t.framecolor_inactive[])::RGBAf, to_color(t.framecolor_active[])::RGBAf
 
     tstart = topscene.events.tick[].time
 
     updatefunc[] = on(topscene.events.tick) do tick
         dt = tick.time - tstart
+        eased = dt < duration ? 0.5 - 0.5 * cospi(dt / duration) : 1.0
+        fraction = from + (to - from) * eased
         # request endpoint values in every frame if the layout changes during
         # the animation
-        buttonpos[] = [
-            Animations.linear_interpolate(
-                anim_posfrac(dt),
-                button_endpoint_inactive[], button_endpoint_active[]
-            ),
-        ]
-        framecolor[] = coloranim(dt)
-        if dt >= t.toggleduration[]
+        buttonpos[] = [Animations.linear_interpolate(fraction, button_endpoint_inactive[], button_endpoint_active[])]
+        framecolor[] = Animations.linear_interpolate(fraction, color_inactive, color_active)
+        if dt >= duration
             Observables.off(updatefunc[])
             updatefunc[] = nothing
             animating[] = false
@@ -76,7 +65,7 @@ function initialize_block!(t::Toggle)
     notify(ComputePipeline.get_observable!(t.length))
     notify(t.layoutobservables.suggestedbbox)
 
-    framecolor = Observable{Any}(t.active[] ? t.framecolor_active[] : t.framecolor_inactive[])
+    framecolor = Observable{RGBAf}(to_color(t.active[] ? t.framecolor_active[] : t.framecolor_inactive[]))
     frame = poly!(topscene, buttonvertices, color = framecolor, inspectable = false)
 
     onany(topscene, t.markersize, t.orientation, t.layoutobservables.computedbbox, update = true) do ms, or, bbox
@@ -90,7 +79,7 @@ function initialize_block!(t::Toggle)
 
     animating = Observable(false)
     onany(topscene, t.framecolor_active, t.framecolor_inactive) do ca, ci
-        animating[] || (framecolor[] = t.active[] ? ca : ci)
+        animating[] || (framecolor[] = to_color(t.active[] ? ca : ci))
     end
     buttonpos = Observable(t.active[] ? [button_endpoint_active[]] : [button_endpoint_inactive[]])
 

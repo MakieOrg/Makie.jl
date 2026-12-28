@@ -1112,7 +1112,7 @@ end
         "Controls if the slider has a horizontal orientation or not."
         horizontal::Bool = true
         "If false, slider only updates value once dragging stops"
-        update_while_dragging = true
+        update_while_dragging::Bool = true
         "Controls if the button snaps to valid positions or moves freely"
         snap::Bool = true
     end
@@ -1241,7 +1241,7 @@ end
         "The color of the button when the mouse hovers over the button."
         buttoncolor_hover = @inherit((:colors, :accent_subtle))
         "The number of clicks that have been registered by the button."
-        clicks = 0
+        clicks::Int = 0
 
         textsize = @inherit textsize 16
         "`textsize` has been renamed to `fontsize` in Makie v0.19. Please change all occurrences of `textsize` to `fontsize` or revert back to an earlier version."
@@ -1282,7 +1282,7 @@ const CHECKMARK_BEZIER = scale(
         "The color of the checkmark when the mouse clicks the checkbox."
         checkmarkcolor_checked = @inherit((:colors, :text_on_accent))
         "If the checkbox is currently checked. This value should not be modified directly."
-        checked = false
+        checked::Bool = false
         "A function that is called when the user clicks to check or uncheck. The function is passed the current status as a `Bool` and needs to return a `Bool` that decides the checked status after the click. Intended for implementation of radio buttons."
         onchange = !
     end
@@ -1327,9 +1327,9 @@ end
         "The color of the toggle button."
         buttoncolor = @inherit((:colors, :accent))
         "Indicates if the toggle is active or not."
-        active = false
+        active::Bool = false
         "The duration of the toggle animation."
-        toggleduration = 0.15
+        toggleduration::Float64 = 0.15
         "The border width as a fraction of the toggle height "
         rimfraction = 0.33
         "The orientation of the toggle.  Can be :horizontal, :vertical, or -pi to pi.  0 is horizontal with \"on\" being to the right."
@@ -1412,9 +1412,9 @@ menu4 = Menu(fig[1, 1], options = ["sin", "sinh", "cos", "cosh"],
         # value overwrite
         width = nothing
         "Index of selected item. Should not be set by the user."
-        i_selected = 0
+        i_selected::Int = 0
         "Is the menu showing the available options"
-        is_open = false
+        is_open::Bool = false
         "Cell color when hovered"
         cell_color_hover = @inherit((:colors, :accent_subtle))
         "Cell color when active"
@@ -1446,9 +1446,9 @@ menu4 = Menu(fig[1, 1], options = ["sin", "sinh", "cos", "cosh"],
         "The default message prompting a selection when i == 0"
         prompt = "Select..."
         "Speed of scrolling in large Menu lists."
-        scroll_speed = 15.0
+        scroll_speed::Float64 = 15.0
         "If `true`, the open menu's selection box acts as a text box that filters options by `filter(query, label)`. Honored only at construction time."
-        searchable = true
+        searchable::Bool = true
         "Placeholder text for the search box when `searchable = true`."
         search_placeholder = "Search..."
         "Predicate `(query::String, label::String) -> Bool` deciding whether an option matches the search. Used only when `searchable = true`."
@@ -2031,13 +2031,13 @@ end
         "The currently stored string."
         stored_string = nothing
         "Controls if the displayed text is reset to the stored text when defocusing the textbox without submitting."
-        reset_on_defocus = false
+        reset_on_defocus::Bool = false
         "Controls if a valid displayed text is stored when the textbox is defocused without submitting, as if it had been submitted. Useful for forms that are read when the user clicks elsewhere, e.g. on a Run button."
-        submit_on_defocus = false
+        submit_on_defocus::Bool = false
         "Controls if the textbox is defocused when a string is submitted."
-        defocus_on_submit = true
+        defocus_on_submit::Bool = true
         "Let Enter insert a newline and Ctrl+Enter (Cmd+Enter on macOS) submit."
-        multiline = false
+        multiline::Bool = false
         "Text size."
         fontsize = @inherit(:fontsize, 16.0f0)
         "Text color."
@@ -2067,7 +2067,7 @@ end
         "Padding of the text against the box."
         textpadding = (8, 8, 8, 8)
         "If the textbox is focused and receives text input."
-        focused = false
+        focused::Bool = false
         "Corner radius of text box."
         cornerradius = 5
         "Corner segments of one rounded corner."
@@ -2148,14 +2148,14 @@ end
         "The width setting of the scene."
         width = nothing
         "The elevation (up / down) angle of the camera. Possible values are between -pi/2 (looking from the bottom up) and +pi/2 (looking from the top down)."
-        elevation = pi / 8
+        elevation::Float64 = pi / 8
         """
         The azimuth (left / right) angle of the camera.
 
         At `azimuth = 0`, the camera looks at the axis from a point on the positive x axis, and rotates to the right from there
         with increasing values. At the default value 1.275π, the x axis goes to the right and the y axis to the left.
         """
-        azimuth = 1.275 * pi
+        azimuth::Float64 = 1.275 * pi
         """
         This setting offers a simple scale from 0 to 1, where 0 looks like an orthographic projection (no perspective)
         and 1 is a strong perspective look. For most data visualization applications, perspective should
@@ -2410,7 +2410,7 @@ end
         "Controls if the xz panel is visible"
         xzpanelvisible = true
         "The limits that the axis tries to set given other constraints like aspect. Don't set this directly, use `xlims!`, `ylims!` or `limits!` instead."
-        targetlimits = Rect3d(Vec3d(0), Vec3d(1))
+        targetlimits::Rect3d = Rect3d(Vec3d(0), Vec3d(1))
         "The limits that the user has manually set. They are reinstated when calling `reset_limits!` and are set to nothing by `autolimits!`. Can be either a tuple (xlow, xhigh, ylow, yhigh, zlow, zhigh) or a tuple (nothing_or_xlims, nothing_or_ylims, nothing_or_zlims). Are set by `xlims!`, `ylims!`, `zlims!` and `limits!`."
         limits = (nothing, nothing, nothing)
         "The relative margins added to the autolimits in x direction."

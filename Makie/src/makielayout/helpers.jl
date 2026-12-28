@@ -3,7 +3,7 @@ Shorthand for `isnothing(optional) ? fallback : optional`
 """
 @inline ifnothing(optional, fallback) = isnothing(optional) ? fallback : optional
 
-make_finite(v, fallback = 0) = ifelse.(isfinite.(v), v, fallback)
+make_finite(v) = map(x -> isfinite(x) ? x : zero(x), v)
 
 function round_to_IRect2D(r::Rect{2})
     newori = round.(Int, make_finite(minimum(r)))

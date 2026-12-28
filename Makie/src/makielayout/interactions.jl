@@ -106,10 +106,23 @@ end
 #                            Axis interactions                            #
 ############################################################################
 
+# An axis can have any scale functions, so their types are unknown here, but limits and points stay `Float64`
+_apply_scale(@nospecialize(scale), x::Float64) = Float64(scale(x))::Float64
+function _transform_point(@nospecialize(transform), point::Point2d)
+    xscale, yscale = transform::Tuple{Any, Any}
+    return Point2d(_apply_scale(xscale, point[1]), _apply_scale(yscale, point[2]))
+end
+function _transform_limits(@nospecialize(transform), limits::Rect2d)
+    (transform === identity || transform === (identity, identity)) && return limits
+    mini, maxi = _transform_point(transform, Point2d(minimum(limits))), _transform_point(transform, Point2d(maximum(limits)))
+    return Rect2d(mini, maxi - mini)
+end
+
 function _chosen_limits(rz, ax)
-    mini = min.(rz.from, rz.to)
-    maxi = max.(rz.from, rz.to)
-    lims_mini, lims_maxi = extrema(ax.finallimits[])
+    from, to = rz.from::Point2d, rz.to::Point2d
+    mini = min.(from, to)
+    maxi = max.(from, to)
+    lims_mini, lims_maxi = extrema(ax.finallimits[]::Rect2d)
     # restrict to y change
     if rz.restrict_x || !ax.xrectzoom[]
         mini = Point2(lims_mini[1], mini[2])
@@ -133,8 +146,8 @@ function _selection_vertices(ax_scene, outer, inner)
     _clamp(p, plow, phigh) = Point2(clamp(p[1], plow[1], phigh[1]), clamp(p[2], plow[2], phigh[2]))
     proj(point) = project(ax_scene, point)
     transf = Makie.transform_func(ax_scene)
-    outer = positivize(Makie.apply_transform(transf, outer))
-    inner = positivize(Makie.apply_transform(transf, inner))
+    outer = positivize(_transform_limits(transf, outer))
+    inner = positivize(_transform_limits(transf, inner))
 
     obl = bottomleft(outer)
     obr = bottomright(outer)
@@ -150,10 +163,10 @@ function _selection_vertices(ax_scene, outer, inner)
     return [proj(obl), proj(obr), proj(otr), proj(otl), proj(ibl), proj(ibr), proj(itr), proj(itl)]
 end
 
-function _rectanglezoom_data_position(ax::Axis, point, transform, inverse_transform)
-    transformed_limits = Makie.apply_transform(transform, ax.finallimits[])
+function _rectanglezoom_data_position(ax::Axis, point, @nospecialize(transform), @nospecialize(inverse_transform))
+    transformed_limits = _transform_limits(transform, ax.finallimits[]::Rect2d)
     clamped_point = rectclamp(point, transformed_limits)
-    return Makie.apply_transform(inverse_transform, clamped_point)
+    return _transform_point(inverse_transform, Point2d(clamped_point))
 end
 
 function process_interaction(r::RectangleZoom, event::MouseEvent, ax::Axis)
@@ -284,7 +297,7 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
         # first to normal -1..1 space
         mp_axfraction = (cam.pixel_space[] * mp_axscene)[Vec(1, 2)] .*
             # now to 1..-1 if an axis is reversed to correct zoom point
-            (-2 .* ((ax.xreversed[], ax.yreversed[])) .+ 1) .*
+            (-2 .* ((ax.xreversed[]::Bool, ax.yreversed[]::Bool)) .+ 1) .*
             # now to 0..1
             0.5 .+ 0.5
 
@@ -292,7 +305,7 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
         yscale = ax.yscale[]
 
         transf = (xscale, yscale)
-        tlimits_trans = Makie.apply_transform(transf, tlimits[])
+        tlimits_trans = _transform_limits(transf, tlimits[]::Rect2d)
 
         xorigin = tlimits_trans.origin[1]
         yorigin = tlimits_trans.origin[2]
@@ -300,11 +313,11 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
         xwidth = tlimits_trans.widths[1]
         ywidth = tlimits_trans.widths[2]
 
-        newxwidth = xzoomlock[] ? xwidth : xwidth * z
-        newywidth = yzoomlock[] ? ywidth : ywidth * z
+        newxwidth = xzoomlock[]::Bool ? xwidth : xwidth * z
+        newywidth = yzoomlock[]::Bool ? ywidth : ywidth * z
 
-        newxorigin = xzoomlock[] ? xorigin : xorigin + mp_axfraction[1] * (xwidth - newxwidth)
-        newyorigin = yzoomlock[] ? yorigin : yorigin + mp_axfraction[2] * (ywidth - newywidth)
+        newxorigin = xzoomlock[]::Bool ? xorigin : xorigin + mp_axfraction[1] * (xwidth - newxwidth)
+        newyorigin = yzoomlock[]::Bool ? yorigin : yorigin + mp_axfraction[2] * (ywidth - newywidth)
 
         freeze_ticklabelspace_until_idle!(ax, s.ticklabelspace_reset)
 
@@ -316,7 +329,7 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
             Rectd(newxorigin, newyorigin, newxwidth, newywidth)
         end
         inv_transf = Makie.inverse_transform(transf)
-        new_bb = Makie.apply_transform(inv_transf, newrect_trans)
+        new_bb = _transform_limits(inv_transf, newrect_trans)
         if _axis_limits_are_valid(ax, new_bb)
             # Note: And it must write to an input of shared(x/y) limits to correctly
             # update other linked axes
@@ -351,16 +364,16 @@ function process_interaction(dp::DragPan, event::MouseEvent, ax::Axis)
         # first to normal -1..1 space
         (cam.pixel_space[] * mp)[Vec(1, 2)] .*
             # now to 1..-1 if an axis is reversed to correct zoom point
-            (-2 .* ((ax.xreversed[], ax.yreversed[])) .+ 1) .*
+            (-2 .* ((ax.xreversed[]::Bool, ax.yreversed[]::Bool)) .+ 1) .*
             # now to 0..1
             0.5 .+ 0.5
     end
 
     # Note: This must read from shared(x/y)limits or targetlimits to pull in the
     # correct limits when axes are linked
-    bb = ax.targetlimits[]
+    bb = ax.targetlimits[]::Rect2d
     transf = ax.transform_func[]
-    tlimits_trans = Makie.apply_transform(transf, bb)
+    tlimits_trans = _transform_limits(transf, bb)
 
     movement_frac = mp_axfraction .- mp_axfraction_prev
     xori, yori = tlimits_trans.origin .- movement_frac .* widths(tlimits_trans)
@@ -378,7 +391,7 @@ function process_interaction(dp::DragPan, event::MouseEvent, ax::Axis)
 
     inv_transf = ax.inverse_transform_func[]
     newrect_trans = Rectd(Vec2(xori, yori), widths(tlimits_trans))
-    new_bb = Makie.apply_transform(inv_transf, newrect_trans)
+    new_bb = _transform_limits(inv_transf, newrect_trans)
     if _axis_limits_are_valid(ax, new_bb)
         # Note: And it must write to an input of shared(x/y) limits to correctly
         # update other linked axes
@@ -410,13 +423,12 @@ function process_interaction(interaction::DragPan, event::MouseEvent, ax::Axis3)
     end
 
     tlimits = ax.targetlimits
-    mini = minimum(tlimits[])
-    ws = widths(tlimits[])
+    mini, ws = minimum(tlimits[]::Rect3d), widths(tlimits[]::Rect3d)
 
     # restrict to direction
-    x_translate = !(ax.xtranslationlock[]) && ispressed(ax, ax.xtranslationkey[])
-    y_translate = !(ax.ytranslationlock[]) && ispressed(ax, ax.ytranslationkey[])
-    z_translate = !(ax.ztranslationlock[]) && ispressed(ax, ax.ztranslationkey[])
+    x_translate = !(ax.xtranslationlock[]::Bool) && ispressed(ax, ax.xtranslationkey[])::Bool
+    y_translate = !(ax.ytranslationlock[]::Bool) && ispressed(ax, ax.ytranslationkey[])::Bool
+    z_translate = !(ax.ztranslationlock[]::Bool) && ispressed(ax, ax.ztranslationkey[])::Bool
 
     if !(x_translate || y_translate || z_translate) # none restricted -> all active
         xyz_translate = (true, true, true)
@@ -425,7 +437,7 @@ function process_interaction(interaction::DragPan, event::MouseEvent, ax::Axis3)
     end
 
     # Perform translation
-    if (ax.viewmode[] == :free) && ispressed(ax, ax.axis_translation_mod[])
+    if (ax.viewmode[] === :free) && ispressed(ax, ax.axis_translation_mod[])::Bool
 
         ws = widths(ax.layoutobservables.computedbbox[])[2]
         ax.axis_offset[] -= Vec2d(2 .* (event.px - event.prev_px) ./ ws)
@@ -473,14 +485,13 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
     end
 
     tlimits = ax.targetlimits
-    mini = minimum(tlimits[])
-    maxi = maximum(tlimits[])
+    mini, maxi = extrema(tlimits[]::Rect3d)
     center = 0.5 .* (mini .+ maxi)
 
     # restrict to direction
-    x_zoom = !(ax.xzoomlock[]) && ispressed(ax, ax.xzoomkey[])
-    y_zoom = !(ax.yzoomlock[]) && ispressed(ax, ax.yzoomkey[])
-    z_zoom = !(ax.zzoomlock[]) && ispressed(ax, ax.zzoomkey[])
+    x_zoom = !(ax.xzoomlock[]::Bool) && ispressed(ax, ax.xzoomkey[])::Bool
+    y_zoom = !(ax.yzoomlock[]::Bool) && ispressed(ax, ax.yzoomkey[])::Bool
+    z_zoom = !(ax.zzoomlock[]::Bool) && ispressed(ax, ax.zzoomkey[])::Bool
 
     if !(x_zoom || y_zoom || z_zoom) # none restricted -> all active
         xyz_zoom = (true, true, true)
@@ -490,7 +501,7 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
 
     zoom_mult = (1.0f0 - interaction.speed)^zoom
 
-    if ax.viewmode[] == :free
+    if ax.viewmode[] === :free
 
         ax.zoom_mult[] = ax.zoom_mult[] * zoom_mult
 
@@ -500,7 +511,7 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
         target = Point3f(NaN)
         model = ax.scene.transformation.model[]
 
-        if mode == :cursor
+        if mode === :cursor
             # try to find position of plot object under cursor
             mp = mouseposition_px(ax)
             ray = ray_from_projectionview(ax.scene, mp) # world space
@@ -509,7 +520,7 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
             if plot !== nothing
                 n = findfirst(==(plot), ax.scene.plots)
                 if !isnothing(n) && (n > 9) # user plot
-                    pos = position_on_plot(plot, idx, ray, apply_transform = true)
+                    pos = to_ndim(Point3f, position_on_plot(plot, idx, ray, apply_transform = true), NaN)::Point3f
                     # ^ applying transform also applies model transform so we stay in world space for this
                 end
             end
@@ -519,12 +530,12 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
                 # (meaning plane parallel to screen, going through center of Axis3 limits)
                 world_center = to_ndim(Point3f, model * to_ndim(Point4d, center, 1), NaN)
                 plane = Plane3f(world_center, -ax.scene.camera.view_direction[])
-                pos = ray_plane_intersection(plane, ray) # world space
+                pos = Point3f(ray_plane_intersection(plane, ray)) # world space
             end
             # axis space, i.e. pre ax.scene.transformation.model applies, same as targetlimits space
             target = to_ndim(Point3f, inv(model) * to_ndim(Point4f, pos, 1), NaN)
-        elseif mode == :center
-            target = center # axis space
+        elseif mode === :center
+            target = Point3f(center) # axis space
         else
             error("$(ax.zoommode[]) is not a valid mode for zooming. Should be :center or :cursor.")
         end
@@ -562,7 +573,7 @@ function process_interaction(lr::LimitReset, event::MouseEvent, ax::Axis3)
 end
 
 function process_interaction(focus::FocusOnCursor, ::Union{MouseEvent, KeyEvent}, ax::Axis3)
-    if ispressed(ax, ax.cursorfocuskey[]) && is_mouse_target(ax.scene) && (time_ns() > focus.last_time + 1.0e9 * focus.timeout)
+    if ispressed(ax, ax.cursorfocuskey[])::Bool && is_mouse_target(ax.scene) && (time_ns() > focus.last_time + 1.0e9 * focus.timeout)
         xy = events(ax.scene).mouseposition[]
         plot, idx = pick(ax.scene, xy)
         if isnothing(plot) || (parent_scene(plot) !== ax.scene) || is_data_space(plot) ||
@@ -571,10 +582,10 @@ function process_interaction(focus::FocusOnCursor, ::Union{MouseEvent, KeyEvent}
         end
 
         ray = Ray(ax.scene, xy .- minimum(viewport(ax.scene)[]))
-        p3d = position_on_plot(plot, idx, ray, apply_transform = false)
+        p3d = to_ndim(Point3d, position_on_plot(plot, idx, ray, apply_transform = false), NaN)::Point3d
         if !isnan(p3d)
             tlimits = ax.targetlimits
-            ws = widths(tlimits[])
+            ws = widths(tlimits[]::Rect3d)
             tlimits[] = Rect3f(p3d - 0.5 * ws, ws)
             focus.last_time = time_ns() # to avoid double triggers
             return Consume(true)

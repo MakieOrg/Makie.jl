@@ -478,6 +478,11 @@ function register_positions_transformed_f32c!(
     return register_positions_transformed_f32c!(plot.attributes; input_name, output_name)
 end
 
+function model_f32_convert(f32c, model, point::VecTypes)
+    p4d = model * to_ndim(Point4d, to_ndim(Point3d, point, 0), 1)
+    return f32_convert(f32c, p4d[Vec(1, 2, 3)])
+end
+
 function register_positions_transformed_f32c!(
         attr::ComputeGraph;
         input_name::Symbol = :positions_transformed, output_name::Symbol = :positions_transformed_f32c
@@ -505,17 +510,10 @@ function register_positions_transformed_f32c!(
         elseif false # is_rot_free
             # fast path: can merge model into f32c and skip applying model matrix on CPU
         elseif positions isa VecTypes
-            p4d = to_ndim(Point4d, to_ndim(Point3d, positions, 0), 1)
-            p4d = model * p4d
-            return (f32_convert(f32c, p4d[Vec(1, 2, 3)]),)
+            return (model_f32_convert(f32c, model, positions),)
         else
             # TODO: avoid reallocating?
-            output = map(positions) do point
-                p4d = to_ndim(Point4d, to_ndim(Point3d, point, 0), 1)
-                p4d = model * p4d
-                return f32_convert(f32c, p4d[Vec(1, 2, 3)])
-            end
-            return (output,)
+            return (map(point -> model_f32_convert(f32c, model, point), positions),)
         end
     end
     return

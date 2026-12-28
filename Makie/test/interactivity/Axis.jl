@@ -382,4 +382,11 @@
         tick!(0.0, 0.25)
         @test ax.xticklabelspace[] == Makie.automatic
     end
+
+    @testset "Limits keep their type for any scale" begin
+        limits = Rect2d(1, 1, 9, 1)
+        @test @inferred(Makie._transform_limits(Any[(log10, identity)][1], limits)) ≈ Rect2d(0, 1, 1, 1)
+        @test @inferred(Makie._transform_limits(Any[identity][1], limits)) == limits
+        @test only(Base.return_types(Makie._chosen_limits, (Makie.RectangleZoom, Axis))) == Rect2d
+    end
 end
