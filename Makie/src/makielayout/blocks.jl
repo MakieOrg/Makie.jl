@@ -522,6 +522,8 @@ function convert_for_attribute(t::Union, x)
             rethrow()
         end
     end
+
+    return
 end
 
 convert_for_attribute(::Any, x) = x
