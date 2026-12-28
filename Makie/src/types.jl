@@ -22,6 +22,8 @@ is3D(::EmptyCamera) = false
 
 # Used by the 2D axes, which set their projection themselves
 struct AxisCamera <: AbstractCamera end
+get_space(::AxisCamera) = :data
+is3D(::AxisCamera) = false
 
 @enum RaymarchAlgorithm begin
     IsoValue # 0

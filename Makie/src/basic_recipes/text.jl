@@ -69,7 +69,7 @@ function _resolve_text_argument_deprecations!(attr, inputs, args)
         output = attr._positions[]
 
     elseif args isa Tuple{<:AbstractVector{<:Tuple{<:Any, <:VecTypes}}}
-        @warn "Passing a vector of (str, pos) tuples to text has been deprecated. Pass them separately as `text!(parent, positions, text = strings)`."
+        @warn "Passing a vector of (str, pos) tuples to text has been deprecated. Pass them separately as `text!(parent, positions, text = strings)` and update them together with `update!(parent, new_positions, text = new_text)`."
         map!(attr, only(inputs), [:_positions, :input_text]) do text_pos
             return (last.(text_pos),), first.(text_pos)
         end
