@@ -590,7 +590,7 @@ end
 function _extract_colormap(plot::DataShader)
     map!(c -> c.pixelbuffer, plot, :canvas_with_aggregation, :cb_color_data)
     return Dict{Symbol, Any}(
-        :dim_converted => plot.cb_color_data,
+        :color => plot.cb_color_data,
         :colorrange => plot.raw_colorrange
     )
 end

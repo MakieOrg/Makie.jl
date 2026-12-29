@@ -80,9 +80,9 @@ end
         f, a, p = datashader(rand(Point2f, 100))
         cb = Colorbar(f[1, 2], p)
         @testset "DataShader" begin
-            @test cb.values[] == p.canvas[].pixelbuffer
+            @test cb.values[] == p.canvas[].pixelbuffer # not actually used
             @test cb.colorrange[] == p.raw_colorrange[]
-            @test cb.colormap[] == Makie.to_colormap(p.colormap[])
+            @test cb.colormap[] == p.colormap[]
             @test cb.scale[] == p.colorscale[]
             @test cb.lowclip[] == p.lowclip[]
             @test cb.highclip[] == p.highclip[]
