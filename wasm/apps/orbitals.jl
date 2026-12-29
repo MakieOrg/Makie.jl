@@ -86,7 +86,7 @@ function make_app()
     state_sliders = SliderGrid(
         fig[4, 1],
         (label = "Mix", range = 0:0.01:1, startvalue = 0.4, format = "{:.2f}"),
-        (label = "Time", range = 0:0.02:6.28, startvalue = 0, format = "{:.2f}"),
+        (label = "Time", range = 0:0.001:6.283, startvalue = 0, format = "{:.2f}"),
         (label = "Contour", range = 0.04:0.01:0.8, startvalue = 0.2, format = "{:.2f}")
     )
     slice_sliders = SliderGrid(fig[4, 2:3], [(label = name, range = 1:N, startvalue = N ÷ 2 + 1, format = "slice {}") for name in ("x", "y", "z")]...)
@@ -139,7 +139,7 @@ function make_app()
         position = round.(mean_position(c, v); digits = 2) .+ 0.0
         @sprintf("%d values computed in the page. Lengths in Bohr radii. Mean position of the electron: %.2f, %.2f, %.2f", length(v), position...)
     end
-    Label(fig[5, 1:3], summary)
+    Label(fig[5, 1:3], summary; tellwidth = false)
 
     on(ends; update = true) do (low, high)
         foreach(ax -> limits!(ax, low, high, low, high), axes)
@@ -155,7 +155,7 @@ function make_app()
     end
     on(_ -> playing[] = !playing[], play.clicks)
     on(events(fig).tick) do tick
-        playing[] && set_close_to!(state_sliders.sliders[2], mod(time[] + 1.5 * tick.delta_time, 6.28))
+        playing[] && set_close_to!(state_sliders.sliders[2], mod(time[] + 1.5 * tick.delta_time, 2π))
         return
     end
     return fig
