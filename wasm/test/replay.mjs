@@ -34,7 +34,7 @@ function read(data) {
 }
 // Makie does not send a value that stayed the same. Whether one that changed in its last digit did differs between processors.
 const SAME = 1e-5, sent = [new Map(), new Map()];
-const isSame = (a, b) => typeof a === 'number' ? typeof b === 'number' && Math.abs(a - b) <= SAME * Math.max(1, Math.abs(a)) : ArrayBuffer.isView(a) && ArrayBuffer.isView(b) && a.length === b.length && a.every((x, i) => isSame(x, b[i]));
+const isSame = (a, b) => typeof a === 'number' ? typeof b === 'number' && (Number.isNaN(a) && Number.isNaN(b) || Math.abs(a - b) <= SAME * Math.max(1, Math.abs(a))) : ArrayBuffer.isView(a) && ArrayBuffer.isView(b) && a.length === b.length && a.every((x, i) => isSame(x, b[i]));
 const isEntry = entry => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string';
 function withoutRepeated(values, id, side) {
   return values.map(value => !Array.isArray(value) || !value.every(isEntry) ? value : value.filter(([name, part]) => {

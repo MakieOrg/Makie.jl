@@ -11,6 +11,18 @@ const TESTS = {
     await M.click(...at(0.65, 0.045)); await K.press('ControlOrMeta+a'); await page.evaluate(() => navigator.clipboard.writeText('bill depth < 17')); await K.press('ControlOrMeta+v'); await K.press('Enter'); await pause(300);
     check('pasted a filter', !await failed(), await failed()); await page.screenshot({ path: path.join(out, 'explorer-paste.png') });
   },
+  orbitals: async ({ at, M, page, pause, picture, failed }) => {
+    const changes = async (name, act) => { const before = await picture(); await act(); await pause(500); check(name, await picture() !== before && !await failed(), await failed()); };
+    const choose = (x, option) => async () => { await M.click(...at(x, 0.04)); await pause(300); await M.click(...at(x, 0.04 + 0.05 * option)); };
+    await changes('turned the 3D axis', async () => { await M.move(...at(0.24, 0.45)); await M.down(); await M.move(...at(0.3, 0.42), { steps: 5 }); await M.up(); });
+    await changes('dragged in a slice', async () => { await M.move(...at(0.6, 0.25)); await M.down(); await M.move(...at(0.64, 0.2), { steps: 5 }); await M.up(); });
+    await changes('chose the cloud', choose(0.7, 2));
+    await changes('chose the slices', choose(0.7, 3)); await page.screenshot({ path: path.join(out, 'orbitals-slices.png') });
+    await changes('chose the contours', choose(0.7, 1));
+    await changes('chose another state', choose(0.26, 2));
+    await M.click(...at(0.8, 0.04)); await pause(1500);
+    await changes('plays', () => {}); await M.click(...at(0.8, 0.04)); await pause(300); await page.screenshot({ path: path.join(out, 'orbitals-end.png') });
+  },
 };
 const app = process.argv[2];
 const { page, failed, close, pause } = await open(`dist/${app}`, 860, 1300), M = page.mouse, K = page.keyboard;
