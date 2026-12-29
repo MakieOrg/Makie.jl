@@ -75,7 +75,6 @@ collect_edge!(::Any) = nothing
 typed(edge) = isassigned(edge.typed_edge) ? edge.typed_edge[] : ComputePipeline.TypedEdge_no_call(edge)
 collect_edge!(edge::ComputePipeline.ComputeEdge) = edge.resolved_once[] && collect_edge!(edge, typed(edge))
 function collect_edge!(edge, typed)
-    register!(ComputePipeline.TypedEdge, typeof(edge), typeof(typed.callback), typeof(typed.inputs))
     return collect_edge!(typed, combinations(map(node_types, Tuple(edge.inputs))))
 end
 # The parts of a graph refer to each other without their exact type, of which there are only these
