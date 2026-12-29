@@ -32,7 +32,7 @@ function cairo_project_to_screen(
 end
 
 function draw_atomic(scene::Scene, screen::Screen, primitive::Makie.Mesh)
-    if Makie.cameracontrols(scene) isa Union{Camera2D, Makie.PixelCamera, Makie.EmptyCamera}
+    if Makie.cameracontrols(scene) isa Union{Camera2D, Makie.PixelCamera, Makie.EmptyCamera, Makie.AxisCamera}
         draw_mesh2D(scene, screen, primitive.attributes)
     else
         Makie.compute_colors!(primitive.attributes)
