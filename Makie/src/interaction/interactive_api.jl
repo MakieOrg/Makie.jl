@@ -206,7 +206,7 @@ Normalizes mouse position `pos` relative to the screen rectangle.
 """
 screen_relative(x, mpos) = screen_relative(get_scene(x), mpos)
 function screen_relative(scene::Scene, mpos)
-    return figure_px_to_scene_px(scene, mpos) .- Point2f(minimum(viewport(scene)[]))
+    return Point2f(mpos) .- Point2f(minimum(viewport(scene)[]))
 end
 
 @deprecate to_screen(scene::Scene, mpos) screen_relative false
@@ -273,7 +273,7 @@ function select_rectangle(scene; blocking = false, priority = 2, strokewidth = 3
 
     on(events(scene).mousebutton, priority = priority) do event
         if event.button == key
-            if event.action == Mouse.press && is_mouseinside(scene)
+            if event.action == Mouse.press && is_mouse_target(scene)
                 mp = mouseposition(scene)
                 waspressed[] = true
                 plotted_rect[:visible] = true # start displaying
@@ -336,7 +336,7 @@ function select_line(scene; blocking = false, priority = 2, kwargs...)
     )
 
     on(events(scene).mousebutton, priority = priority) do event
-        if event.button == key && is_mouseinside(scene)
+        if event.button == key && is_mouse_target(scene)
             mp = mouseposition(scene)
             if event.action == Mouse.press
                 waspressed[] = true
@@ -397,7 +397,7 @@ function select_point(scene; blocking = false, priority = 2, kwargs...)
     )
 
     on(events(scene).mousebutton, priority = priority) do event
-        if event.button == key && is_mouseinside(scene)
+        if event.button == key && is_mouse_target(scene)
             mp = mouseposition(scene)
             if event.action == Mouse.press
                 waspressed[] = true

@@ -729,7 +729,7 @@ end
         mesh!(ax, Rect2f(0.8, 0.1, 0.1, 0.8), space = :relative, color = :blue, shading = NoShading)
         linesegments!(ax, Rect2f(-0.5, -0.5, 1, 1), space = :clip, color = :cyan, linewidth = 5)
         text!(ax, 0, 0.52, text = "Clip Space", align = (:center, :bottom), space = :clip)
-        image!(ax, 0 .. 40, 0 .. 800, [x for x in range(0, 1, length = 40), _ in 1:10], space = :pixel)
+        image!(ax, 0 .. 40, 0 .. 800, [x for _ in 1:10, x in range(0, 1, length = 40)], space = :pixel)
     end
     fig
 end
@@ -746,7 +746,7 @@ end
     # - test clipping of linesegments, mesh, surface, scatter, image, heatmap
     f = Figure()
     a = LScene(f[1, 1])
-    a.scene.theme[:clip_planes][] = Makie.planes(Rect3f(Point3f(-0.75), Vec3f(1.5)))
+    a.scene.theme[:clip_planes] = Makie.planes(Rect3f(Point3f(-0.75), Vec3f(1.5)))
     linesegments!(
         a, Rect3f(Point3f(-0.75), Vec3f(1.5)), clip_planes = Plane3f[],
         fxaa = true, transparency = false, linewidth = 3
@@ -797,7 +797,7 @@ end
 @reference_test "Clip planes - voxel" begin
     f = Figure()
     a = LScene(f[1, 1])
-    a.scene.theme[:clip_planes][] = [Plane3f(Vec3f(-2, -1, -0.5), 0.1), Plane3f(Vec3f(-0.5, -1, -2), 0.1)]
+    a.scene.theme[:clip_planes] = [Plane3f(Vec3f(-2, -1, -0.5), 0.1), Plane3f(Vec3f(-0.5, -1, -2), 0.1)]
     r = -10:10
     p = voxels!(a, [cos(sin(x + y) + z) for x in r, y in r, z in r])
     f
@@ -848,7 +848,7 @@ end
 @reference_test "Clip planes - only data space" begin
     f = Figure()
     a = LScene(f[1, 1])
-    a.scene.theme[:clip_planes][] = [Plane3f(Vec3f(-1, 0, 0), 0), Plane3f(Vec3f(-1, 0, 0), -100)]
+    a.scene.theme[:clip_planes] = [Plane3f(Vec3f(-1, 0, 0), 0), Plane3f(Vec3f(-1, 0, 0), -100)]
 
     # verify that clipping is working
     wireframe!(a, Rect3f(Point3f(-1), Vec3f(2)), color = :green, linewidth = 5)

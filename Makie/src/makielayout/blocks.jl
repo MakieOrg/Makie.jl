@@ -153,6 +153,7 @@ block is specified. These include:
 - `tellwidth::Bool = true` Controls if the parent layout can adjust to this block's width
 - `tellheight::Bool = true` Controls if the parent layout can adjust to this block's height
 - `alignmode = Inside()` The align mode of the block in its parent GridLayout.
+- `zindex::Int = 0` The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created.
 
 ## Attribute Conversions
 
@@ -205,7 +206,7 @@ function block_macro_internal(_name::Union{Expr, Symbol}, args, body::Expr = Exp
     push!(fields_vector, :(blockscene::Scene))
     push!(fields_vector, :(layout::Union{Nothing, GridLayout}))
 
-    attrs = extract_attributes!(body)
+    attrs = extract_attributes!(body, name)
 
     i_forwarded_layout = findfirst(
         x -> x isa Expr && x.head === :macrocall &&
@@ -307,7 +308,20 @@ function make_block_docstring(T::Type{<:Block}, docstring)
     """
 end
 
-attribute_groups(::Type{<:Block}) = Pair{String, Vector{Symbol}}[]
+
+const DEFAULT_BLOCK_ATTRIBUTE_GROUPS = let
+    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode, :zindex]
+    Pair{String, Vector{Symbol}}["Layout Attributes" => sort!(layout)]
+end
+
+"""
+    default_block_attribute_groups()
+
+Returns a deepcopy of the default block attribute groups for further modification.
+"""
+default_block_attribute_groups() = deepcopy(DEFAULT_BLOCK_ATTRIBUTE_GROUPS)
+
+attribute_groups(::Type{<:Block}) = default_block_attribute_groups()
 
 function mixin_block_layout_attributes()
     return @DocumentedAttributes begin
@@ -325,10 +339,12 @@ function mixin_block_layout_attributes()
         tellheight::Bool = true
         "The align mode of the block in its parent GridLayout."
         alignmode = Inside()
+        "The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created."
+        zindex::Int = 0
     end
 end
 
-function extract_attributes!(body)
+function extract_attributes!(body, blockname)
     i = findfirst(
         expr -> MacroTools.@capture(expr, @attributes blockexpr_),
         body.args
@@ -352,7 +368,7 @@ function extract_attributes!(body)
         pushfirst!(attr_input_expr.args, :(Makie.mixin_block_layout_attributes()...))
     end
 
-    return build_documented_attributes(attr_input_expr)
+    return build_documented_attributes(attr_input_expr, source = blockname)
 end
 
 
@@ -443,7 +459,7 @@ function init_layout!(b, args...; kwargs...)
     # connect the block's layoutobservables.computedbbox to the align action that
     # usually the GridLayout executes itself
     onany(GridLayoutBase.align_to_bbox!, b.layout, lobservables.computedbbox)
-    return
+    return b.layout
 end
 
 """
@@ -482,21 +498,32 @@ end
 # Should this be allowed?
 convert_for_attribute(::UnionAll, x) = x
 
-# If a concrete union is given, try each conversion option until one work
+# If a concrete union is given, try each conversion option until one works
 function convert_for_attribute(t::Union, x)
     try
         y1 = convert_for_attribute(t.a, x)
         (y1 isa t.a) && return y1
-    catch e
+    catch
+        # the methods using types probably error when trying to convert a value
+        # to an incompatible type. This is fine here, since we still have the
+        # right side of the Union
     end
 
     try
         y2 = convert_for_attribute(t.b, x)
         (y2 isa t.b) && return y2
-    catch e
+    catch
+        # If the right side fails and we aren't the correct type originally we
+        # failed to convert. (We still try conversions if x isa t in case the
+        # conversion does more than just adjust the type of the value.)
+        if x isa t
+            return x
+        else
+            rethrow()
+        end
     end
 
-    return x
+    return
 end
 
 convert_for_attribute(::Any, x) = x
@@ -545,24 +572,27 @@ function (::BlockAttributeConvert{T})(x, @nospecialize(changed), @nospecialize(c
     return (convert_for_attribute(T, x[1]),)
 end
 
-function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox; kwdict_complete = false)
-
+function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdict::Dict, bbox)
     # first sort out all user kwargs that correspond to block attributes
-    check_textsize_deprecation(kwdict)
-
     graph = ComputeGraph()
 
     topscene = get_topscene(fig_or_scene)
     blockname = nameof(T)
     attr = documented_attributes(T)
+
+    # Collect indices of user-set deprecated attributes before they get removed
+    # by resolve_defaults
+    user_set_deprecated_attr = collect_changed_deprecated_attributes(attr, kwdict)
+
     flattened_defaults = resolve_defaults(attr, topscene, blockname, kwdict, tuple(), true)
 
     # User overwrites
     add_attributes!(T, graph, flattened_defaults)
 
     # prepare after user overwrites so users can use `add_input!()`
-    prepare_graph_for_attributes!(graph, attr, is_block = true)
+    prepare_graph_for_attributes!(graph, attr, restrict_types = true)
     add_remaining_block_inputs!(graph, attr, flattened_defaults)
+    process_attribute_deprecations!(graph, attr, user_set_deprecated_attr)
 
     # the non-attribute kwargs will be passed to the block later
     non_attribute_kwargs = kwdict
@@ -593,7 +623,12 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # create base block with otherwise undefined fields
     b = T(fig_or_scene, lobservables, graph)
 
-    b.blockscene = Scene(topscene, clear = false, camera = campixel!, clip = nothing)
+    # Block content is positioned in the window-absolute coordinates of the
+    # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
+    # (identical to the default at the window origin, but correct when the block
+    # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
+    b.blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][])
+    campixel!(b.blockscene; absolute = true)
 
     if has_forwarded_layout(T)
         init_layout!(b)
@@ -601,9 +636,6 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
 
     # in this function, the block specific setup logic is executed and the remaining
     # uninitialized fields are filled
-    # hide block while initializing, so that it doesn't show up in half a state while rendering
-    # And to skip a few more updates
-    hide!(b)
     initialize_block!(b, args...; non_attribute_kwargs...)
 
     if !isdefined(b, :layout)
@@ -907,13 +939,18 @@ end
 free(::Block) = nothing
 
 function Base.delete!(block::Block)
+    return default_delete_block!(block)
+end
+
+function default_delete_block!(block::Block)
     foreach(delete!, block.blocks)
     free(block)
     empty!(block.attributes)
 
     block.parent === nothing && return
-    # detach plots, cameras, transformations, viewport
+    # detach plots, cameras, transformations, viewport, ComputeEdges
     empty!(block.blockscene)
+    ComputePipeline.disconnect!(block.attributes)
     empty!(block.attributes)
 
     disconnect!(block)
@@ -921,12 +958,12 @@ function Base.delete!(block::Block)
     return
 end
 
+
 function unhide!(block::Block)
+    # Ancestor visibility is checked by rendering and input routing. Keep
+    # the block's own visibility independent, even when it starts hidden.
     if !block.blockscene.visible[]
         block.blockscene.visible[] = true
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && !block.scene.visible[]
-        block.scene.visible[] = true
     end
     return
 end
@@ -934,9 +971,6 @@ end
 function hide!(block::Block)
     if block.blockscene.visible[]
         block.blockscene.visible[] = false
-    end
-    if hasproperty(block, :scene) && isdefined(block, :scene) && block.scene.visible[]
-        block.scene.visible[] = false
     end
     return
 end
@@ -1018,11 +1052,16 @@ attribute_examples(::Type{T}, attr::Symbol) where {T <: Union{Block, Plot}} = ge
 # "tuple or vector" so lets not return a KeySet
 Base.propertynames(::Type{T}) where {T <: Block} = collect(root_keys(documented_attributes(T)))
 
-function ComputePipeline.register_computation!(f, b::Block, inputs::Vector, outputs::Vector{Symbol})
+# `on(f, block, obs)`, `onany`, `map!` and `map` with a block as owner register their
+# listeners with its blockscene's lifetime, released when the block is deleted
+Observables.lifetime(b::Block) = Observables.lifetime(b.blockscene)
+Observables.@lifetime_owner Block
+
+Base.@nospecializeinfer function ComputePipeline.register_computation!(@nospecialize(f), b::Block, inputs::Vector, outputs::Vector{Symbol})
     return register_computation!(f, b.attributes, inputs, outputs)
 end
 
-function Base.map!(f, b::Block, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), b::Block, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
     return map!(f, b.attributes, inputs, outputs)
 end
 
@@ -1038,6 +1077,6 @@ function ComputePipeline.update!(b::Block, args...; kwargs...)
     return ComputePipeline.update!(b.attributes, args...; kwargs...)
 end
 
-function Base.map!(f, b::Block, inputs::Union{Vector{Symbol}, Vector{Computed}, Symbol, Computed}, outputs::Union{Vector{Symbol}, Symbol})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), b::Block, inputs::Union{Vector{Symbol}, Vector{Computed}, Symbol, Computed}, outputs::Union{Vector{Symbol}, Symbol})
     return map!(f, b.attributes, inputs, outputs)
 end

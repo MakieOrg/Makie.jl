@@ -56,7 +56,7 @@ function should_draw_vectorized(scene, attr::ComputeGraph)
     # If the scene is not 2D (i.e. is 3D or we don't know), rasterize.
     # TODO: Should this also consider mesh vertices? Or check for self-overlap
     # after transformations?
-    return Makie.cameracontrols(scene) isa Union{Camera2D, Makie.PixelCamera, Makie.EmptyCamera}
+    return !Makie.is3D(Makie.cameracontrols(scene))
 end
 
 function draw_mesh_vectorized(scene, screen, attr::ComputeGraph)
@@ -570,9 +570,7 @@ function draw_atomic(scene::Scene, screen::Screen, @nospecialize(primitive::Maki
     end
 
     # sneak in model_f32c so we don't have to pass through another variable
-    Makie.register_computation!(primitive.attributes::Makie.ComputeGraph, [:model], [:model_f32c]) do (model,), _, __
-        return (Mat4f(model),)
-    end
+    @assert haskey(primitive.attributes::Makie.ComputeGraph, :model_f32c)
 
     draw_scattered_mesh(
         scene, screen, primitive.attributes, marker,

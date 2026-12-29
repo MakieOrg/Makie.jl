@@ -157,6 +157,10 @@ function _rectanglezoom_data_position(ax::Axis, point, transform, inverse_transf
 end
 
 function process_interaction(r::RectangleZoom, event::MouseEvent, ax::Axis)
+    if event.type === MouseEventTypes.cancel
+        r.active[] = false
+        return Consume(false)
+    end
     # only rectangle zoom if modifier is pressed (defaults to true)
     ispressed(ax.scene, r.modifier) || return Consume(false)
     # TODO: actually, the data from the mouse event should be transformed already
@@ -224,14 +228,20 @@ function positivize(r::Rect2)
     return Rect2(Point2(newori), Vec2(newwidths))
 end
 
+# Returns whether `keys` were released since the last event of the axis.
 function limit_reset_waspressed(lr::LimitReset, ax, idx, keys)
-    state = ispressed(ax.scene, keys)
+    e = events(ax.scene)
+    # A press that another mouse target holds is not meant for this axis.
+    elsewhere = mousegesture_active(e) && ax.mouseeventhandle.gesture !== e.mousegesture[]
+    state = !elsewhere && ispressed(ax.scene, keys)
     processed = lr.prev_pressed[idx] && !state
     lr.prev_pressed[idx] = state
     return processed
 end
 
 function process_interaction(lr::LimitReset, event, ax::Axis)
+    # A cancelled press resets nothing.
+    is_cancel(event) && fill!(lr.prev_pressed, false)
     processed = false
     if limit_reset_waspressed(lr, ax, 1, ax.recomputelimitskey[])
         autolimits!(ax)
@@ -529,6 +539,8 @@ function process_interaction(interaction::ScrollZoom, event::ScrollEvent, ax::Ax
 end
 
 function process_interaction(lr::LimitReset, event::MouseEvent, ax::Axis3)
+    # A cancelled press resets nothing.
+    is_cancel(event) && fill!(lr.prev_pressed, false)
     processed = false
     if limit_reset_waspressed(lr, ax, 1, ax.recomputelimitskey[])
         ax.zoom_mult[] = 1.0
@@ -550,7 +562,7 @@ function process_interaction(lr::LimitReset, event::MouseEvent, ax::Axis3)
 end
 
 function process_interaction(focus::FocusOnCursor, ::Union{MouseEvent, KeyEvent}, ax::Axis3)
-    if ispressed(ax, ax.cursorfocuskey[]) && is_mouseinside(ax.scene) && (time_ns() > focus.last_time + 1.0e9 * focus.timeout)
+    if ispressed(ax, ax.cursorfocuskey[]) && is_mouse_target(ax.scene) && (time_ns() > focus.last_time + 1.0e9 * focus.timeout)
         xy = events(ax.scene).mouseposition[]
         plot, idx = pick(ax.scene, xy)
         if isnothing(plot) || (parent_scene(plot) !== ax.scene) || is_data_space(plot) ||

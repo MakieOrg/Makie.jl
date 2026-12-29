@@ -69,8 +69,8 @@ function Ray(scene::Scene, cam::Camera2D, xy::VecTypes{2})
     return Ray(to_ndim(Point3f, origin, 10_000f0), Vec3f(0, 0, -1))
 end
 
-function Ray(::Scene, ::PixelCamera, xy::VecTypes{2})
-    return Ray(to_ndim(Point3f, xy, 10_000f0), Vec3f(0, 0, -1))
+function Ray(scene::Scene, cam::PixelCamera, xy::VecTypes{2})
+    return Ray(to_ndim(Point3f, xy .+ pixel_offset(cam, scene), 10_000f0), Vec3f(0, 0, -1))
 end
 
 function Ray(scene::Scene, ::RelativeCamera, xy::VecTypes{2})
@@ -183,8 +183,8 @@ end
 
 function ray_rect_intersection(rect::Rect2, ray::Ray)
     possible_hit = ray.origin - ray.origin[3] / ray.direction[3] * ray.direction
-    min = minimum(rect); max = maximum(rect)
-    if all(min <= possible_hit[Vec(1, 2)] <= max)
+    corner1 = origin(rect); corner2 = corner1 + widths(rect)
+    if all(min.(corner1, corner2) .<= possible_hit[Vec(1, 2)] .<= max.(corner1, corner2))
         return possible_hit
     end
     return Point3f(NaN)

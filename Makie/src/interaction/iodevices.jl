@@ -157,53 +157,53 @@ Backend independent enums and fields which
 represent mouse actions.
 """
 module Mouse
-using ..Makie: INSTANCES # import the docstring extensions
+    using ..Makie: INSTANCES # import the docstring extensions
 
-"""
-    Mouse.Button
+    """
+        Mouse.Button
 
-Enumerates all mouse buttons in accordance with the GLFW spec.
+    Enumerates all mouse buttons in accordance with the GLFW spec.
 
-$(INSTANCES)
-"""
-@enum Button begin
-    left = 0
-    middle = 2
-    right = 1 # Conform to GLFW
-    none = -1 # for convenience
-    button_4 = 3
-    button_5 = 4
-    button_6 = 5
-    button_7 = 6
-    button_8 = 7
-end
+    $(INSTANCES)
+    """
+    @enum Button begin
+        left = 0
+        middle = 2
+        right = 1 # Conform to GLFW
+        none = -1 # for convenience
+        button_4 = 3
+        button_5 = 4
+        button_6 = 5
+        button_7 = 6
+        button_8 = 7
+    end
 
-"""
-    Mouse.Action
+    """
+        Mouse.Action
 
-Enumerates all mouse states/actions in accordance with the GLFW spec.
+    Enumerates all mouse states/actions in accordance with the GLFW spec.
 
-$(INSTANCES)
-"""
-@enum Action begin
-    press = 1
-    release = 0
-end
+    $(INSTANCES)
+    """
+    @enum Action begin
+        press = 1
+        release = 0
+    end
 
-# deprecated, remove eventually
-"""
-    Mouse.DragEnum
+    # deprecated, remove eventually
+    """
+        Mouse.DragEnum
 
-Enumerates the drag states of the mouse.
+    Enumerates the drag states of the mouse.
 
-$(INSTANCES)
-"""
-@enum DragEnum begin
-    down
-    up
-    pressed
-    notpressed
-end
+    $(INSTANCES)
+    """
+    @enum DragEnum begin
+        down
+        up
+        pressed
+        notpressed
+    end
 end
 
 # Void for no button needs to be pressed,

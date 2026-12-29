@@ -96,6 +96,45 @@ end
     @test sc.colormap[] == :jet
 end
 
+@testset "numeric colors for errorbars and rangebars" begin
+    colorrange = (1, 2)
+    errorbar_args = ([0, 1], [0, 0], [1, 1])
+
+    for plotfun in (errorbars, rangebars)
+        f, ax, p = plotfun(
+            errorbar_args...; color = 1, colorrange = colorrange, colormap = :viridis,
+            lowclip = :red, highclip = :blue, nan_color = :green, whiskerwidth = 1
+        )
+        @test p.whiskercolors[] isa Real
+        @test p.whiskercolors[] == 1
+        @test p.plots[1].color[] == 1
+        @test p.plots[1].colorrange[] == Vec2f(colorrange)
+        @test p.plots[1].colormap[] == :viridis
+        @test p.plots[1].lowclip[] == Makie.to_color(:red)
+        @test p.plots[1].highclip[] == Makie.to_color(:blue)
+        @test p.plots[1].nan_color[] == Makie.to_color(:green)
+        @test p.plots[2].color[] == 1
+        @test p.plots[2].colorrange[] == Vec2f(colorrange)
+        @test p.plots[2].colormap[] == :viridis
+        @test p.plots[2].lowclip[] == Makie.to_color(:red)
+        @test p.plots[2].highclip[] == Makie.to_color(:blue)
+        @test p.plots[2].nan_color[] == Makie.to_color(:green)
+
+        f, ax, p = plotfun(errorbar_args...; color = [1, 2], colorrange = colorrange, whiskerwidth = 1)
+        @test p.whiskercolors[] isa AbstractVector{<:Real}
+        @test p.whiskercolors[] == [1, 1, 2, 2]
+        @test p.plots[1].color[] == [1, 2]
+        @test p.plots[1].colorrange[] == Vec2f(colorrange)
+        @test p.plots[2].color[] == [1, 1, 2, 2]
+        @test p.plots[2].colorrange[] == Vec2f(colorrange)
+    end
+
+    colors = [RGBf(1, 0, 0), RGBf(0, 0, 1)]
+    f, ax, p = errorbars(errorbar_args...; color = colors, whiskerwidth = 1)
+    @test p.whiskercolors[] isa Vector{RGBf}
+    @test p.whiskercolors[] == repeat(colors, inner = 2)
+end
+
 @testset "adaptive colorrange one end" begin
     colorrange = (30, Makie.automatic)
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = colorrange)
@@ -106,10 +145,13 @@ end
     @test sl.scaled_colorrange[] == Vec2f(1, 100)
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = (Makie.automatic, -10))
     cb = Colorbar(f[1, 2], sl)
+    # TODO: Is this the expected result? The automatic minimum of the colorrange
+    # not using the minimum of the data but the maximum of the colorrange, which
+    # happens to be lower?
     @test_broken cb.resolved_colorrange[] == Vec2f(-10, -10)
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = (110, Makie.automatic))
     cb = Colorbar(f[1, 2], sl)
-    @test_broken cb.resolved_colorrange[] == Vec2f(110, 110)
+    @test cb.resolved_colorrange[] == Vec2f(110, 110)
 end
 
 @recipe MaybeDict (data,) begin
@@ -198,6 +240,12 @@ end
         p = annotation!(ax, [1.0, 2.0, 3.0], [1.0, 2.0, 3.0], text = ["A", "", "C"])
         @test !any(x -> any(isnan, x), p.offsets[])
     end
+
+    @testset "explicit LabelRepel algorithm" begin
+        f, a, p = annotation(Point2f.(1:5), text = string.(1:5), algorithm = Makie.LabelRepel())
+        @test length(p.offsets[]) == 5
+        @test !any(o -> any(isnan, o), p.offsets[])
+    end
 end
 
 @testset "Resampler" begin
@@ -216,6 +264,17 @@ end
     @test p isa Makie.ImageShader
     @test p.plots[1] isa Image
     @test p.plots[2] isa Image
+
+    m = [1 2 3; 4 5 6]
+    f, a, p = image(Resampler(m; lowres_background = false))
+    @test p.x[] == Makie.EndPoints{Float32}(0.5, 3.5)
+    @test p.y[] == Makie.EndPoints{Float32}(0.5, 2.5)
+    @test p.plots[1].image[] == [1 4; 3 6]
+
+    p.transpose = false
+    @test p.x[] == Makie.EndPoints{Float32}(0.5, 2.5)
+    @test p.y[] == Makie.EndPoints{Float32}(0.5, 3.5)
+    @test p.plots[1].image[] == [1 3; 4 6]
 
     f, a, p = heatmap((0, 1), 0 .. 1, Resampler([1 2; 3 4]))
     @test p isa Makie.HeatmapShader

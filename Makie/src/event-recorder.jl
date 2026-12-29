@@ -8,8 +8,8 @@ function record_events(f, scene::Scene, path::String)
     display(scene)
     result = Vector{Pair{Float64, Pair{Symbol, Any}}}()
     for field in fieldnames(Events)
-        # These are not Observables
-        (field === :mousebuttonstate || field === :keyboardstate) && continue
+        # Makie derives these from the recorded events
+        field in (:mousebuttonstate, :keyboardstate, :mousegesture) && continue
         on(getfield(scene.events, field); priority = typemax(Int)) do value
             value = isa(value, Set) ? copy(value) : value
             push!(result, 1.0e-9 * time_ns() => (field => value))

@@ -8,17 +8,13 @@ draw_atomic(::Screen, ::Scene, ::PlotList) = nothing
 
 function Base.insert!(screen::Screen, scene::Scene, @nospecialize(x::Plot))
     gl_switch_context!(screen.glscreen)
-    add_scene!(screen, scene)
-    if haskey(x.attributes, :zorder)
-        on(_ -> screen.requires_update = true, x, x.zorder)
-    end
     # poll inside functions to make wait on compile less prominent
     if isempty(x.plots) # if no plots inserted, this truly is an atomic
         draw_atomic(screen, scene, x)
     elseif x isa Makie.PlotList
         # ignore unless not yet displayed
         Makie.for_each_atomic_plot(x) do plot
-            if !haskey(screen.cache, objectid(plot))
+            if !haskey(plot, :gl_renderobject)
                 insert!(screen, scene, plot)
             end
         end
@@ -65,10 +61,13 @@ function flag_float64(robj)
         AbstractArray{<:VecTypes{N, Float64}} where {N},
         Observable,
     }
+    allowed = (:gl_zindex, :zindex)
     for (k, v) in robj.buffers
+        k in allowed && continue
         v isa banned_types && error("$k in vertexarray is a banned type $(typeof(v))")
     end
     for (k, v) in robj.uniforms
+        k in allowed && continue
         v isa banned_types && error("$k in uniforms is a banned type: $(typeof(v))")
     end
     return
@@ -85,14 +84,14 @@ struct RenderObjectUpdater <: Function
 end
 
 function (updater::RenderObjectUpdater)(args::NamedTuple, changed::NamedTuple, @nospecialize(last))
-    stroke_changed = haskey(updater.gl_names, :stroke_data_packed) &&
-        haskey(changed, :strokewidth) && changed.strokewidth &&
-        iszero(args.strokewidth) != iszero(updater.robj.uniforms[:strokewidth])
+    # stroke_changed = haskey(updater.gl_names, :stroke_data_packed) &&
+    # haskey(changed, :strokewidth) && changed.strokewidth &&
+    # iszero(args.strokewidth) != iszero(updater.robj.uniforms[:strokewidth])
     update_robjs!(updater.robj, args, changed, updater.gl_names)
-    if stroke_changed
-        GLAbstraction.clear_instructions!(updater.robj)
-        initialize_renderobject!(updater.screen, updater.robj, updater.screen.cache2plot[updater.robj.id])
-    end
+    # if stroke_changed
+    #     GLAbstraction.clear_instructions!(updater.robj)
+    #     initialize_renderobject!(updater.screen, updater.robj, updater.screen.cache2plot[updater.robj.id])
+    # end
     updater.screen.requires_update = true
     return (updater.robj,)
 end
@@ -105,6 +104,8 @@ function update_robjs!(robj, args::NamedTuple, changed::NamedTuple, gl_names::Di
         # println("Updating ", name)
         if name === :visible
             robj.visible = value
+        elseif name === :gl_zindex
+            robj.zindex = value
         elseif gl_name === :indices || gl_name === :faces
             if robj.indices isa GLAbstraction.GPUArray
                 GLAbstraction.update!(robj.indices, value)
@@ -220,11 +221,8 @@ function construct_robj(constructor!, screen, scene, attr, args, uniforms, input
         :fxaa => attr[:fxaa][],
         :overdraw => attr[:overdraw][],
         :num_clip_planes => 0, # default for in-shader resolution of clip planes
-        :scene_frame => Mat4f(I),
-        :device_to_figure_px => Mat3f(I),
-        :scene_clip_count => Int32(0),
-        # TODO: integrate this into the OIT Render Stage
-        :oit_scale => screen.config.transparency_weight_scale,
+        :oit_scale => 1000.0f0, # set/updated during plot rendering
+        :zindex => args.gl_zindex,
     )
 
     if haskey(attr, :shading)
@@ -242,8 +240,11 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
     attr = plot.attributes
 
     # These must always be there!
-    push!(uniforms, :uniform_clip_planes, :uniform_num_clip_planes, :depth_shift, :visible, :fxaa)
-    push!(uniforms, :resolution, :projection, :projectionview, :view, :upvector, :eyeposition, :view_direction)
+    core_attributes = Symbol[
+        :uniform_clip_planes, :uniform_num_clip_planes, :depth_shift, :visible, :fxaa, :gl_zindex,
+        :resolution, :projection, :projectionview, :view, :upvector, :eyeposition, :view_direction,
+    ]
+    append!(uniforms, core_attributes)
     haskey(attr, :preprojection) && push!(uniforms, :preprojection)
     push!(input2glname, :uniform_clip_planes => :clip_planes)
     get!(input2glname, :uniform_num_clip_planes, :num_clip_planes) # don't overwrite
@@ -265,15 +266,15 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
         error("Duplicate robj inputs detected in $merged_inputs: $duplicates")
     end
 
+    Makie.add_computation!(plot, Val{:gl_zindex}())
+
     robj = let
         args = NamedTuple(map(key -> key => getproperty(attr, key)[], merged_inputs))
-        robj = construct_robj(constructor!, screen, scene, attr, args, uniforms, input2glname)
-        initialize_renderobject!(screen, robj, plot)
-        robj
+        construct_robj(constructor!, screen, scene, attr, args, uniforms, input2glname)
     end
 
     # Filter out unused inputs and static attributes to prevent overwrite
-    always_keep = Set([:visible, :indices, :faces, :instances, :fxaa])
+    always_keep = Set([:visible, :indices, :faces, :instances, :fxaa, :gl_zindex])
     filter!(merged_inputs) do name
         glname = get(input2glname, name, name)
         if in(glname, always_keep)
@@ -311,8 +312,7 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
     attr.gl_renderobject[]
 
     screen.cache2plot[robj.id] = plot
-    screen.cache[objectid(plot)] = robj
-    push!(screen, scene, robj)
+    insert_robj!(screen, screen.render_context, scene, robj, plot)
 
     # For debugging/checking uniforms
     # missing_uniforms(robj, [inputs; uniforms;], input2glname)
@@ -879,10 +879,21 @@ end
 
 
 function draw_atomic(screen::Screen, scene::Scene, plot::Image)
-    return draw_atomic_as_image(screen, scene, plot)
+    # OpenGL's texture origin is at the bottom, so the image-shader baseline (no
+    # uv_transform) shows dim 1 along x and dim 2 along decreasing y. flip_y
+    # turns that into the `transpose = false` layout, the transpose uv transform
+    # then swaps dims if needed. The user uv_transform composes on the left so
+    # it acts in the matrix's own uv space.
+    flip_y = Mat3f(1, 0, 0, 0, -1, 0, 0, 1, 1)
+    map!(plot.attributes, [:uv_transform, :transpose], :oriented_uv_transform) do T, transpose
+        tt = Makie.image_transpose_uv_transform(transpose)
+        T3 = isnothing(T) ? Mat3f(I) : Mat3f(T[1], T[2], 0, T[3], T[4], 0, T[5], T[6], 1)
+        return (T3 * tt * flip_y)[Vec(1, 2), Vec(1, 2, 3)]
+    end
+    return draw_atomic_as_image(screen, scene, plot; uv_transform_key = :oriented_uv_transform)
 end
 
-function draw_atomic_as_image(screen::Screen, scene::Scene, plot)
+function draw_atomic_as_image(screen::Screen, scene::Scene, plot; uv_transform_key::Symbol = :uv_transform)
     attr = generic_robj_setup(screen, scene, plot)
 
     Makie.add_computation!(attr, Val(:uniform_clip_planes))
@@ -896,7 +907,7 @@ function draw_atomic_as_image(screen::Screen, scene::Scene, plot)
     uniforms = [
         :positions_transformed_f32c,
         :lowclip_color, :highclip_color, :nan_color,
-        :model_f32c, :uv_transform,
+        :model_f32c, uv_transform_key,
     ]
 
     input2glname = Dict{Symbol, Symbol}(
@@ -904,6 +915,7 @@ function draw_atomic_as_image(screen::Screen, scene::Scene, plot)
         :alpha_colormap => :color_map, :scaled_colorrange => :color_norm,
         :lowclip_color => :lowclip, :highclip_color => :highclip,
         :scaled_color => :image, :model_f32c => :model,
+        uv_transform_key => :uv_transform,
     )
 
     robj = register_robj!(assemble_image_robj!, screen, scene, plot, inputs, uniforms, input2glname)

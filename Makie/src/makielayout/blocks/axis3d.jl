@@ -1,4 +1,5 @@
 struct Axis3Camera <: AbstractCamera end
+is3D(::Axis3Camera) = true
 
 function add_attributes!(T::Type{<:Axis3}, graph, flattened_defaults)
     attr = documented_attributes(Axis3)
@@ -27,7 +28,6 @@ function initialize_block!(ax::Axis3)
     end
 
     onany(blockscene, scenearea, ax.clip_decorations) do area, clip
-        blockscene.clip[] = clip ? automatic : nothing
         if clip
             blockscene.viewport[] = area
         elseif blockscene.viewport[] != root(blockscene).viewport[]
@@ -43,23 +43,23 @@ function initialize_block!(ax::Axis3)
 
     axis_cam = Axis3Camera()
     cameracontrols!(scene, axis_cam)
-    scene.theme.clip_planes = map(scene, scene.transformation.model, ax.finallimits, ax.clip) do model, lims, clip
-        if clip
+    onany(scene, scene.transformation.model, ax.finallimits, ax.clip, update = true) do model, lims, clip
+        clip_planes = if clip
             _planes = planes(lims)
             _planes = apply_transform.(Ref(model), _planes)
             nudge = 1.0f0 + 1.0f-5 # clip slightly outside to avoid float precision issues with 0 margin
-            clip_planes = map(plane -> Plane3f(plane.normal, nudge * plane.distance), _planes)
-            # Creating a plot in Axis3 will read scene.theme.clip_planes to initialize
-            # them in the plot, but update them afterwards. We need to do that manually
-            for plot in scene.plots
-                if !haskey(plot.kw, :clip_planes) # not set by user
-                    plot.clip_planes = clip_planes
-                end
-            end
-            return clip_planes
+            map(plane -> Plane3f(plane.normal, nudge * plane.distance), _planes)
         else
-            return Plane3f[]
+            Plane3f[]
         end
+        scene.theme.clip_planes = clip_planes
+        for plt in scene.plots
+            # don't overwrite user set clip planes,
+            if ComputePipeline.hasinput(plt.attributes, :clip_planes) && !haskey(plt.kw, :clip_planes)
+                update!(plt, clip_planes = clip_planes)
+            end
+        end
+        return
     end
 
     mi1 = Observable(!(pi / 2 <= mod1(ax.azimuth[], 2pi) < 3pi / 2))
@@ -263,7 +263,7 @@ function initialize_block!(ax::Axis3)
     setfield!(ax, :keysevents, keysevents)
 
     on(scene, scene.events.scroll) do s
-        if is_mouseinside(scene)
+        if is_mouse_target(scene)
             ax.scrollevents[] = ScrollEvent(s[1], s[2])
             return Consume(true)
         end
@@ -290,7 +290,8 @@ function initialize_block!(ax::Axis3)
     end
 
     function process_event(event)
-        ax.scene.visible[] || return Consume(false)
+        # A hidden axis handles no input. Its interactions only learn that their gesture was cancelled.
+        scene_visible(ax.scene) || is_cancel(event) || return Consume(false)
         for (active, interaction) in values(ax.interactions)
             if active
                 maybe_consume = process_interaction(interaction, event, ax)
@@ -309,6 +310,19 @@ function initialize_block!(ax::Axis3)
     register_interaction!(ax, :scrollzoom, ScrollZoom(0.05, NaN))
     register_interaction!(ax, :translation, DragPan(NaN))
     register_interaction!(ax, :cursorfocus, FocusOnCursor(length(ax.scene.plots)))
+
+    #=
+    About draw order:
+
+    `overdraw = true` skips depth tests in W/GLMakie, so if plot 2 is ordered
+    to draw after 1 it will draw on top of one (regardless of depth). With that
+    we can use `zorder_shift` to draw a bunch of decorations in a specific order:
+    1. panels at `zorder_shift = -10_000` (no overdraw)
+    2. grid and tick lines at `zorder_shift = -9900`
+    3. back frame lines at `zorder_shift = -9800`
+    4. other docrations as well as plots at around -1 .. +31 (no overdraw)
+    5. front frame lines at `zorder_shift = 10_000`
+    =#
 
     return
 end
@@ -548,8 +562,9 @@ function add_gridlines_and_frames!(topscene, overlay, ax, dim::Int, limits, tick
     gridline1 = linesegments!(
         topscene, endpoints, color = attr(:gridcolor),
         linewidth = attr(:gridwidth), clip_planes = Plane3f[],
-        xautolimits = false, yautolimits = false, zautolimits = false, transparency = true,
-        visible = attr(:gridvisible), inspectable = false, zorder = -1
+        xautolimits = false, yautolimits = false, zautolimits = false,
+        visible = attr(:gridvisible), inspectable = false,
+        zorder_shift = -9900, overdraw = true
     )
 
     endpoints2 = lift(limits, tickvalues, min1, min2, xreversed, yreversed, zreversed) do lims, ticks, min1, min2, xrev, yrev, zrev
@@ -567,8 +582,9 @@ function add_gridlines_and_frames!(topscene, overlay, ax, dim::Int, limits, tick
     gridline2 = linesegments!(
         topscene, endpoints2, color = attr(:gridcolor),
         linewidth = attr(:gridwidth), clip_planes = Plane3f[],
-        xautolimits = false, yautolimits = false, zautolimits = false, transparency = true,
-        visible = attr(:gridvisible), inspectable = false, zorder = -1
+        xautolimits = false, yautolimits = false, zautolimits = false,
+        visible = attr(:gridvisible), inspectable = false,
+        zorder_shift = -9900, overdraw = true
     )
 
 
@@ -614,44 +630,19 @@ function add_gridlines_and_frames!(topscene, overlay, ax, dim::Int, limits, tick
 
     framelines = linesegments!(
         topscene, framepoints, color = colors, linewidth = attr(:spinewidth),
-        transparency = true, visible = attr(:spinesvisible), inspectable = false,
+        visible = attr(:spinesvisible), inspectable = false,
         xautolimits = false, yautolimits = false, zautolimits = false,
-        clip_planes = Plane3f[], zorder = -1
+        clip_planes = Plane3f[], zorder_shift = -9800, overdraw = true
     )
 
     front_framelines = linesegments!(
         overlay, framepoints_front_spines, color = attr(:spinecolor_4),
         linewidth = attr(:spinewidth),
         visible = map((a, b) -> a && b, ax.front_spines, attr(:spinesvisible)),
-        transparency = true, inspectable = false,
+        inspectable = false,
         xautolimits = false, yautolimits = false, zautolimits = false,
-        clip_planes = Plane3f[]
+        clip_planes = Plane3f[], zorder_shift = 10_000
     )
-
-    #= On transparency and render order
-    We have transparency = true here mostly for render order and depth testing
-    reasons.
-    In GLMakie:
-    - transparency = true gets rendered after transparency = false. This fixes
-      artifacts of the line AA, which mixes with the current background. (I.e.
-      if lines render first they will mix with the scene background color rather
-      than plots)
-    - transparency = true turns off depth writes which means the frame lines don't
-      see the grid lines and draw over them. This fixes grid lines poking through
-      frame lines, and also fixes mixing issues where frame lines meet. This
-      could also be fixed by explicit order with overdraw = true
-    - Note that transparency = true causes frame lines to never be 100% opaque
-      in GLMakie
-    In WGLMakie:
-    - transparency = true also turns off depth writes, see above
-    - transparency = true does not affect render order. Since it does turn off
-      depth writes other things will draw over the front frame lines. To fix this
-      we add an overlay scene which renders after the main scene, i.e. after
-      grid lines, back frame lines and user plots.
-    In CairoMakie:
-    - transparency does not matter, only plot order does. The overlay scene
-      forces does the same as in WGLMakie
-    =#
 
     return gridline1, gridline2, framelines
 end
@@ -715,25 +706,11 @@ function add_ticks_and_ticklabels!(
     end
 
     ticks = linesegments!(
-        topscene, tick_segments,
-        transparency = true, inspectable = false,
+        topscene, tick_segments, inspectable = false,
         color = attr(:tickcolor), linewidth = attr(:tickwidth),
-        space = :pixel, visible = attr(:ticksvisible), zorder = -1
+        space = :pixel, visible = attr(:ticksvisible),
+        zorder_shift = -9900, overdraw = true
     )
-
-    labels_positions = Observable{Any}()
-    map!(
-        topscene, labels_positions, tick_segments, ticklabels, attr(:ticklabelpad)
-    ) do ticksegs, ticklabs, pad
-
-        points = map(ticksegs) do (tstart, tend)
-            offset = pad * Makie.GeometryBasics.normalize(Point2f(tend - tstart))
-            tend + offset
-        end
-
-        N = min(length(ticklabs), length(points))
-        return Tuple{Any, Point2f}[(ticklabs[i], points[i]) for i in 1:N]
-    end
 
     tick_align = lift(topscene, miv, min1, min2) do mv, m1, m2
         if dim == 1
@@ -746,11 +723,24 @@ function add_ticks_and_ticklabels!(
     end
 
     ticklabels_text = text!(
-        topscene, labels_positions, align = tick_align,
+        topscene, Point2f[], text = Any[], align = tick_align,
         color = attr(:ticklabelcolor), fontsize = attr(:ticklabelsize),
         font = attr(:ticklabelfont), visible = attr(:ticklabelsvisible),
         space = :pixel, inspectable = false
     )
+
+    onany(
+        topscene, tick_segments, ticklabels, attr(:ticklabelpad)
+    ) do ticksegs, ticklabs, pad
+
+        points = map(ticksegs) do (tstart, tend)
+            offset = pad * Makie.GeometryBasics.normalize(Point2f(tend - tstart))
+            tend + offset
+        end
+
+        N = min(length(ticklabs), length(points))
+        update!(ticklabels_text, arg1 = points[1:N], text = ticklabs[1:N])
+    end
 
     label_position = Observable(Point2f(0))
     label_rotation = Observable(0.0f0)
@@ -878,11 +868,15 @@ function add_panel!(topscene, ax, dim1, dim2, dim3, limits, min3)
         )
     end
 
-    plane_offset = lift(limits, min3) do lims, mi3
+    # We translate the panel along dim3 to keep it in the background. If that
+    # axis gets reversed, we need to flip the translation target too.
+    flip = ax.attributes[(:xreversed, :yreversed, :zreversed)[dim3]]
+
+    plane_offset = lift(limits, min3, flip) do lims, mi3, flip
         mi = minimum(lims)
         ma = maximum(lims)
 
-        mi3 ? mi[dim3] : ma[dim3]
+        xor(mi3, flip) ? mi[dim3] : ma[dim3]
     end
 
     plane = Symbol((:x, :y, :z)[dim1], (:x, :y, :z)[dim2])
@@ -892,7 +886,8 @@ function add_panel!(topscene, ax, dim1, dim2, dim3, limits, min3)
         xautolimits = false, yautolimits = false, zautolimits = false,
         color = attr(:panelcolor), visible = attr(:panelvisible),
         strokecolor = :transparent, strokewidth = 0,
-        transformation = (plane, 0), clip_planes = Plane3f[], zorder = -1
+        transformation = (plane, 0), clip_planes = Plane3f[],
+        zorder_shift = -10_000
     )
 
     on(plane_offset) do offset
@@ -1171,16 +1166,7 @@ zlims!(ax::Axis3, zlims::Interval) = zlims!(ax, endpoints(zlims))
 
 function xlims!(ax::Axis3, xlims)
     xlims = map(x -> convert_dim_value(ax, 1, x), xlims)
-    if length(xlims) != 2
-        error("Invalid xlims length of $(length(xlims)), must be 2.")
-    elseif xlims[1] == xlims[2] && xlims[1] !== nothing
-        error("Can't set x limits to the same value $(xlims[1]).")
-    elseif all(x -> x isa Real, xlims) && xlims[1] > xlims[2]
-        xlims = reverse(xlims)
-        ax.xreversed[] = true
-    else
-        ax.xreversed[] = false
-    end
+    validate_user_lims(xlims, "x")
     mlims = convert_limit_attribute(ax.limits[])
 
     ax.limits = (xlims, mlims[2], mlims[3])
@@ -1190,16 +1176,7 @@ end
 
 function ylims!(ax::Axis3, ylims)
     ylims = map(x -> convert_dim_value(ax, 2, x), ylims)
-    if length(ylims) != 2
-        error("Invalid ylims length of $(length(ylims)), must be 2.")
-    elseif ylims[1] == ylims[2] && ylims[1] !== nothing
-        error("Can't set y limits to the same value $(ylims[1]).")
-    elseif all(x -> x isa Real, ylims) && ylims[1] > ylims[2]
-        ylims = reverse(ylims)
-        ax.yreversed[] = true
-    else
-        ax.yreversed[] = false
-    end
+    validate_user_lims(ylims, "y")
     mlims = convert_limit_attribute(ax.limits[])
 
     ax.limits = (mlims[1], ylims, mlims[3])
@@ -1209,16 +1186,7 @@ end
 
 function zlims!(ax::Axis3, zlims)
     zlims = map(x -> convert_dim_value(ax, 3, x), zlims)
-    if length(zlims) != 2
-        error("Invalid zlims length of $(length(zlims)), must be 2.")
-    elseif zlims[1] == zlims[2] && zlims[1] !== nothing
-        error("Can't set z limits to the same value $(zlims[1]).")
-    elseif all(x -> x isa Real, zlims) && zlims[1] > zlims[2]
-        zlims = reverse(zlims)
-        ax.zreversed[] = true
-    else
-        ax.zreversed[] = false
-    end
+    validate_user_lims(zlims, "z")
     mlims = convert_limit_attribute(ax.limits[])
 
     ax.limits = (mlims[1], mlims[2], zlims)
@@ -1265,188 +1233,6 @@ function limits!(ax::Axis3, rect::Rect3)
     Makie.ylims!(ax, ymin, ymax)
     return Makie.zlims!(ax, zmin, zmax)
 end
-
-function attribute_examples(::Type{Axis3})
-    return Dict(
-        :aspect => [
-            Example(
-                code = """
-                fig = Figure()
-
-                Axis3(fig[1, 1], aspect = (1, 1, 1), title = "aspect = (1, 1, 1)")
-                Axis3(fig[1, 2], aspect = (2, 1, 1), title = "aspect = (2, 1, 1)")
-                Axis3(fig[2, 1], aspect = (1, 2, 1), title = "aspect = (1, 2, 1)")
-                Axis3(fig[2, 2], aspect = (1, 1, 2), title = "aspect = (1, 1, 2)")
-
-                fig
-                """
-            ),
-            Example(
-                code = """
-                using FileIO
-
-                fig = Figure()
-
-                brain = load(assetpath("brain.stl"))
-
-                ax1 = Axis3(fig[1, 1], aspect = :equal, title = "aspect = :equal")
-                ax2 = Axis3(fig[1, 2], aspect = :data, title = "aspect = :data")
-
-                for ax in [ax1, ax2]
-                    mesh!(ax, brain, color = :gray80)
-                end
-
-                fig
-                """
-            ),
-        ],
-        :viewmode => [
-            Example(
-                code = """
-                fig = Figure()
-
-                for (i, viewmode) in enumerate([:fit, :fitzoom, :stretch])
-                    for (j, elevation) in enumerate([0.1, 0.2, 0.3] .* pi)
-
-                        Label(fig[i, 1:3, Top()], "viewmode = \$(repr(viewmode))", font = :bold)
-
-                        # show the extent of each cell using a box
-                        Box(fig[i, j], strokewidth = 0, color = :gray95)
-
-                        ax = Axis3(fig[i, j]; viewmode, elevation, protrusions = 0, aspect = :equal)
-                        hidedecorations!(ax)
-
-                    end
-                end
-
-                fig
-                """
-            ),
-        ],
-        :perspectiveness => [
-            Example(
-                code = """
-                fig = Figure()
-
-                for (i, perspectiveness) in enumerate(range(0, 1, length = 6))
-                    ax = Axis3(fig[fldmod1(i, 3)...]; perspectiveness, protrusions = (0, 0, 0, 15),
-                        title = ":perspectiveness = \$(perspectiveness)")
-                    hidedecorations!(ax)
-                end
-
-                fig
-                """
-            ),
-        ],
-        :azimuth => [
-            Example(
-                code = """
-                fig = Figure()
-
-                for (i, azimuth) in enumerate([0, 0.1, 0.2, 0.3, 0.4, 0.5])
-                    Axis3(fig[fldmod1(i, 3)...], azimuth = azimuth * pi,
-                        title = "azimuth = \$(azimuth)π", viewmode = :fit)
-                end
-
-                fig
-                """
-            ),
-        ],
-        :elevation => [
-            Example(
-                code = """
-                fig = Figure()
-
-                for (i, elevation) in enumerate([0, 0.05, 0.1, 0.15, 0.2, 0.25])
-                    Axis3(fig[fldmod1(i, 3)...], elevation = elevation * pi,
-                        title = "elevation = \$(elevation)π", viewmode = :fit)
-                end
-
-                fig
-                """
-            ),
-        ],
-        :xreversed => [
-            Example(
-                code = """
-                using FileIO
-
-                fig = Figure()
-
-                brain = load(assetpath("brain.stl"))
-
-                ax1 = Axis3(fig[1, 1], title = "xreversed = false")
-                ax2 = Axis3(fig[2, 1], title = "xreversed = true", xreversed = true)
-                for ax in [ax1, ax2]
-                    mesh!(ax, brain, color = getindex.(brain.position, 1))
-                end
-
-                fig
-                    """
-            ),
-        ],
-        :yreversed => [
-            Example(
-                code = """
-                using FileIO
-
-                fig = Figure()
-
-                brain = load(assetpath("brain.stl"))
-
-                ax1 = Axis3(fig[1, 1], title = "yreversed = false")
-                ax2 = Axis3(fig[2, 1], title = "yreversed = true", yreversed = true)
-                for ax in [ax1, ax2]
-                    mesh!(ax, brain, color = getindex.(brain.position, 2))
-                end
-
-                fig
-                """
-            ),
-        ],
-        :zreversed => [
-            Example(
-                code = """
-                using FileIO
-
-                fig = Figure()
-
-                brain = load(assetpath("brain.stl"))
-
-                ax1 = Axis3(fig[1, 1], title = "zreversed = false")
-                ax2 = Axis3(fig[2, 1], title = "zreversed = true", zreversed = true)
-                for ax in [ax1, ax2]
-                    mesh!(ax, brain, color = getindex.(brain.position, 3))
-                end
-
-                fig
-                """
-            ),
-        ],
-        :protrusions => [
-            Example(
-                code = """
-                    fig = Figure(backgroundcolor = :gray97)
-                    Box(fig[1, 1], strokewidth = 0) # visualizes the layout cell
-                    Axis3(fig[1, 1], protrusions = 100, viewmode = :stretch,
-                        title = "protrusions = 100")
-                    fig
-                """
-            ),
-            Example(
-                code = """
-                    fig = Figure(backgroundcolor = :gray97)
-                    Box(fig[1, 1], strokewidth = 0) # visualizes the layout cell
-                    ax = Axis3(fig[1, 1], protrusions = (0, 0, 0, 20), viewmode = :stretch,
-                        title = "protrusions = (0, 0, 0, 20)")
-                    hidedecorations!(ax)
-                    fig
-                """
-            ),
-        ]
-    )
-end
-
 
 # Axis interface
 

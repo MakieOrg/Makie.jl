@@ -102,31 +102,6 @@ function set_proj_view!(camera::Camera, projection, view)
     return camera.projection[] = projection
 end
 
-is_mouseinside(x, target) = is_mouseinside(get_scene(x), target)
-function is_mouseinside(scene::Scene, target)
-    scene === target && return false
-    Vec(figure_px_to_scene_px(scene, scene.events.mouseposition[])) in viewport(scene)[] || return false
-    for child in r.children
-        is_mouseinside(child, target) && return true
-    end
-    return false
-end
-
-"""
-    is_mouseinside(scene)
-
-Returns true if the current mouseposition is inside the given scene.
-"""
-is_mouseinside(x) = is_mouseinside(get_scene(x))
-function is_mouseinside(scene::Scene)
-    return scene.visible[] && in(Vec(figure_px_to_scene_px(scene, scene.events.mouseposition[])), viewport(scene)[])
-    # Check that mouse is not inside any other screen
-    # for child in scene.children
-    #     is_mouseinside(child) && return false
-    # end
-end
-
-
 function add_camera_computation!(graph::ComputeGraph, scene)
     # This includes all combinations of:
     # [world, eye, pixel, relative, clip] to [world, eye, pixel, relative, clip]
@@ -342,7 +317,7 @@ end
 function _register_common_camera_matrices!(plot_graph::ComputeGraph, scene_graph::ComputeGraph)
     output_names = [:view, :projection, :projectionview]
     index_names = [:view_idx, :projection_idx, :projectionview_idx]
-    matrix_nodes = getindex.(Ref(scene_graph), CAMERA_MATRIX_NAMES)
+    matrix_nodes = getindex.(Ref(scene_graph.outputs), CAMERA_MATRIX_NAMES)
 
     # Prepare nodes with indices into matrix_nodes for select
     if haskey(plot_graph, :markerspace)
@@ -387,10 +362,13 @@ function register_camera!(plot_graph::ComputeGraph, scene_graph::ComputeGraph)
     # Do we need those? Maybe also viewport?
     # type assert for safety
     add_input!(plot_graph, :viewport, scene_graph[:viewport]::Computed)
+    add_input!(plot_graph, :in3Dscene, scene_graph[:is3D]::Computed)
+
     for key in [:resolution, :scene_origin]
         haskey(plot_graph.inputs, key) && continue
         add_input!(Vec2f, plot_graph, key, getindex(scene_graph, key)::Computed)
     end
+
     for key in [:eyeposition, :upvector, :view_direction]
         add_input!(Vec3f, plot_graph, key, getindex(scene_graph, key)::Computed)
     end

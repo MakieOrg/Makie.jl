@@ -39,6 +39,13 @@ function _toggle_all_legend_visibilities_synchronized!(entry_groups)
     return
 end
 
+function validate_legend_orientation(orientation)
+    if !(orientation in (:horizontal, :vertical))
+        throw(ArgumentError("Invalid Legend orientation $(repr(orientation)). Valid values are `:horizontal` and `:vertical`."))
+    end
+    return orientation
+end
+
 block_kwargs(::Type{Legend}) = Set([:merge, :unique, :entrygroups])
 
 function initialize_block!(
@@ -55,15 +62,22 @@ function initialize_block!(
         leg::Legend,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector
+        titles::AbstractVector = fill(nothing, length(contentgroups))
     )
     entrygroups = to_entry_group(leg.attributes, contentgroups, labelgroups, titles)
     return initialize_block!(leg; entrygroups)
 end
 
-connect_sources!(l::Legend, ax::AbstractAxis) = connect_sources!(l, ax.scene)
-connect_sources!(l::Legend, scene::AbstractScene) = on(p -> notify(l.sources), l.blockscene, scene.onplot)
 connect_sources!(l::Legend, axs::AbstractArray) = foreach(ax -> connect_sources!(l, ax), axs)
+connect_sources!(l::Legend, ax::AbstractAxis) = connect_sources!(l, ax.scene)
+function connect_sources!(l::Legend, scene::AbstractScene)
+    on(l.blockscene, scene.onplot) do plotset
+        # We don't want to update when the plotset changes due to Julia exiting
+        # because that would trigger updates with freed font objects.
+        JULIA_IS_EXITING[] || notify(l.sources)
+    end
+    return
+end
 
 function initialize_block!(
         leg::Legend,
@@ -102,6 +116,7 @@ function initialize_block!(
 end
 
 function initialize_block!(leg::Legend; entrygroups)
+    validate_legend_orientation(leg.orientation[])
     entry_groups = convert(Observable{Vector{Tuple{Any, Vector{LegendEntry}}}}, entrygroups)
     blockscene = leg.blockscene
 
@@ -114,19 +129,15 @@ function initialize_block!(leg::Legend; entrygroups)
 
     legend_area = lift(round_to_IRect2D, blockscene, leg.layoutobservables.computedbbox)
 
-    scene = Scene(blockscene, blockscene.viewport, camera = campixel!)
+    scene = Scene(blockscene, blockscene.viewport)
+    campixel!(scene; absolute = true)
     leg.scene = scene
     # the rectangle in which the legend is drawn when margins are removed
     legendrect = lift(blockscene, legend_area, leg.margin, ignore_equal_values = true) do la, lm
         enlarge(la, -lm[1], -lm[2], -lm[3], -lm[4])
     end
 
-    backgroundcolor = if !isnothing(leg.bgcolor[])
-        @warn("Keyword argument `bgcolor` is deprecated, use `backgroundcolor` instead.")
-        leg.bgcolor
-    else
-        leg.backgroundcolor
-    end
+    backgroundcolor = leg.backgroundcolor
 
     bg = poly!(
         scene,
@@ -154,6 +165,7 @@ function initialize_block!(leg::Legend; entrygroups)
     entryhalfshades = [Box[]]
 
     relayout = () -> begin
+        validate_legend_orientation(leg.orientation[])
         manipulating_grid[] = true
 
         rowcol(n) = ((n - 1) ÷ leg.nbanks[] + 1, (n - 1) % leg.nbanks[] + 1)
@@ -354,7 +366,7 @@ function initialize_block!(leg::Legend; entrygroups)
                 # fill missing entry attributes with those carried by the legend
                 mergeleft!(entry.attributes, preset_attrs)
 
-                isnothing(entry.label[]) && continue
+                isnothing(to_value(entry.label)) && continue
 
                 # create the label
                 justification = map(leg.labeljustification, entry.labelhalign) do lj, lha
@@ -385,7 +397,10 @@ function initialize_block!(leg::Legend; entrygroups)
                 for element in entry.elements
                     append!(
                         symbolplots,
-                        legendelement_plots!(scene, element, rect.layoutobservables.computedbbox, entry.attributes)
+                        legendelement_plots!(
+                            rect.blockscene, element,
+                            rect.layoutobservables.computedbbox, entry.attributes
+                        )
                     )
                 end
                 push!(eplots, symbolplots)
@@ -427,6 +442,7 @@ function initialize_block!(leg::Legend; entrygroups)
     # Process hide/show events
     sevents = events(blockscene)
     on(scene, sevents.mousebutton, priority = 1) do event
+        Makie.receives_events(blockscene) || return Consume(false)
         mpos = sevents.mouseposition[]
         if (event.action == Mouse.release) && in(mpos, legend_area[])
             if event.button == Mouse.left
@@ -548,7 +564,8 @@ function legendelement_plots!(scene, element::ImageElement, bbox::Observable{Rec
     end
     plt = image!(
         scene, map(first, scene, lims), map(last, scene, lims),
-        attr.data, colormap = attr.colormap, colorrange = attr.imagecolorrange,
+        attr.data, transpose = false,
+        colormap = attr.colormap, colorrange = attr.imagecolorrange,
         inspectable = false, alpha = attr.alpha, interpolate = attr.interpolate
     )
 
@@ -1041,12 +1058,13 @@ Legend(
         fig_or_scene,
         contentgroups::AbstractVector{<:AbstractVector},
         labelgroups::AbstractVector{<:AbstractVector},
-        titles::AbstractVector;
+        titles::AbstractVector = fill(nothing, length(contentgroups));
         kwargs...)
 
 Create a multi-group legend from `contentgroups`, `labelgroups` and `titles`.
 Each group from `contentgroups` and `labelgroups` is associated with one title
-from `titles` (a title can be `nothing` to hide it).
+from `titles` (a title can be `nothing` to hide it). If `titles` is omitted,
+none of the groups has a title.
 
 Within each group, each content element is associated with one label. A content
 element can be an `AbstractPlot`, an array of `AbstractPlots`, a `LegendElement`,
@@ -1056,7 +1074,7 @@ Legend(
     fig_or_scene,
     contentgroups::AbstractVector{<:AbstractVector},
     labelgroups::AbstractVector{<:AbstractVector},
-    titles::AbstractVector;
+    titles::AbstractVector = fill(nothing, length(contentgroups));
     kwargs...
 )
 
@@ -1081,7 +1099,7 @@ function get_labeled_plots(ax; merge::Bool, unique::Bool)
     end
 
     labels_init = map(lplots_init) do l
-        l.label[]
+        to_value(l.label)
     end
 
     lplots_flat, labels_flat = if any(x -> x isa AbstractVector, labels_init)
@@ -1150,11 +1168,59 @@ function get_plots(scene::Scene)
     return plots
 end
 
-# convenience constructor for axis legend
-axislegend(ax = current_axis(); kwargs...) = axislegend(ax, ax; kwargs...)
+"""
+    Legend(ax::Axis; position = :rt, kwargs...)
+    Legend(ax::Axis, title; position = :rt, kwargs...)
 
-axislegend(title::AbstractString; kwargs...) = axislegend(current_axis(), current_axis(), title; kwargs...)
-axislegend(ax, title::AbstractString; kwargs...) = axislegend(ax, ax, title; kwargs...)
+Create a legend positioned inside an Axis's plot area.
+
+This is a convenience constructor that automatically extracts labeled plots from the axis
+and positions the legend using the `position` argument.
+
+## Arguments
+- `ax`: The axis to place the legend in and extract plots from
+- `title`: Optional title for the legend
+
+## Keyword Arguments
+- `position`: Position symbol (`:rt`, `:lt`, `:rb`, `:lb`, `:ct`, `:cb`, `:lc`, `:rc`, `:cc`)
+              or tuple `(halign, valign)`. Default: `:rt`
+- `margin`: Margin around the legend. Default: `(6, 6, 6, 6)` for `(left, right, bottom, top)`
+- `merge`: If `true`, merge plots with the same label. Default: `false`
+- `unique`: If `true`, only show unique label/plot-type combinations. Default: `false`
+- All other keyword arguments are passed to `Legend`
+
+## Examples
+```julia
+fig, ax, pl = scatter(rand(10), label="Points")
+Legend(ax)  # Creates legend at default position :rt
+
+lines!(ax, rand(10), label="Line")
+Legend(ax; position=:lt, title="My Legend")
+```
+"""
+function Legend(
+        ax::Union{Axis, Axis3}, _title = nothing;
+        position = :rt, title = _title, kwargs...
+    )
+    pos_kw = legend_position_to_aligns(position)
+    return Legend(
+        ax.parent, ax, title; margin = axislegend_margin(kwargs),
+        bbox = ax.scene.viewport, pos_kw..., kwargs...
+    )
+end
+
+# This effectively replaces the default set for margin in @Block without
+# breaking theming rules. It prioritizes kwargs > theme overwrites > default
+axislegend_margin(kwargs) = get(
+    kwargs, :margin,
+    get(something(theme(:Legend), NamedTuple()), :margin, (6, 6, 6, 6))
+)
+
+# convenience constructor for axis legend
+axislegend(ax = current_axis(); kwargs...) = Legend(ax; kwargs...)
+
+axislegend(title::AbstractString; kwargs...) = Legend(current_axis(), title; kwargs...)
+axislegend(ax, title::AbstractString; kwargs...) = Legend(ax, title; kwargs...)
 
 """
     axislegend(ax, args...; position = :rt, kwargs...)
@@ -1175,16 +1241,16 @@ same labels are treated. If merge is true, all plot objects with the same
 label will be layered on top of each other into one legend entry. If unique
 is true, all plot objects with the same plot type and label will be reduced
 to one occurrence.
+
+Note: This is equivalent to `Legend(ax; position, kwargs...)`.
 """
 function axislegend(ax, args...; position = :rt, kwargs...)
+    # `args` are explicit legend contents (contents, labels[, title]), so the
+    # legend belongs to the axis' parent, placed over the axis' viewport.
     return Legend(
         ax.parent, args...;
         bbox = ax.scene.viewport,
-        margin = get(
-            kwargs,
-            :margin,
-            get(something(theme(:Legend), NamedTuple()), :margin, (6, 6, 6, 6))
-        ),
+        margin = axislegend_margin(kwargs),
         legend_position_to_aligns(position)...,
         kwargs...
     )
@@ -1252,150 +1318,4 @@ function shade_visible_mode(visibilities)
     n_visible == 0 && return :show
     # partly show shade if some but not all are visible
     return :halfshow
-end
-
-function attribute_examples(::Type{Legend})
-    return Dict(
-        :colgap => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                Legend(fig[1, 2], ax, "Default", nbanks = 2)
-                Legend(fig[1, 3], ax, "colgap = 40", nbanks = 2, colgap = 40)
-                fig
-                """
-            ),
-        ],
-        :groupgap => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lin = lines!(ax, 1:10, linestyle = :dash)
-                pol = poly!(ax, [(5, 0), (10, 0), (7.5, 5)])
-                sca = scatter!(ax, 4:13)
-                Legend(fig[1, 2],
-                    [[lin], [pol], [sca]],
-                    [["Line"], ["Poly"], ["Scatter"]],
-                    ["Default", "Group 2", "Group 3"];
-
-                )
-                Legend(fig[1, 3],
-                    [[lin], [pol], [sca]],
-                    [["Line"], ["Poly"], ["Scatter"]],
-                    ["groupgap = 30", "Group 2", "Group 3"];
-                    groupgap = 30,
-                )
-                fig
-                """
-            ),
-        ],
-        :patchsize => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                Legend(fig[1, 2], ax, "Default")
-                Legend(fig[1, 3], ax, "(40, 20)", patchsize = (40, 20))
-                fig
-                """
-            ),
-        ],
-        :patchlabelgap => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                Legend(fig[1, 2], ax, "Default")
-                Legend(fig[1, 3], ax, "patchlabelgap\n= 20", patchlabelgap = 20)
-                fig
-                """
-            ),
-        ],
-        :orientation => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                Legend(fig[2, 1], ax, "orientation\n= :horizontal", orientation = :horizontal)
-                Legend(fig[1, 2], ax, "orientation\n= :vertical", orientation = :vertical)
-                fig
-                """
-            ),
-        ],
-        :nbanks => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                grid = GridLayout(fig[1, 2], tellheight = false)
-                Legend(grid[1, 1], ax, "nbanks = 1", nbanks = 1, tellheight = true)
-                Legend(grid[1, 2], ax, "nbanks = 2", nbanks = 2, tellheight = true)
-                Legend(grid[2, :], ax, "nbanks = 3", nbanks = 3, tellheight = true)
-                fig
-                """
-            ),
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                grid = GridLayout(fig[2, 1], tellwidth = false)
-                Legend(grid[1, 1], ax, "nbanks = 1", nbanks = 1,
-                    orientation = :horizontal, tellwidth = true)
-                Legend(grid[2, 1], ax, "nbanks = 2", nbanks = 2,
-                    orientation = :horizontal, tellwidth = true)
-                Legend(grid[:, 2], ax, "nbanks = 3", nbanks = 3,
-                    orientation = :horizontal, tellwidth = true)
-                fig
-                """
-            ),
-        ],
-        :titleposition => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                Legend(fig[1, 2], ax, "titleposition\n= :top", titleposition = :top)
-                Legend(fig[1, 3], ax, "titleposition\n= :left", titleposition = :left)
-                fig
-                """
-            ),
-        ],
-        :rowgap => [
-            Example(
-                code = """
-                fig = Figure()
-                ax = Axis(fig[1, 1])
-                lines!(ax, 1:10, linestyle = :dash, label = "Line")
-                poly!(ax, [(5, 0), (10, 0), (7.5, 5)], label = "Poly")
-                scatter!(ax, 4:13, label = "Scatter")
-                Legend(fig[1, 2], ax, "Default")
-                Legend(fig[1, 3], ax, "rowgap = 10", rowgap = 10)
-                fig
-                """
-            ),
-        ],
-    )
 end

@@ -28,38 +28,39 @@ mutable struct FramebufferManager
     size::NTuple{2, Int}
 
     buffers::Vector{Texture}
-    # TODO: Consider removing this and handling resize and deletion in framebuffer.
-    # This might be useful to allow half-resolution rendering for example.
-    children::Vector{GLFramebuffer}
+    framebuffers::Dict{Tuple{Vararg{Pair{Symbol, Int}}}, GLFramebuffer}
 end
 
-Makie.@noconstprop function FramebufferManager(context, fb_size::NTuple{2, Int})
-    return FramebufferManager(context, fb_size, Texture[], GLFramebuffer[])
+function FramebufferManager(context, fb_size::NTuple{2, Int})
+    return FramebufferManager(context, fb_size, Texture[], Dict())
 end
 
 Base.size(manager::FramebufferManager) = manager.size
-Base.isempty(manager::FramebufferManager) = isempty(manager.children)
+Base.isempty(manager::FramebufferManager) = isempty(manager.framebuffers)
 GLAbstraction.get_buffer(fb::FramebufferManager, idx::Int) = fb.buffers[idx]
-GLAbstraction.bind(fb::FramebufferManager) = GLAbstraction.bind(fb.children[end])
-display_framebuffer(fb::FramebufferManager) = last(fb.children)
+# GLAbstraction.bind(fb::FramebufferManager) = GLAbstraction.bind(fb.children[end])
+# display_framebuffer(fb::FramebufferManager) = last(fb.children)
 
 function Base.resize!(manager::FramebufferManager, w::Int, h::Int)
     gl_switch_context!(manager.context)
     manager.size = (w, h)
+    for fb in values(manager.framebuffers)
+        resize!(fb, w, h)
+    end
     return
 end
 
 # destroys everything
 function destroy!(manager::FramebufferManager)
     ctx = manager.context
-    ShaderAbstractions.switch_context!(ctx)
+    gl_switch_context!(ctx)
     # avoid try .. catch at call site, and allow cleanup to run
     GLAbstraction.require_context_no_error(ctx)
 
     GLAbstraction.free.(manager.buffers)
-    GLAbstraction.free.(manager.children)
+    GLAbstraction.free.(values(manager.framebuffers))
     empty!(manager.buffers)
-    empty!(manager.children)
+    empty!(manager.framebuffers)
     return
 end
 
@@ -78,30 +79,41 @@ attachments are referenced to by index and named with a Symbol via
 This function is mainly meant to be used with the inputs or outputs of a
 `stage::LoweredStage`. For example: `generate_buffers(manager, stage.inputs)`.
 """
-Makie.@noconstprop function generate_framebuffer(manager::FramebufferManager, name2idx::Vector{Pair{Symbol, Int64}})
-    filter!(fb -> fb.id != 0, manager.children) # cleanup?
+function generate_framebuffer(manager::FramebufferManager, name2idx::Vector{Pair{Symbol, Int}})
+    return get!(manager.framebuffers, Tuple(name2idx)) do
+        fb = GLFramebuffer(manager.context, size(manager))
 
-    fb = GLFramebuffer(manager.context, size(manager))
+        for (name, idx) in name2idx
+            haskey(fb, name) && error("Can't add duplicate buffer $name")
 
-    for (name, idx) in name2idx
-        haskey(fb, name) && error("Can't add duplicate buffer $name")
+            buffer = manager.buffers[idx]
 
-        buffer = manager.buffers[idx]
+            if buffer.format == GL_DEPTH_STENCIL
+                attach_depthstencilbuffer(fb, name, buffer)
+            elseif buffer.format == GL_DEPTH_COMPONENT
+                attach_depthbuffer(fb, name, buffer)
+            elseif buffer.format == GL_STENCIL
+                attach_stencilbuffer(fb, name, buffer)
+            else
+                attach_colorbuffer(fb, name, buffer)
+            end
+        end
 
-        if buffer.format == GL_DEPTH_STENCIL
-            attach_depthstencilbuffer(fb, name, buffer)
-        elseif buffer.format == GL_DEPTH_COMPONENT
-            attach_depthbuffer(fb, name, buffer)
-        elseif buffer.format == GL_STENCIL
-            attach_stencilbuffer(fb, name, buffer)
-        else
-            attach_colorbuffer(fb, name, buffer)
+        return fb
+    end
+end
+
+function replace_buffer!(manager::FramebufferManager, idx::Integer, new::Texture{T, 2}) where {T}
+    old = manager.buffers[idx]
+    gl_switch_context!(manager.context)
+    for fb in values(manager.framebuffers)
+        for (i, tex) in enumerate(fb.buffers)
+            tex === old && GLAbstraction.replace_attachment!(fb, i, new)
         end
     end
-
-    push!(manager.children, fb)
-
-    return fb
+    manager.buffers[idx] = new
+    GLAbstraction.free(old)
+    return
 end
 
 
@@ -147,15 +159,16 @@ function ShaderAbstractions.native_context_alive(x::GLFW.Window)
 end
 
 function check_context(ctx)
-    !GLFW.is_initialized() && return "GLFW is not initialized, and therefore $ctx is invalid."
-    was_destroyed(ctx) && return "Context $ctx has been destroyed."
+    ctx isa GLFW.Window && !GLFW.is_initialized() && return "GLFW is not initialized, and therefore $ctx is invalid."
+    ShaderAbstractions.context_alive(ctx) || return "Context $ctx is no longer alive."
     return nothing
 end
 
 function GLAbstraction.require_context_no_error(ctx, current = ShaderAbstractions.current_context())
     msg = check_context(ctx)
     msg !== nothing && return msg
-    ctx !== current && return "Context $ctx must be current, but $current is."
+    matches = ctx isa GLFW.Window && current isa GLFW.Window ? ctx.handle === current.handle : ctx === current
+    matches || return "Context $ctx must be current, but $current is."
     return nothing
 end
 

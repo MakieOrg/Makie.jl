@@ -1,14 +1,15 @@
-function gridline_points(offset::Point2f, tickpositions::Vector{Point2f})
+function gridline_points(offset::Point2f, tickpositions::Vector{Point2f}, origin = Point2f(0))
     result = Point2f[]
     for gridstart in tickpositions
         opposite_tickpos = gridstart .+ offset
-        push!(result, gridstart, opposite_tickpos)
+        push!(result, gridstart - origin, opposite_tickpos - origin)
     end
     return result
 end
 
 function process_axis_event(ax, event)
-    ax.scene.visible[] || return Consume(false)
+    # A hidden axis handles no input. Its interactions only learn that their gesture was cancelled.
+    scene_visible(ax.scene) || is_cancel(event) || return Consume(false)
     for (active, interaction) in values(ax.interactions)
         if active
             maybe_consume = process_interaction(interaction, event, ax)
@@ -28,7 +29,7 @@ function register_events!(ax, scene)
     evs = events(scene)
 
     on(scene, evs.scroll) do s
-        if is_mouseinside(scene)
+        if is_mouse_target(scene)
             result = setindex!(scrollevents, ScrollEvent(s[1], s[2]))
             return Consume(result)
         end
@@ -63,8 +64,8 @@ function calculate_axis_projection_matrix(scene::Scene, tf, lims, xrev::Bool, yr
     nearclip = -10_000f0
     farclip = 10_000f0
 
-    # we are computing transformed camera position, so this isn't space dependent
-    tlims = Makie.apply_transform(tf, lims)
+    # positivize widths in case the transform inverts space
+    tlims = positivize(apply_transform(tf, lims))
 
     update_limits!(scene.float32convert, tlims) # update float32 scaling
     lims32 = f32_convert(scene.float32convert, tlims)  # get scaled limits
@@ -123,14 +124,25 @@ end
 
 block_kwargs(::Type{Axis}) = Set([:palette])
 function initialize_block!(ax::Axis; palette = nothing)
-    blockscene = ax.blockscene
     elements = Dict{Symbol, Any}()
     ax.elements = elements
 
-    scene = Scene(blockscene, viewport = Rect2i(0, 0, 0, 0), visible = false)
+    scene = Scene(ax.blockscene, viewport = Rect2i(0, 0, 0, 0))
+    cameracontrols!(scene, AxisCamera())
+
+    bg_scene = Scene(
+        ax.blockscene, camera = campixel!, viewport = scene.viewport,
+        clear = map(c -> alpha(to_color(c)) == 1, ax.backgroundcolor),
+        backgroundcolor = ax.backgroundcolor, zindex = -1
+    )
+    # Decorations use the window-absolute pixel space of the block scene
+    decoration_scene = Scene(ax.blockscene)
+    campixel!(decoration_scene; absolute = true)
+    ax.decoration_scene = decoration_scene
+
     add_input!(ax, :viewport, scene.viewport)
-    # Hide to block updates, will be unhidden! in constructor who calls this!
-    @assert !scene.visible[]
+    # The enclosing block scene is still hidden during construction.
+    @assert !scene_visible(scene)
     ax.scene = scene
     # transfer conversions from axis to scene if there are any
     # or the other way around
@@ -141,7 +153,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     initialize_limit_computations!(ax)
 
     add_input!(ax, :computedbbox, ax.layoutobservables.computedbbox)
-    map!(calculate_scenearea, ax, [:computedbbox, :finallimits, :aspect], :scenearea)
+    map!(calculate_scenearea, ax, [:computedbbox, :finallimits, :aspect, :xscale, :yscale], :scenearea)
     connect!(scene.viewport, ax.scenearea)
 
     if !isnothing(palette)
@@ -150,13 +162,15 @@ function initialize_block!(ax::Axis; palette = nothing)
         ax.scene.theme.palette = palette_attr
     end
 
+    # Note: This is now a fallback for transparent backgroundcolors
     # TODO: replace with mesh, however, CairoMakie needs a poly path for this signature
     # so it doesn't rasterize the scene
     background = poly!(
-        blockscene, ax.viewport; color = ax.backgroundcolor, inspectable = false,
-        shading = NoShading, strokecolor = :transparent
+        ax.blockscene, ax.viewport; color = ax.backgroundcolor, inspectable = false,
+        shading = NoShading, strokecolor = :transparent,
+        visible = map(c -> alpha(to_color(c)) != 1, ax.backgroundcolor)
     )
-    background.zorder = -100
+    translate!(background, 0, 0, -100)
     elements[:background] = background
 
     map!(ax, [:xaxisposition, :viewport], :xaxis_endpoints) do xaxisposition, area
@@ -211,7 +225,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     map!(ylimits, ax, :finallimits, :finalylimits)
 
     xaxis = LineAxis(
-        blockscene, ComputePipeline.ComputeGraphView(ax.attributes, :xaxis),
+        decoration_scene, ComputePipeline.ComputeGraphView(ax.attributes, :xaxis),
         endpoints = ax.xaxis_endpoints, limits = ax.finalxlimits,
         flipped = ax.xaxis_flipped, ticklabelrotation = ax.xticklabelrotation,
         ticklabelalign = ax.xticklabelalign, labelsize = ax.xlabelsize,
@@ -230,7 +244,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     ax.xaxis = xaxis
 
     yaxis = LineAxis(
-        blockscene, ComputePipeline.ComputeGraphView(ax.attributes, :yaxis),
+        decoration_scene, ComputePipeline.ComputeGraphView(ax.attributes, :yaxis),
         endpoints = ax.yaxis_endpoints, limits = ax.finalylimits,
         flipped = ax.yaxis_flipped, ticklabelrotation = ax.yticklabelrotation,
         ticklabelalign = ax.yticklabelalign, labelsize = ax.ylabelsize,
@@ -248,40 +262,14 @@ function initialize_block!(ax::Axis; palette = nothing)
 
     ax.yaxis = yaxis
 
-    map!(
-        ax,
-        [:viewport, :spinewidth, :xaxisposition],
-        :xoppositelinepoints
-    ) do r, sw, xaxpos
-        if xaxpos === :top
-            y = bottom(r)
-            p1 = Point2f(left(r) - 0.5sw, y)
-            p2 = Point2f(right(r) + 0.5sw, y)
-            return [p1, p2]
-        else
-            y = top(r)
-            p1 = Point2f(left(r) - 0.5sw, y)
-            p2 = Point2f(right(r) + 0.5sw, y)
-            return [p1, p2]
-        end
+    map!(ax, [:viewport, :xaxisposition], :xoppositelinepoints) do r, xaxpos
+        y = xaxpos === :top ? bottom(r) : top(r)
+        return [Point2f(left(r), y), Point2f(right(r), y)]
     end
 
-    map!(
-        ax,
-        [:viewport, :spinewidth, :yaxisposition],
-        :yoppositelinepoints
-    ) do r, sw, yaxpos
-        if yaxpos === :right
-            x = left(r)
-            p1 = Point2f(x, bottom(r) - 0.5sw)
-            p2 = Point2f(x, top(r) + 0.5sw)
-            return [p1, p2]
-        else
-            x = right(r)
-            p1 = Point2f(x, bottom(r) - 0.5sw)
-            p2 = Point2f(x, top(r) + 0.5sw)
-            return [p1, p2]
-        end
+    map!(ax, [:viewport, :yaxisposition], :yoppositelinepoints) do r, yaxpos
+        x = yaxpos === :right ? left(r) : right(r)
+        return [Point2f(x, bottom(r)), Point2f(x, top(r))]
     end
 
     map!(
@@ -291,10 +279,10 @@ function initialize_block!(ax::Axis; palette = nothing)
     )
     map!((a, b) -> a && b, ax, [:xticksmirrored, :xticksvisible], :mirroredxticksvisible)
     xticksmirrored_lines = linesegments!(
-        blockscene, ax.xticksmirrored_points, visible = ax.mirroredxticksvisible,
+        decoration_scene, ax.xticksmirrored_points, visible = ax.mirroredxticksvisible,
         linewidth = ax.xtickwidth, color = ax.xtickcolor
     )
-    xticksmirrored_lines.zorder = 10
+    translate!(xticksmirrored_lines, 0, 0, 10)
 
     map!(
         mirror_yticks, ax,
@@ -303,10 +291,10 @@ function initialize_block!(ax::Axis; palette = nothing)
     )
     map!((a, b) -> a && b, ax, [:yticksmirrored, :yticksvisible], :mirroredyticksvisible)
     yticksmirrored_lines = linesegments!(
-        blockscene, ax.yticksmirrored_points, visible = ax.mirroredyticksvisible,
+        decoration_scene, ax.yticksmirrored_points, visible = ax.mirroredyticksvisible,
         linewidth = ax.ytickwidth, color = ax.ytickcolor
     )
-    yticksmirrored_lines.zorder = 10
+    translate!(yticksmirrored_lines, 0, 0, 10)
 
     map!(
         mirror_xticks, ax,
@@ -315,10 +303,10 @@ function initialize_block!(ax::Axis; palette = nothing)
     )
     map!((a, b) -> a && b, ax, [:xticksmirrored, :xminorticksvisible], :mirroredxminorticksvisible)
     xminorticksmirrored_lines = linesegments!(
-        blockscene, ax.xminorticksmirrored, visible = ax.mirroredxminorticksvisible,
+        decoration_scene, ax.xminorticksmirrored, visible = ax.mirroredxminorticksvisible,
         linewidth = ax.xminortickwidth, color = ax.xminortickcolor
     )
-    xminorticksmirrored_lines.zorder = 10
+    translate!(xminorticksmirrored_lines, 0, 0, 10)
 
     map!(
         mirror_yticks, ax,
@@ -327,29 +315,28 @@ function initialize_block!(ax::Axis; palette = nothing)
     )
     map!((a, b) -> a && b, ax, [:yticksmirrored, :yminorticksvisible], :mirroredyminorticksvisible)
     yminorticksmirrored_lines = linesegments!(
-        blockscene, ax.yminorticksmirrored, visible = ax.mirroredyminorticksvisible,
+        decoration_scene, ax.yminorticksmirrored, visible = ax.mirroredyminorticksvisible,
         linewidth = ax.yminortickwidth, color = ax.yminortickcolor
     )
-    yminorticksmirrored_lines.zorder = 10
+    translate!(yminorticksmirrored_lines, 0, 0, 10)
 
     xoppositeline = linesegments!(
-        blockscene, ax.xoppositelinepoints, linewidth = ax.spinewidth,
+        decoration_scene, ax.xoppositelinepoints, linewidth = ax.spinewidth,
         visible = ax.xoppositespinevisible, color = ax.xoppositespinecolor,
-        inspectable = false,
-        linestyle = nothing
+        inspectable = false, linestyle = nothing, linecap = :square
     )
     elements[:xoppositeline] = xoppositeline
-    xoppositeline.zorder = 20
+    translate!(xoppositeline, 0, 0, 20)
 
     yoppositeline = linesegments!(
-        blockscene, ax.yoppositelinepoints, linewidth = ax.spinewidth,
+        decoration_scene, ax.yoppositelinepoints, linewidth = ax.spinewidth,
         visible = ax.yoppositespinevisible, color = ax.yoppositespinecolor,
-        inspectable = false,
-        linestyle = nothing
+        inspectable = false, linestyle = nothing, linecap = :square
     )
     elements[:yoppositeline] = yoppositeline
-    yoppositeline.zorder = 20
+    translate!(yoppositeline, 0, 0, 20)
 
+    # axis.tickpositions are in global pixel space, we need viewport local
     map!(
         ax,
         [(:xaxis, :tickpositions), :xaxisposition, :viewport],
@@ -357,7 +344,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     ) do tickpos, axispos, area
         local pxheight::Float32 = height(area)
         local offset::Float32 = axispos === :bottom ? pxheight : -pxheight
-        return gridline_points(Point2f(0, offset), tickpos)
+        return gridline_points(Point2f(0, offset), tickpos, origin(area))
     end
 
     map!(
@@ -367,7 +354,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     ) do tickpos, axispos, area
         local pxwidth::Float32 = width(area)
         local offset::Float32 = axispos === :left ? pxwidth : -pxwidth
-        return gridline_points(Point2f(offset, 0), tickpos)
+        return gridline_points(Point2f(offset, 0), tickpos, origin(area))
     end
 
     map!(
@@ -377,7 +364,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     ) do tickpos, axispos, area
         local pxheight::Float32 = height(area)
         local offset::Float32 = axispos === :bottom ? pxheight : -pxheight
-        return gridline_points(Point2f(0, offset), tickpos)
+        return gridline_points(Point2f(0, offset), tickpos, origin(area))
     end
 
     map!(
@@ -387,39 +374,39 @@ function initialize_block!(ax::Axis; palette = nothing)
     ) do tickpos, axispos, area
         local pxwidth::Float32 = width(area)
         local offset::Float32 = axispos === :left ? pxwidth : -pxwidth
-        return gridline_points(Point2f(offset, 0), tickpos)
+        return gridline_points(Point2f(offset, 0), tickpos, origin(area))
     end
 
     xgridlines = linesegments!(
-        blockscene, ax.xgrid_points, linewidth = ax.xgridwidth, visible = ax.xgridvisible,
+        bg_scene, ax.xgrid_points, linewidth = ax.xgridwidth, visible = ax.xgridvisible,
         color = ax.xgridcolor, linestyle = ax.xgridstyle, inspectable = false
     )
     # put gridlines behind the zero plane so they don't overlay plots
-    xgridlines.zorder = -10
+    translate!(xgridlines, 0, 0, -10)
     elements[:xgridlines] = xgridlines
 
     xminorgridlines = linesegments!(
-        blockscene, ax.xminorgrid_points, linewidth = ax.xminorgridwidth, visible = ax.xminorgridvisible,
+        bg_scene, ax.xminorgrid_points, linewidth = ax.xminorgridwidth, visible = ax.xminorgridvisible,
         color = ax.xminorgridcolor, linestyle = ax.xminorgridstyle, inspectable = false
     )
     # put gridlines behind the zero plane so they don't overlay plots
-    xminorgridlines.zorder = -10
+    translate!(xminorgridlines, 0, 0, -10)
     elements[:xminorgridlines] = xminorgridlines
 
     ygridlines = linesegments!(
-        blockscene, ax.ygrid_points, linewidth = ax.ygridwidth, visible = ax.ygridvisible,
+        bg_scene, ax.ygrid_points, linewidth = ax.ygridwidth, visible = ax.ygridvisible,
         color = ax.ygridcolor, linestyle = ax.ygridstyle, inspectable = false
     )
     # put gridlines behind the zero plane so they don't overlay plots
-    ygridlines.zorder = -10
+    translate!(ygridlines, 0, 0, -10)
     elements[:ygridlines] = ygridlines
 
     yminorgridlines = linesegments!(
-        blockscene, ax.yminorgrid_points, linewidth = ax.yminorgridwidth, visible = ax.yminorgridvisible,
+        bg_scene, ax.yminorgrid_points, linewidth = ax.yminorgridwidth, visible = ax.yminorgridvisible,
         color = ax.yminorgridcolor, linestyle = ax.yminorgridstyle, inspectable = false
     )
     # put gridlines behind the zero plane so they don't overlay plots
-    yminorgridlines.zorder = -10
+    translate!(yminorgridlines, 0, 0, -10)
     elements[:yminorgridlines] = yminorgridlines
 
     map!(
@@ -439,7 +426,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     map!(align -> (align, :bottom), ax, :titlealign, :titlealign_tuple)
 
     subtitlet = text!(
-        blockscene,
+        decoration_scene,
         ax.subtitlepos,
         text = ax.subtitle,
         visible = ax.subtitlevisible,
@@ -468,7 +455,7 @@ function initialize_block!(ax::Axis; palette = nothing)
     )
 
     titlet = text!(
-        blockscene, ax.titlepos,
+        decoration_scene, ax.titlepos,
         text = ax.title,
         visible = ax.titlevisible,
         fontsize = ax.titlesize,
@@ -667,7 +654,7 @@ function initialize_limit_computations!(ax)
 
     map!(
         adjustlimits, attr,
-        [:targetlimits, :autolimitaspect, :viewport, :xautolimitmargin, :yautolimitmargin],
+        [:targetlimits, :autolimitaspect, :viewport, :xautolimitmargin, :yautolimitmargin, :xscale, :yscale],
         :finallimits
     )
 
@@ -704,7 +691,7 @@ function get_limits(ax::Axis, tf, itf)
                 try
                     bb = apply_transform(itf, bb)
                 catch e
-                    @warn "Failed to apply inverse transform $itf to bounding box $bb. Falling back on data_limits()." exception = e
+                    @warn "Failed to apply inverse transform $itf to bounding box $bb. Falling back on data_limits()." exception = (e, Base.catch_backtrace())
                     bb = data_limits(ax.scene, exclude)
                 end
                 mini, maxi = extrema(Rect2d(bb))
@@ -766,7 +753,7 @@ function calculate_local_limits(ax, (user_xlims, user_ylims), tf, itf, xmargins,
 
 end
 
-function adjustlimits(limits, autolimitaspect, viewport, xautolimitmargin, yautolimitmargin)
+function adjustlimits(limits, autolimitaspect, viewport, xautolimitmargin, yautolimitmargin, xscale, yscale)
     # in the simplest case, just update the final limits with the target limits
     if isnothing(autolimitaspect) || width(viewport) == 0 || height(viewport) == 0
         return limits
@@ -775,9 +762,11 @@ function adjustlimits(limits, autolimitaspect, viewport, xautolimitmargin, yauto
     xlims = (left(limits), right(limits))
     ylims = (bottom(limits), top(limits))
 
+    # issue #5909: aspect ratios and expansions are computed in scaled (e.g. log10) coordinates
     viewport_aspect = width(viewport) / height(viewport)
-    data_aspect = (xlims[2] - xlims[1]) / (ylims[2] - ylims[1])
+    data_aspect = scaled_width(xscale, xlims...) / scaled_width(yscale, ylims...)
     aspect_ratio = data_aspect / viewport_aspect
+
 
     correction_factor = autolimitaspect / aspect_ratio
 
@@ -785,98 +774,92 @@ function adjustlimits(limits, autolimitaspect, viewport, xautolimitmargin, yauto
         # need to go wider
         marginsum = sum(xautolimitmargin)
         ratios = (marginsum == 0) ? (0.5, 0.5) : (xautolimitmargin ./ marginsum)
-        xlims = expandlimits(xlims, ((correction_factor - 1) .* ratios)..., identity) # don't use scale here?
+        xlims = expandlimits(xlims, ((correction_factor - 1) .* ratios)..., xscale)
     elseif correction_factor < 1
         # need to go taller
         marginsum = sum(yautolimitmargin)
         ratios = (marginsum == 0) ? (0.5, 0.5) : (yautolimitmargin ./ marginsum)
-        ylims = expandlimits(ylims, (((1 / correction_factor) - 1) .* ratios)..., identity) # don't use scale here?
+        ylims = expandlimits(ylims, (((1 / correction_factor) - 1) .* ratios)..., yscale)
     end
 
     return BBox(xlims[1], xlims[2], ylims[1], ylims[2])
 end
 
-function prepare_user_lims(ax, _lims, idx)
-    dim = ("x", "y")[idx]
-    lims = map(x -> convert_dim_value(ax, idx, x), _convert_single_limit(_lims))
-    reversed = false
+function validate_user_lims(lims, dim)
     if length(lims) != 2
         error("Invalid $(dim)lims length of $(length(lims)), must be 2.")
     elseif lims[1] == lims[2] && lims[1] !== nothing
         error("Can't set $dim limits to the same value $(lims[1]).")
     elseif all(x -> x isa Real, lims) && lims[1] > lims[2]
-        lims = reverse(lims)
-        reversed = true
+        throw(ArgumentError("$dim limits must be ascending, got $lims. Set `$(dim)reversed = true` on the axis to reverse its direction."))
     end
-    return lims, reversed
+    return
 end
 
-function update_xlims_locally!(ax, xlims, xreversed)
+function prepare_user_lims(ax, _lims, idx)
+    lims = map(x -> convert_dim_value(ax, idx, x), _convert_single_limit(_lims))
+    validate_user_lims(lims, ("x", "y")[idx])
+    return lims
+end
+
+function update_xlims_locally!(ax, xlims)
     # update xlims if they changed, keep ylims
     update!(
         ax,
         limits = (xlims, ax.limits[][2]),
         _limit_update_rule = (:force, :deny),
-        xreversed = xreversed
     )
     return
 end
 
-function update_ylims_locally!(ax, ylims, yreversed)
+function update_ylims_locally!(ax, ylims)
     # update ylims if they changed, keep xlims
     update!(
         ax,
         limits = (ax.limits[][1], ylims),
         _limit_update_rule = (:deny, :force),
-        yreversed = yreversed
     )
     return
 end
 
 function xlims!(ax::Axis, _xlims)
-    xlims, reversed = prepare_user_lims(ax, _xlims, 1)
-    update_xlims_locally!(ax, xlims, reversed)
+    xlims = prepare_user_lims(ax, _xlims, 1)
+    update_xlims_locally!(ax, xlims)
 
     for link in ax.xaxislinks
         link === ax && continue
-        update_xlims_locally!(link, xlims, reversed)
+        update_xlims_locally!(link, xlims)
     end
 
     return
 end
 
 function ylims!(ax::Axis, _ylims)
-    ylims, reversed = prepare_user_lims(ax, _ylims, 2)
-    update_ylims_locally!(ax, ylims, reversed)
+    ylims = prepare_user_lims(ax, _ylims, 2)
+    update_ylims_locally!(ax, ylims)
 
     for link in ax.yaxislinks
         link === ax && continue
-        update_ylims_locally!(link, ylims, reversed)
+        update_ylims_locally!(link, ylims)
     end
 
     return
 end
 
 function _limits!(ax, lims)
-    xlims, xreversed = prepare_user_lims(ax, lims[1], 1)
-    ylims, yreversed = prepare_user_lims(ax, lims[2], 2)
+    xlims = prepare_user_lims(ax, lims[1], 1)
+    ylims = prepare_user_lims(ax, lims[2], 2)
 
-    # update xlims if they changed, keep ylims
-    update!(
-        ax,
-        limits = (xlims, ylims),
-        xreversed = xreversed,
-        yreversed = yreversed
-    )
+    update!(ax, limits = (xlims, ylims))
 
     for link in ax.xaxislinks
         link === ax && continue
-        update_xlims_locally!(link, xlims, xreversed)
+        update_xlims_locally!(link, xlims)
     end
 
     for link in ax.yaxislinks
         link === ax && continue
-        update_ylims_locally!(link, ylims, yreversed)
+        update_ylims_locally!(link, ylims)
     end
 
     return
@@ -896,23 +879,23 @@ function reset_limits!(ax::Axis; xauto = true, yauto = true)
     prev_sharedxlimits = ax.sharedxlimits[]
     prev_sharedylimits = ax.sharedylimits[]
 
-    ax.limits::Computed = ax.limits[]
+    # `convert_limit_attribute` always returns `(xlims, ylims)`
+    user_xlimits, user_ylimits = ax.limits[]::Tuple{Any, Any}
+    ax.limits::Computed = (user_xlimits, user_ylimits)
 
     # recover previous limits for each *auto = false
     # Writes to local limits to re-trigger axis linking
     if !xauto
         current_sharedxlimits = ax.sharedxlimits[]
-        ax.localxlimits[]::Computed = ifelse.(
-            isnothing.(unwrap_explicit_update(ax.xlimits[])),
-            prev_sharedxlimits, current_sharedxlimits
+        ax.localxlimits[] = ifelse.(
+            isnothing.(user_xlimits), prev_sharedxlimits, current_sharedxlimits
         )
     end
 
     if !yauto
         current_sharedylimits = ax.sharedylimits[]
-        ax.localylimits[]::Computed = ifelse.(
-            isnothing.(unwrap_explicit_update(ax.ylimits[])),
-            prev_sharedylimits, current_sharedylimits
+        ax.localylimits[] = ifelse.(
+            isnothing.(user_ylimits), prev_sharedylimits, current_sharedylimits
         )
     end
 
@@ -933,18 +916,18 @@ function mirror_ticks(tickpositions, ticksize, tickalign, viewport, side, axispo
         opp = axisposition === :left ? right(a) : left(a)
         sign = axisposition === :left ? 1 : -1
     end
-    d = ticksize * sign
+    # same geometry as the primary ticks, see `tick_extents`; outward is `+sign` here
+    outer, inner = tick_extents(tickalign, ticksize, spinewidth)
     points = Vector{Point2f}(undef, 2 * length(tickpositions))
-    spineoffset = sign * (0.5 * spinewidth)
     if side === :x
         for (i, (x, _)) in enumerate(tickpositions)
-            points[2i - 1] = Point2f(x, opp - d * tickalign + spineoffset)
-            points[2i] = Point2f(x, opp + d - d * tickalign + spineoffset)
+            points[2i - 1] = Point2f(x, opp - sign * inner)
+            points[2i] = Point2f(x, opp + sign * outer)
         end
     else
         for (i, (_, y)) in enumerate(tickpositions)
-            points[2i - 1] = Point2f(opp - d * tickalign + spineoffset, y)
-            points[2i] = Point2f(opp + d - d * tickalign + spineoffset, y)
+            points[2i - 1] = Point2f(opp - sign * inner, y)
+            points[2i] = Point2f(opp + sign * outer, y)
         end
     end
     return points
@@ -1013,6 +996,17 @@ end
 
 limitunion(lims1, lims2) = (min(lims1..., lims2...), max(lims1..., lims2...))
 
+# Keep scaled limits inside the image of the interval the scale is defined on,
+# so that the margins can't push them out of its domain (e.g. below 0 for `sqrt`)
+function clamp_to_scaled_interval(lims_scaled, scale)
+    interval = defined_interval(scale)
+    lo, hi = lims_scaled
+    left, right = leftendpoint(interval), rightendpoint(interval)
+    isfinite(left) && (lo = max(lo, scale(left)))
+    isfinite(right) && (hi = min(hi, scale(right)))
+    return (lo, hi)
+end
+
 function expandlimits(lims, margin_low, margin_high, scale)
     # expand limits so that the margins are applied at the current axis scale
     limsordered = (min(lims[1], lims[2]), max(lims[1], lims[2]))
@@ -1022,7 +1016,10 @@ function expandlimits(lims, margin_low, margin_high, scale)
     d_low_scaled = w_scaled * margin_low
     d_high_scaled = w_scaled * margin_high
     inverse = Makie.inverse_transform(scale)
-    lims = inverse.((lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled))
+    lims_scaled = clamp_to_scaled_interval(
+        (lims_scaled[1] - d_low_scaled, lims_scaled[2] + d_high_scaled), scale
+    )
+    lims = inverse.(lims_scaled)
 
     # guard against singular limits from something like a vline or hline
     if lims[2] - lims[1] ≈ 0
@@ -1301,9 +1298,9 @@ ylims!(ax::Axis, ylims::Interval) = ylims!(ax, endpoints(ylims))
     xlims!(ax, low..high)
 
 Set the x-axis limits of axis `ax` to `low` and `high` or a tuple
-`xlims = (low,high)`. If the limits are ordered high-low, the axis orientation
-will be reversed. If a limit is `nothing` it will be determined automatically
-from the plots in the axis.
+`xlims = (low,high)`. The limits must be ascending, set `xreversed = true`
+on the axis to reverse its direction. If a limit is `nothing` it will be
+determined automatically from the plots in the axis.
 """
 Makie.xlims!(ax, low, high) = Makie.xlims!(ax, (low, high))
 """
@@ -1313,9 +1310,9 @@ Makie.xlims!(ax, low, high) = Makie.xlims!(ax, (low, high))
     ylims!(ax, low..high)
 
 Set the y-axis limits of axis `ax` to `low` and `high` or a tuple
-`ylims = (low,high)`. If the limits are ordered high-low, the axis orientation
-will be reversed. If a limit is `nothing` it will be determined automatically
-from the plots in the axis.
+`ylims = (low,high)`. The limits must be ascending, set `yreversed = true`
+on the axis to reverse its direction. If a limit is `nothing` it will be
+determined automatically from the plots in the axis.
 """
 Makie.ylims!(ax, low, high) = Makie.ylims!(ax, (low, high))
 """
@@ -1325,9 +1322,9 @@ Makie.ylims!(ax, low, high) = Makie.ylims!(ax, (low, high))
     zlims!(ax, low..high)
 
 Set the z-axis limits of axis `ax` to `low` and `high` or a tuple
-`zlims = (low,high)`. If the limits are ordered high-low, the axis orientation
-will be reversed. If a limit is `nothing` it will be determined automatically
-from the plots in the axis.
+`zlims = (low,high)`. The limits must be ascending, set `zreversed = true`
+on the axis to reverse its direction. If a limit is `nothing` it will be
+determined automatically from the plots in the axis.
 """
 Makie.zlims!(ax, low, high) = Makie.zlims!(ax, (low, high))
 
@@ -1335,27 +1332,30 @@ Makie.zlims!(ax, low, high) = Makie.zlims!(ax, (low, high))
     xlims!(low, high)
     xlims!(; low = nothing, high = nothing)
 
-Set the x-axis limits of the current axis to `low` and `high`. If the limits
-are ordered high-low, this reverses the axis orientation. A limit set to
-`nothing` will be determined automatically from the plots in the axis.
+Set the x-axis limits of the current axis to `low` and `high`. The limits
+must be ascending, set `xreversed = true` on the axis to reverse its
+direction. A limit set to `nothing` will be determined automatically from the
+plots in the axis.
 """
 Makie.xlims!(low, high) = Makie.xlims!(current_axis(), low, high)
 """
     ylims!(low, high)
     ylims!(; low = nothing, high = nothing)
 
-Set the y-axis limits of the current axis to `low` and `high`. If the limits
-are ordered high-low, this reverses the axis orientation. A limit set to
-`nothing` will be determined automatically from the plots in the axis.
+Set the y-axis limits of the current axis to `low` and `high`. The limits
+must be ascending, set `yreversed = true` on the axis to reverse its
+direction. A limit set to `nothing` will be determined automatically from the
+plots in the axis.
 """
 Makie.ylims!(low, high) = Makie.ylims!(current_axis(), low, high)
 """
     zlims!(low, high)
     zlims!(; low = nothing, high = nothing)
 
-Set the z-axis limits of the current axis to `low` and `high`. If the limits
-are ordered high-low, this reverses the axis orientation. A limit set to
-`nothing` will be determined automatically from the plots in the axis.
+Set the z-axis limits of the current axis to `low` and `high`. The limits
+must be ascending, set `zreversed = true` on the axis to reverse its
+direction. A limit set to `nothing` will be determined automatically from the
+plots in the axis.
 """
 Makie.zlims!(low, high) = Makie.zlims!(current_axis(), low, high)
 
@@ -1385,7 +1385,7 @@ Makie.zlims!(ax = current_axis(); low = nothing, high = nothing) = Makie.zlims!(
     limits!(ax::Axis, xlims, ylims)
 
 Set the axis limits to `xlims` and `ylims`.
-If limits are ordered high-low, this reverses the axis orientation.
+The limits must be ascending, use `xreversed` and `yreversed` to reverse the axis directions.
 """
 function limits!(ax::Axis, xlims, ylims)
     return _limits!(ax, (xlims, ylims))
@@ -1395,7 +1395,7 @@ end
     limits!(ax::Axis, x1, x2, y1, y2)
 
 Set the axis x-limits to `x1` and `x2` and the y-limits to `y1` and `y2`.
-If limits are ordered high-low, this reverses the axis orientation.
+The limits must be ascending, use `xreversed` and `yreversed` to reverse the axis directions.
 """
 function limits!(ax::Axis, x1, x2, y1, y2)
     return _limits!(ax, ((x1, x2), (y1, y2)))
@@ -1405,7 +1405,7 @@ end
     limits!(ax::Axis, rect::Rect2)
 
 Set the axis limits to `rect`.
-If limits are ordered high-low, this reverses the axis orientation.
+The limits must be ascending, use `xreversed` and `yreversed` to reverse the axis directions.
 """
 function limits!(ax::Axis, rect::Rect2)
     xmin, ymin = minimum(rect)
@@ -1442,6 +1442,12 @@ defaultlimits(limits::Tuple{Real, Nothing}, scale) = (limits[1], defaultlimits(s
 defaultlimits(limits::Tuple{Nothing, Real}, scale) = (defaultlimits(scale)[1], limits[2])
 defaultlimits(limits::Tuple{Nothing, Nothing}, scale) = defaultlimits(scale)
 
+"""
+    defaultlimits(scale)
+
+Returns a tuple (low, high) of default limits based on the x/y/zscale of an axis.
+These are used when limits can't be determined from the content of an Axis.
+"""
 defaultlimits(scale::ReversibleScale) = inverse_transform(scale).(scale.limits)
 defaultlimits(scale::Makie.Symlog10) = defaultlimits(scale.scale)
 defaultlimits(scale::LogFunctions) = let inv_scale = inverse_transform(scale)
@@ -1451,6 +1457,11 @@ defaultlimits(::typeof(identity)) = (0.0, 10.0)
 defaultlimits(::typeof(sqrt)) = (0.0, 100.0)
 defaultlimits(::typeof(Makie.logit)) = (0.01, 0.99)
 
+"""
+    defined_interval(scale)
+
+Returns an Interval on which the given x/y/zscale is defined.
+"""
 defined_interval(scale::ReversibleScale) = scale.interval
 defined_interval(scale::Makie.Symlog10) = defined_interval(scale.scale)
 defined_interval(::typeof(identity)) = OpenInterval(-Inf, Inf)
@@ -1458,534 +1469,9 @@ defined_interval(::LogFunctions) = OpenInterval(0.0, Inf)
 defined_interval(::typeof(sqrt)) = Interval{:closed, :open}(0, Inf)
 defined_interval(::typeof(Makie.logit)) = OpenInterval(0.0, 1.0)
 
-
-function attribute_examples(::Type{Axis})
-    return Dict(
-        :xticks => [
-            Example(
-                code = """
-                fig = Figure()
-                Axis(fig[1, 1], xticks = 1:10)
-                Axis(fig[2, 1], xticks = (1:2:9, ["A", "B", "C", "D", "E"]))
-                Axis(fig[3, 1], xticks = WilkinsonTicks(5))
-                fig
-                """
-            ),
-        ],
-        :yticks => [
-            Example(
-                code = """
-                fig = Figure()
-                Axis(fig[1, 1], yticks = 1:10)
-                Axis(fig[1, 2], yticks = (1:2:9, ["A", "B", "C", "D", "E"]))
-                Axis(fig[1, 3], yticks = WilkinsonTicks(5))
-                fig
-                """
-            ),
-        ],
-        :aspect => [
-            Example(
-                code = """
-                using FileIO
-
-                f = Figure()
-
-                ax1 = Axis(f[1, 1], aspect = nothing, title = "nothing")
-                ax2 = Axis(f[1, 2], aspect = DataAspect(), title = "DataAspect()")
-                ax3 = Axis(f[2, 1], aspect = AxisAspect(1), title = "AxisAspect(1)")
-                ax4 = Axis(f[2, 2], aspect = AxisAspect(2), title = "AxisAspect(2)")
-
-                img = rotr90(load(assetpath("cow.png")))
-                for ax in [ax1, ax2, ax3, ax4]
-                    image!(ax, img)
-                end
-
-                f
-                """
-            ),
-        ],
-        :autolimitaspect => [
-            Example(
-                code = """
-                f = Figure()
-
-                ax1 = Axis(f[1, 1], autolimitaspect = nothing)
-                ax2 = Axis(f[1, 2], autolimitaspect = 1)
-
-                for ax in [ax1, ax2]
-                    lines!(ax, 0..10, sin)
-                end
-
-                f
-                """
-            ),
-        ],
-        :backgroundcolor => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    ax1 = Axis(f[1, 1])
-                    ax2 = Axis(f[1, 2], backgroundcolor = :gray80)
-
-                    f
-                """
-            ),
-        ],
-        :xautolimitmargin => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    data = 0:1
-
-                    ax1 = Axis(f[1, 1], xautolimitmargin = (0, 0), title = "xautolimitmargin = (0, 0)")
-                    ax2 = Axis(f[2, 1], xautolimitmargin = (0.05, 0.05), title = "xautolimitmargin = (0.05, 0.05)")
-                    ax3 = Axis(f[3, 1], xautolimitmargin = (0, 0.2), title = "xautolimitmargin = (0, 0.2)")
-
-                    for ax in [ax1, ax2, ax3]
-                        lines!(ax, data)
-                    end
-
-                    f
-                """
-            ),
-        ],
-        :yautolimitmargin => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    data = 0:1
-
-                    ax1 = Axis(f[1, 1], yautolimitmargin = (0, 0), title = "yautolimitmargin = (0, 0)")
-                    ax2 = Axis(f[1, 2], yautolimitmargin = (0.05, 0.05), title = "yautolimitmargin = (0.05, 0.05)")
-                    ax3 = Axis(f[1, 3], yautolimitmargin = (0, 0.2), title = "yautolimitmargin = (0, 0.2)")
-
-                    for ax in [ax1, ax2, ax3]
-                        lines!(ax, data)
-                    end
-
-                    f
-                """
-            ),
-        ],
-        :xticklabelpad => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    Axis(f[1, 1], xticklabelpad = 0, title = "xticklabelpad = 0")
-                    Axis(f[1, 2], xticklabelpad = 5, title = "xticklabelpad = 5")
-                    Axis(f[1, 3], xticklabelpad = 15, title = "xticklabelpad = 15")
-
-                    f
-                """
-            ),
-        ],
-        :yticklabelpad => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    Axis(f[1, 1], yticklabelpad = 0, title = "yticklabelpad = 0")
-                    Axis(f[2, 1], yticklabelpad = 5, title = "yticklabelpad = 5")
-                    Axis(f[3, 1], yticklabelpad = 15, title = "yticklabelpad = 15")
-
-                    f
-                """
-            ),
-        ],
-        :xticklabelspace => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    Axis(f[1, 1], xlabel = "X Label", xticklabelspace = 0.0, title = "xticklabelspace = 0.0")
-                    Axis(f[1, 2], xlabel = "X Label", xticklabelspace = 30.0, title = "xticklabelspace = 30.0")
-                    Axis(f[1, 3], xlabel = "X Label", xticklabelspace = Makie.automatic, title = "xticklabelspace = automatic")
-
-                    f
-                """
-            ),
-        ],
-        :yticklabelspace => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    Axis(f[1, 1], ylabel = "Y Label", yticklabelspace = 0.0, title = "yticklabelspace = 0.0")
-                    Axis(f[2, 1], ylabel = "Y Label", yticklabelspace = 30.0, title = "yticklabelspace = 30.0")
-                    Axis(f[3, 1], ylabel = "Y Label", yticklabelspace = Makie.automatic, title = "yticklabelspace = automatic")
-
-                    f
-                """
-            ),
-        ],
-        :xlabelpadding => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    Axis(f[1, 1], xlabel = "X Label", xlabelpadding = 0, title = "xlabelpadding = 0")
-                    Axis(f[1, 2], xlabel = "X Label", xlabelpadding = 5, title = "xlabelpadding = 5")
-                    Axis(f[1, 3], xlabel = "X Label", xlabelpadding = 10, title = "xlabelpadding = 10")
-
-                    f
-                """
-            ),
-        ],
-        :ylabelpadding => [
-            Example(
-                code = """
-                    f = Figure()
-
-                    Axis(f[1, 1], ylabel = "Y Label", ylabelpadding = 0, title = "ylabelpadding = 0")
-                    Axis(f[2, 1], ylabel = "Y Label", ylabelpadding = 5, title = "ylabelpadding = 5")
-                    Axis(f[3, 1], ylabel = "Y Label", ylabelpadding = 10, title = "ylabelpadding = 10")
-
-                    f
-                """
-            ),
-        ],
-        :title => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], title = "Title")
-                Axis(f[2, 1], title = L"\\sum_i{x_i \\times y_i}")
-                Axis(f[3, 1], title = rich(
-                    "Rich text title",
-                    subscript(" with subscript", color = :slategray)
-                ))
-
-                f
-                """
-            ),
-        ],
-        :titlealign => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], titlealign = :left, title = "Left aligned title")
-                Axis(f[2, 1], titlealign = :center, title = "Center aligned title")
-                Axis(f[3, 1], titlealign = :right, title = "Right aligned title")
-
-                f
-                """
-            ),
-        ],
-        :subtitle => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], title = "Title", subtitle = "Subtitle")
-                Axis(f[2, 1], title = "Title", subtitle = L"\\sum_i{x_i \\times y_i}")
-                Axis(f[3, 1], title = "Title", subtitle = rich(
-                    "Rich text subtitle",
-                    subscript(" with subscript", color = :slategray)
-                ))
-
-                f
-                """
-            ),
-        ],
-        :xlabel => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], xlabel = "X Label")
-                Axis(f[2, 1], xlabel = L"\\sum_i{x_i \\times y_i}")
-                Axis(f[3, 1], xlabel = rich(
-                    "X Label",
-                    subscript(" with subscript", color = :slategray)
-                ))
-
-                f
-                """
-            ),
-        ],
-        :ylabel => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], ylabel = "Y Label")
-                Axis(f[2, 1], ylabel = L"\\sum_i{x_i \\times y_i}")
-                Axis(f[3, 1], ylabel = rich(
-                    "Y Label",
-                    subscript(" with subscript", color = :slategray)
-                ))
-
-                f
-                """
-            ),
-        ],
-        :xtrimspine => [
-            Example(
-                code = """
-                f = Figure()
-
-                ax1 = Axis(f[1, 1], xtrimspine = false)
-                ax2 = Axis(f[2, 1], xtrimspine = true)
-                ax3 = Axis(f[3, 1], xtrimspine = (true, false))
-                ax4 = Axis(f[4, 1], xtrimspine = (false, true))
-
-                for ax in [ax1, ax2, ax3, ax4]
-                    ax.xgridvisible = false
-                    ax.ygridvisible = false
-                    ax.rightspinevisible = false
-                    ax.topspinevisible = false
-                    xlims!(ax, 0.5, 5.5)
-                end
-
-                f
-                """
-            ),
-        ],
-        :ytrimspine => [
-            Example(
-                code = """
-                f = Figure()
-
-                ax1 = Axis(f[1, 1], ytrimspine = false)
-                ax2 = Axis(f[1, 2], ytrimspine = true)
-                ax3 = Axis(f[1, 3], ytrimspine = (true, false))
-                ax4 = Axis(f[1, 4], ytrimspine = (false, true))
-
-                for ax in [ax1, ax2, ax3, ax4]
-                    ax.xgridvisible = false
-                    ax.ygridvisible = false
-                    ax.rightspinevisible = false
-                    ax.topspinevisible = false
-                    ylims!(ax, 0.5, 5.5)
-                end
-
-                f
-                """
-            ),
-        ],
-        :xaxisposition => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], xaxisposition = :bottom)
-                Axis(f[1, 2], xaxisposition = :top)
-
-                f
-                """
-            ),
-        ],
-        :yaxisposition => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], yaxisposition = :left)
-                Axis(f[2, 1], yaxisposition = :right)
-
-                f
-                """
-            ),
-        ],
-        :limits => [
-            Example(
-                code = """
-                f = Figure()
-
-                ax1 = Axis(f[1, 1], limits = (nothing, nothing), title = "(nothing, nothing)")
-                ax2 = Axis(f[1, 2], limits = (0, 4pi, -1, 1), title = "(0, 4pi, -1, 1)")
-                ax3 = Axis(f[2, 1], limits = ((0, 4pi), nothing), title = "((0, 4pi), nothing)")
-                ax4 = Axis(f[2, 2], limits = (nothing, 4pi, nothing, 1), title = "(nothing, 4pi, nothing, 1)")
-
-                for ax in [ax1, ax2, ax3, ax4]
-                    lines!(ax, 0..4pi, sin)
-                end
-
-                f
-                """
-            ),
-        ],
-        :yscale => [
-            Example(
-                code = """
-                f = Figure()
-
-                for (i, scale) in enumerate([identity, log10, log2, log, sqrt, Makie.logit])
-                    row, col = fldmod1(i, 3)
-                    Axis(f[row, col], yscale = scale, title = string(scale),
-                        yminorticksvisible = true, yminorgridvisible = true,
-                        yminorticks = IntervalsBetween(5))
-
-                    lines!(range(0.01, 0.99, length = 200))
-                end
-
-                f
-                """
-            ),
-            Example(
-                code = """
-                f = Figure()
-
-                ax1 = Axis(f[1, 1],
-                    yscale = Makie.pseudolog10,
-                    title = "Pseudolog scale",
-                    yticks = [-100, -10, -1, 0, 1, 10, 100]
-                )
-
-                ax2 = Axis(f[2, 1],
-                    yscale = Makie.Symlog10(10.0),
-                    title = "Symlog10 with linear scaling between -10 and 10",
-                    yticks = [-100, -10, 0, 10, 100]
-                )
-
-                ax3 = Axis(f[3, 1],
-                    yscale = Makie.pseudolog10,
-                    title = "Pseudolog scale with automatic decade ticks"
-                )
-
-                for ax in [ax1, ax2, ax3]
-                    lines!(ax, -100:0.1:100)
-                end
-
-                f
-                """
-            ),
-        ],
-        :xscale => [
-            Example(
-                code = """
-                f = Figure()
-
-                for (i, scale) in enumerate([identity, log10, log2, log, sqrt, Makie.logit])
-                    row, col = fldmod1(i, 2)
-                    Axis(f[row, col], xscale = scale, title = string(scale),
-                        xminorticksvisible = true, xminorgridvisible = true,
-                        xminorticks = IntervalsBetween(5))
-
-                    lines!(range(0.01, 0.99, length = 200), 1:200)
-                end
-
-                f
-                """
-            ),
-            Example(
-                code = """
-                f = Figure()
-
-                ax1 = Axis(f[1, 1],
-                    xscale = Makie.pseudolog10,
-                    title = "Pseudolog scale",
-                    xticks = [-100, -10, -1, 0, 1, 10, 100]
-                )
-
-                ax2 = Axis(f[1, 2],
-                    xscale = Makie.Symlog10(10.0),
-                    title = "Symlog10 with linear scaling\nbetween -10 and 10",
-                    xticks = [-100, -10, 0, 10, 100]
-                )
-
-                for ax in [ax1, ax2]
-                    lines!(ax, -100:0.1:100, -100:0.1:100)
-                end
-
-                f
-                """
-            ),
-        ],
-        :xtickformat => [
-            Example(
-                code = """
-                f = Figure(figure_padding = 50)
-
-                Axis(f[1, 1], xtickformat = values -> ["\$(value)kg" for value in values])
-                Axis(f[2, 1], xtickformat = "{:.2f}ms")
-                Axis(f[3, 1], xtickformat = values -> [L"\\sqrt{%\$(value^2)}" for value in values])
-                Axis(f[4, 1], xtickformat = values -> [rich("\$value", superscript("XY", color = :red))
-                                                       for value in values])
-
-                f
-                """
-            ),
-        ],
-        :ytickformat => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], ytickformat = values -> ["\$(value)kg" for value in values])
-                Axis(f[1, 2], ytickformat = "{:.2f}ms")
-                Axis(f[1, 3], ytickformat = values -> [L"\\sqrt{%\$(value^2)}" for value in values])
-                Axis(f[1, 4], ytickformat = values -> [rich("\$value", superscript("XY", color = :red))
-                                                       for value in values])
-
-                f
-                """
-            ),
-        ],
-        :xticksmirrored => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], xticksmirrored = false, xminorticksvisible = true)
-                Axis(f[1, 2], xticksmirrored = true, xminorticksvisible = true)
-
-                f
-                """
-            ),
-        ],
-        :yticksmirrored => [
-            Example(
-                code = """
-                f = Figure()
-
-                Axis(f[1, 1], yticksmirrored = false, yminorticksvisible = true)
-                Axis(f[2, 1], yticksmirrored = true, yminorticksvisible = true)
-
-                f
-                """
-            ),
-        ],
-        :xminorticks => [
-            Example(
-                code = """
-                f = Figure()
-
-                kwargs = (; xminorticksvisible = true, xminorgridvisible = true)
-                Axis(f[1, 1]; xminorticks = IntervalsBetween(2), kwargs...)
-                Axis(f[2, 1]; xminorticks = IntervalsBetween(5), kwargs...)
-                Axis(f[3, 1]; xminorticks = [1, 2, 3, 4], kwargs...)
-
-                f
-                """
-            ),
-        ],
-        :yminorticks => [
-            Example(
-                code = """
-                f = Figure()
-
-                kwargs = (; yminorticksvisible = true, yminorgridvisible = true)
-                Axis(f[1, 1]; yminorticks = IntervalsBetween(2), kwargs...)
-                Axis(f[1, 2]; yminorticks = IntervalsBetween(5), kwargs...)
-                Axis(f[1, 3]; yminorticks = [1, 2, 3, 4], kwargs...)
-
-                f
-                """
-            ),
-        ],
-    )
-end
-
 function axis_bounds_with_decoration(axis::Axis)
     # Filter out the zoomrect + background plot
-    lims = Makie.data_limits(axis.blockscene.plots, p -> p isa Mesh || p isa Poly)
+    lims = Makie.data_limits(axis.decoration_scene.plots)
     return Makie.parent_transform(axis.blockscene) * lims
 end
 

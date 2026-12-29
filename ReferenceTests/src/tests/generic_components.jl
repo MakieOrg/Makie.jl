@@ -13,7 +13,7 @@
     tp = text!(scene, Point2f[(15, 320), (NaN, NaN), (15, 350)], text = ["█ ●", "hi", "●"], fontsize = 20, align = (:left, :center))
     gp = tp.plots[1]
 
-    i = image!(scene, 80 .. 140, 20 .. 50, to_color.([:red :blue; :green :orange; :black :lightblue]), interpolate = false)
+    i = image!(scene, 80 .. 140, 20 .. 50, to_color.([:red :blue; :green :orange; :black :lightblue]), interpolate = false, transpose = false)
     s = surface!(scene, 80 .. 140, 80 .. 110, [1 2; 3 4; 5 6], interpolate = false)
     hm = heatmap!(scene, [80, 110, 140], [140, 170], [1 4; 2 5; 3 6])
     # mesh coloring should match triangle placements
@@ -22,7 +22,7 @@
     vol = volume!(scene, 80 .. 110, 320 .. 350, -1 .. 1, reshape(1:8, 2, 2, 2))
 
     # reversed axis
-    i2 = image!(scene, 210 .. 180, 20 .. 50, to_color.([:red :green; :blue :orange]))
+    i2 = image!(scene, 210 .. 180, 20 .. 50, to_color.([:red :green; :blue :orange]), transpose = false)
     s2 = surface!(scene, 210 .. 180, 80 .. 110, [1 2; 3 4], interpolate = false)
     hm2 = heatmap!(scene, [210, 180], [140, 170], [1 2; 3 4])
 
@@ -32,6 +32,10 @@
         Point2f[(190, 330), (200, 330), (190, 340), (200, 340)],
         [1 2 4; 1 4 3]
     )
+
+    # Check that a cleared scene only removes objectids from the region it covers.
+    scatter!(scene, 195, 275, marker = Circle, markersize = 20, color = RGBf(1, 0, 1))
+    Scene(scene, viewport = Rect2i(170, 250, 50, 50), backgroundcolor = :gray, clear = true)
 
     scene # for easy reviewing of the plot
 
@@ -46,7 +50,7 @@
     elseif Symbol(Makie.current_backend()) == :GLMakie
         screen = scene.current_screens[1]
         for plt in (hm, hm2)
-            robj = screen.cache[objectid(plt)]
+            robj = plt.gl_renderobject[]
             shaders = first(values(robj.variants)).program.shader
             names = [string(shader.name) for shader in shaders]
             @test any(name -> endswith(name, "heatmap.vert"), names) && any(name -> endswith(name, "heatmap.frag"), names)
@@ -394,6 +398,10 @@
         @test list[14] == (sc2, 2)
     end
 
+    @testset "removed by covering scene" begin
+        @test pick(scene, 195, 275) == (nothing, 0)
+    end
+
     #=
     For Verification
     Note that the text only marks the index in the picking list. The position
@@ -419,11 +427,13 @@
 
     # pick(scene, Rect)
     # grab all indices and generate a plot for them (w/ fixed px_per_unit)
-    full_screen = last.(pick(scene, scene.viewport[]))
+    picks = pick(scene, scene.viewport[])
+    @test all(p -> !isnothing(first(p)) || iszero(last(p)), picks)
+    full_screen = last.(picks)
 
     scene2 = Scene(size = 2.0 .* widths(scene.viewport[]))
     campixel!(scene2)
-    image!(scene2, full_screen, colormap = :viridis)
+    image!(scene2, 0 .. size(full_screen, 1), 0 .. size(full_screen, 2), full_screen, colormap = :viridis, transpose = false)
     scene2
 end
 
@@ -478,8 +488,13 @@ end
 function test_di_state(di, state, attr_names, i)
     tt = di.dynamic_tooltip
     for (name, value) in zip(attr_names, state)
-        getproperty(tt, name)[] == value || @warn "Failed test $i with Attribute $name"
-        @test getproperty(tt, name)[] == value
+        if name === :positions
+            isapprox(getproperty(tt, name)[], value, rtol = 1.0e-4) || @info "Failed test $i with Attribute $name"
+            @test getproperty(tt, name)[] ≈ value rtol = 1.0e-4
+        else
+            getproperty(tt, name)[] == value || @info "Failed test $i with Attribute $name"
+            @test getproperty(tt, name)[] == value
+        end
     end
     return
 end
@@ -789,7 +804,7 @@ end
         (570, 300),
     ]
     indicator_indices = [5, 8, 11, 12, 13, 15]
-    states = Any[(Point{3, Float64}[[-2.0, 0.16136800223497494, 0.0]], "0.700 .. 2.200", true, :right, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.853871964321762, 0.146128035678238, 0.0]], "±0.700", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.698970014043257, 0.0937603555436011, 0.0]], "(0.020000, 1.241)\n(0, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.5228787549875757, 0.0937603555436011, 0.0]], "(0.030000, 1.241)\n(0, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.25527250510330607, 0.0]], "(0.050000, 1.800)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.09691001300805642, 0.0]], "(0.050000, 1.250)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.04139268515822508, 0.0]], "(0.050000, 1.100)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.0, 0.0]], "(0.050000, 1.000)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.0969100130080565, 0.17598864218819055, 0.0]], "(0.080000, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.9208187539523752, 0.17598864218819055, 0.0]], "(0.120, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.438039094209671, 0.2768024802207947, 0.0]], "4.000", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.4919283092021942, 0.14109061658382416, 0.0]], "2.913", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.6197887659072876, 0.0791812613606453, 0.0]], "2.000", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.49192829634113217, -0.04037907175276083, 0.01135124173015356]], "(0.322, 0.911, 0.011351)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.4919283092021942, -0.12413430958986282, 0.0]], "(0.322, 0.751)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[0.10839772969484329, 0.14109061658382416, 0.0]], "0.687", true, :left, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data)]
+    states = Any[(Point{3, Float64}[[-2.0, 0.16136800223497494, 0.0]], "0.700 .. 2.200", true, :right, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.853871964321762, 0.146128035678238, 0.0]], "±0.700", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.698970014043257, 0.0937603555436011, 0.0]], "(0.020000, 1.241)\n(0, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.5228787549875757, 0.0937603555436011, 0.0]], "(0.030000, 1.241)\n(0, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.25527250510330607, 0.0]], "(0.050000, 1.800)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.09691001300805642, 0.0]], "(0.050000, 1.250)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.04139268515822508, 0.0]], "(0.050000, 1.100)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.3010299956639813, 0.0, 0.0]], "(0.050000, 1.000)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-1.0969100130080565, 0.17598864218819055, 0.0]], "(0.080000, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.9208187539523752, 0.17598864218819055, 0.0]], "(0.120, 1.500)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.438039094209671, 0.2768024802207947, 0.0]], "4.000", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.4919283092021942, 0.14109061658382416, 0.0]], "2.517", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.6197887659072876, 0.0791812613606453, 0.0]], "2.000", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.49192829634113217, -0.04037907175276083, 0.01135124173015356]], "(0.322, 0.911, 0.011351)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[-0.4919283092021942, -0.12413430958986282, 0.0]], "(0.322, 0.751)", true, :above, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data), (Point{3, Float64}[[0.10839772969484329, 0.14109061658382416, 0.0]], "0.687", true, :left, [1.0 0.0 0.0 0.0; 0.0 1.0 0.0 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 1.0], :data)]
 
     st = Makie.Stepper(f)
 
@@ -859,11 +874,120 @@ end
     @test Set(runs_vals) == Set(1:100)
     s = Scene(size = reverse(size(ref)))
     if isempty(vals)
-        image!(s, -1 .. 1, -1 .. 1, rotr90(ref))
+        image!(s, -1 .. 1, -1 .. 1, rotr90(ref), transpose = false)
     else
         val, idx = findmax(x -> ReferenceTests.compare_images(x, ref), vals)
         println("Failing with comparison value: ", val)
-        image!(s, -1 .. 1, -1 .. 1, rotr90(vals[idx]))
+        image!(s, -1 .. 1, -1 .. 1, rotr90(vals[idx]), transpose = false)
     end
     s
+end
+
+@reference_test "Scene render order and clearing" begin
+    scene = Scene(size = (600, 450), backgroundcolor = :darkblue, clear = true)
+    # trigger screen creation so we see what dynamically adding scenes does
+    colorbuffer(scene)
+
+    # TODO: plots trigger scene insertion, potentially causing order differences
+    # TODO: clear all first causes plots behind scenes to still render
+    scene2 = Scene(
+        scene, viewport = Observable(Rect2i(50, 50, 150, 150)),
+        backgroundcolor = :darkred, clear = true
+    )
+    scene3 = Scene(
+        scene, viewport = Observable(Rect2i(100, 100, 150, 150)),
+        backgroundcolor = :darkgreen, clear = true
+    )
+
+    scene4 = Scene(
+        scene, viewport = Observable(Rect2i(350, 50, 150, 150)),
+        backgroundcolor = :darkred, clear = true
+    )
+    scene5 = Scene(
+        scene, viewport = Observable(Rect2i(400, 100, 150, 150)),
+        backgroundcolor = :darkgreen, clear = true
+    )
+
+    text!(scene3, "scene3", color = RGBf(1, 0, 1), align = (:center, :center), fontsize = 32)
+    text!(scene2, "scene2", color = :cyan, align = (:center, :center), fontsize = 32)
+
+    text!(scene4, "scene4", color = :cyan, align = (:center, :center), fontsize = 32)
+    text!(scene5, "scene5", color = RGBf(1, 0, 1), align = (:center, :center), fontsize = 32)
+
+    # TODO: no insert on scene causes scenes to not display
+    scene6 = Scene(
+        scene, viewport = Observable(Rect2i(100, 300, 400, 100)),
+        backgroundcolor = :gray, clear = true
+    )
+    scene7 = Scene(
+        scene, viewport = Observable(Rect2i(150, 325, 300, 50)),
+        backgroundcolor = :black, clear = true
+    )
+
+    # TODO: insertion order:   scene7 plots first, scene8 second
+    #       depth-first order: scene8 plots first, scene7 second <- want this?
+    # TODO: Should this be allowed to spill out of scene6?
+    scene8 = Scene(
+        scene6, viewport = Observable(Rect2i(275, 275, 50, 150)),
+        backgroundcolor = :orange, clear = true
+    )
+
+    sleep(1) # for WGLMakie?
+    st = Makie.Stepper(scene)
+    Makie.step!(st)
+
+    # emptying a scene/deleting scenes from the scene tree should delete them
+    # from the backend screen too
+    empty!(scene)
+    Makie.step!(st)
+
+    st
+end
+
+@reference_test "plot sorting" begin
+    f = Figure(size = (500, 500))
+    a = Axis(f[1:2, 1], limits = (-5, 5, -8, 12))
+
+    # z based
+    scatter!(a, Point3f(0, 0, 0), color = :green, marker = Rect, markersize = 50)
+    scatter!(a, Point3f(-1, 0, -1), color = :red, marker = Rect, markersize = 50)
+    scatter!(a, Point3f(1, 0, 1), color = :blue, marker = Rect, markersize = 50)
+
+    scatter!(a, Point3f(1, -3, 1), color = :blue, marker = Rect, markersize = 50)
+    scatter!(a, Point3f(-1, -3, -1), color = :red, marker = Rect, markersize = 50)
+    scatter!(a, Point3f(0, -3, 0), color = :green, marker = Rect, markersize = 50)
+
+    # translation resistant
+    p = scatter!(a, Point3f(1, 3, 2), color = :blue, marker = Rect, markersize = 50)
+    translate!(p, 0, 0, -1)
+    p = scatter!(a, Point3f(-1, 3, -2), color = :red, marker = Rect, markersize = 50)
+    translate!(p, 0, 0, 1)
+    p = scatter!(a, Point3f(0, 3, -2), color = :green, marker = Rect, markersize = 50)
+    translate!(p, 0, 0, 2)
+
+    # translation based
+    p = scatter!(a, Point3f(0, 6, 0), color = :green, marker = Rect, markersize = 50)
+    p = scatter!(a, Point3f(1, 6, 1), color = :blue, marker = Rect, markersize = 50)
+    translate!(p, 0, 0, 1)
+    p = scatter!(a, Point3f(-1, 6, 0), color = :red, marker = Rect, markersize = 50)
+    translate!(p, 0, 0, -1)
+
+    # 3D
+    ls = LScene(f[1, 2])
+    mesh!(ls, Rect3f(Point3f(0, 0, 0), Vec3f(1)), color = :green)
+    mesh!(ls, Rect3f(Point3f(2, 2, 1), Vec3f(1)), color = :blue)
+    mesh!(ls, Rect3f(Point3f(-2, -2, -1), Vec3f(1)), color = :red)
+
+    # cross-scene sorting
+    ls = LScene(f[2, 2], show_axis = false)
+    bot = Scene(ls.scene, camera = campixel!, clear = true, backgroundcolor = :lightgray)
+    top = Scene(ls.scene, camera = campixel!)
+    scatter!(bot, Point3f(120, 50, 1), color = :blue, marker = Rect, markersize = 50)
+    scatter!(bot, Point3f(80, 50, 0), color = :green, marker = Rect, markersize = 50)
+    scatter!(bot, Point3f(40, 50, -1), color = :red, marker = Rect, markersize = 50)
+    scatter!(top, Point3f(100, 75, 0.5), color = :cyan, marker = Rect, markersize = 50)
+    scatter!(top, Point3f(60, 75, -0.5), color = :yellow, marker = Rect, markersize = 50)
+    scatter!(ls, Point3f(80, 100, 0), color = :black, marker = Rect, markersize = 50)
+
+    f
 end

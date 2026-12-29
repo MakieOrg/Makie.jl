@@ -70,6 +70,7 @@ pages = [
                 "axis3.md",
                 "box.md",
                 "button.md",
+                "card.md",
                 "checkbox.md",
                 "colorbar.md",
                 "gridlayout.md",
@@ -78,9 +79,15 @@ pages = [
                 "legend.md",
                 "lscene.md",
                 "menu.md",
+                "modal.md",
+                "paramform.md",
                 "polaraxis.md",
+                "scrollarea.md",
                 "slider.md",
                 "slidergrid.md",
+                "spinner.md",
+                "table.md",
+                "tabs.md",
                 "textbox.md",
                 "toggle.md",
             ]
@@ -144,12 +151,14 @@ pages = [
                 "recipes.md",
                 "scenes.md",
                 "specapi.md",
+                "render_order.md",
             ]
         )...,
         "Theming" => joinpath.(
             "explanations", "theming", [
                 "themes.md",
                 "predefined_themes.md",
+                "block_colors.md",
             ]
         ),
         joinpath.(

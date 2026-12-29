@@ -17,6 +17,7 @@ using GeometryBasics
     f
 end
 
+@compile lines(rand(10))
 @compile lines(rand(10), rand(10), color = rand(10), linewidth = 10)
 @compile lines(rand(10), rand(10), color = rand(RGBAf, 10), linewidth = 10)
 @compile lines(Circle(Point2f(0), Float32(1)))
@@ -106,20 +107,13 @@ end
 @compile begin
     f = Figure()
     ax = Makie.Axis(f)
-    Makie.Toggle(f)
-    Makie.Slider(f)
     Makie.LScene(f)
     Makie.PolarAxis(f)
-    Makie.IntervalSlider(f)
     lines!(ax, 1:2, label = "Line")
     Makie.Legend(f, ax, "Default", nbanks = 2)
     Makie.Box(f)
     Makie.Label(f)
-    Makie.Textbox(f)
     Makie.Axis3(f)
     Makie.Colorbar(f)
-    Makie.Button(f)
-    Makie.Menu(f, options = ["one"])
-    Makie.SliderGrid(f, (label = "Label", range = 0:1:2, startvalue = 1))
     f
 end

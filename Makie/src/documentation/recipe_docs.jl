@@ -160,22 +160,27 @@ function extract_examples(markdown_file_path::String)
     end
 
     examples = content[1:(isnothing(stopidx) ? end : (stopidx - 1))]
-    # Find all H3 headers
     h3_indices = findall(examples) do item
         item isa Markdown.Header{3}
     end
 
-    if isempty(h3_indices)
-        error("No H3 example headers found in file: $markdown_file_path")
+    result = Markdown.MD[]
+
+    # Content between `## Examples` and the first `### subhead` is an unlabeled
+    # lead example so the simplest call form can sit right under the docstring.
+    lead_stop = isempty(h3_indices) ? length(examples) + 1 : h3_indices[1]
+    if lead_stop > 1
+        push!(result, Markdown.MD(examples[1:(lead_stop - 1)]))
     end
 
-    # Extract each example
-    result = Markdown.MD[]
+    if isempty(h3_indices) && isempty(result)
+        error("No examples found in file: $markdown_file_path")
+    end
+
     for i in eachindex(h3_indices)
         idx = h3_indices[i]
         next_idx = i < length(h3_indices) ? h3_indices[i + 1] : length(examples) + 1
-        content = Markdown.MD(examples[idx:(next_idx - 1)])
-        push!(result, content)
+        push!(result, Markdown.MD(examples[idx:(next_idx - 1)]))
     end
     return result
 end
@@ -247,8 +252,7 @@ end
 ### Main Documentation Function
 ################################################################################
 
-# Consider making a dedicated group for DataInspector?
-const DEFAULT_ATTRIBUTE_GROUPS = let
+const DEFAULT_PLOT_ATTRIBUTE_GROUPS = let
     generic = copy(Makie.mixin_generic_plot_attributes().merged_keys)
     push!(generic, :cycle)
     inspector = [:inspectable, :inspector_label]
@@ -269,7 +273,7 @@ end
 
 Returns a deepcopy of the default attribute groups for further modification.
 """
-default_attribute_groups() = deepcopy(DEFAULT_ATTRIBUTE_GROUPS)
+default_attribute_groups() = deepcopy(DEFAULT_PLOT_ATTRIBUTE_GROUPS)
 
 """
     uncategorized_attributes(PlotType, name = "\$PlotType Attributes")
@@ -315,7 +319,8 @@ If the listed attributes exist in `MyPlot` they will be printed as
 "**My Attributes**: `myattrib1`, `myattrib2`". Attributes that don't exist will
 be skipped. If every attribute does not exist, the group will not be printed.
 """
-attribute_groups(::Type{<:AbstractPlot}) = Makie.DEFAULT_ATTRIBUTE_GROUPS
+attribute_groups(::Type{<:AbstractPlot}) = Makie.DEFAULT_PLOT_ATTRIBUTE_GROUPS
+attribute_groups(::Type) = Pair{String, Vector{Symbol}}[]
 
 function get_attribute_docs(::Type{T}; full = false) where {T}
     # Build attributes section
@@ -389,7 +394,7 @@ function write_attribute_docs!(io, PT, attr, full::Bool)
     end
 
     if !full
-        typename = string(plotsym(PT))
+        typename = PT isa AbstractPlot ? string(plotsym(PT)) : string(nameof(PT))
         info = if VERSION < v"1.12.2"
             "help($typename, :attribute)"
         else
@@ -448,7 +453,7 @@ end
 
 function write_short_nested_attribute_docs!(io, attr, layer::Int, keys_used)
     keytable = attr.nesting.keytables[layer]
-    keys_sorted = sort(keys(keytable))
+    keys_sorted = sort(collect(keys(keytable)))
     print(io, '(')
     has_prev = false
     for key in keys_sorted
@@ -530,7 +535,6 @@ function document_recipe(::Type{PT}, user_docstring::Markdown.MD; max_examples =
         examples = examples * online_docs_link
     end
     examples_section = Markdown.parse(examples)
-    # Combine all sections into a single Markdown document
     user_docs = extract_before_arguments_section(user_docstring)
     combined = Markdown.MD()
     append!(combined.content, signatures.content)
@@ -687,11 +691,8 @@ function field_docs(::Type{T}, attr::DocumentedAttributes, names::Symbol...) whe
     println(io)
 
     # Example
-    examples_dict = try
-        attribute_examples(T)
-    catch
-        nothing
-    end
+    examples_dict = applicable(attribute_examples, T) ? attribute_examples(T) : nothing
+
     if examples_dict isa Dict && haskey(examples_dict, merged_key)
         examples = examples_dict[merged_key]
         if examples isa Vector && !isempty(examples)

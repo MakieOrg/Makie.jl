@@ -62,7 +62,7 @@ end
 @reference_test "image" begin
     fig = Figure()
     image(fig[1, 1], Makie.logo(), axis = (; aspect = DataAspect()))
-    image(fig[1, 2], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
+    image(fig[2, 1], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
     fig
 end
 
@@ -284,7 +284,7 @@ end
 
     xs = 0:9        # data
     ys = zeros(10)
-    colors = Makie.DEFAULT_PALETTES.color[]
+    colors = Makie.DEFAULT_PALETTES.color
     plots = map(1:N) do i # plot lines
         lines!(
             ax,
@@ -532,7 +532,7 @@ end
                 markersize = 5scales[j], space = space, markerspace = mspace
             )
             text!(
-                ax, "$space\n$mspace", position = Point2f(xs[i][i], xs[i][j]),
+                ax, Point2f(xs[i][i], xs[i][j]), text = "$space\n$mspace",
                 fontsize = scales[j], space = space, markerspace = mspace,
                 align = (:center, :center), color = :black
             )
@@ -578,7 +578,7 @@ end
                 markersize = 5scales[j], space = space, markerspace = mspace
             )
             text!(
-                ax, "$space\n$mspace", position = Point2f(xs[i][i], xs[i][j]),
+                ax, Point2f(xs[i][i], xs[i][j]), text = "$space\n$mspace",
                 fontsize = scales[j], space = space, markerspace = mspace,
                 align = (:center, :center), color = :black
             )
@@ -638,7 +638,10 @@ end
         img[end, ib] = 255 - v
     end
 
-    kw(p, interpolate) = (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect()), interpolate = interpolate, colormap = [:white, :black])
+    kw(p, interpolate) = merge(
+        (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect(), yreversed = false), interpolate = interpolate, colormap = [:white, :black]),
+        p === image ? (; transpose = false) : (;),
+    )
 
     for (i, p) in enumerate([heatmap, image])
         for (j, interpolate) in enumerate([true, false])
@@ -1207,6 +1210,24 @@ end
     end
 end
 
+@reference_test "tickalign" begin
+    f = Figure(size = (900, 400))
+    for (i, align) in enumerate([0, 0.5, 1, :out_spine, :in_spine])
+        Axis(
+            f[1, i], title = string(align), limits = (0, 1, 0, 1), spinewidth = 8,
+            xtickalign = align, ytickalign = align, xticksize = 16, yticksize = 16,
+            xtickcolor = (:red, 0.6), ytickcolor = (:red, 0.6), xtickwidth = 3, ytickwidth = 3,
+            xticksmirrored = true, yticksmirrored = true,
+            xminorticksvisible = true, xminortickalign = align, xminorticksize = 10, xminortickcolor = :blue,
+        )
+        Colorbar(
+            f[2, i], limits = (0, 1), vertical = false, spinewidth = 6, ticksize = 12,
+            tickalign = align, tickcolor = :red, tickwidth = 2,
+        )
+    end
+    f
+end
+
 @reference_test "hexbin bin int" begin
     f = Figure(size = (800, 800))
 
@@ -1762,7 +1783,9 @@ end
     pts = 25RNG.randn(2, 10)
     tri = triangulate(pts; rng = RNG.STABLE_RNG)
     vorn = voronoi(tri, clip = true)
-    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4)
+    ax_kwargs = (xgridcolor = :black, xgridwidth = 2, ygridcolor = :black, ygridwidth = 2)
+    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4, axis = ax_kwargs)
+
 
     # used to be bugged
     points = [(0.0, 1.0), (-1.0, 2.0), (-2.0, -1.0)]
@@ -1770,7 +1793,8 @@ end
     vorn = voronoi(tri)
     voronoiplot(
         fig[1, 2], vorn, show_generators = true, strokewidth = 4,
-        color = [:red, :blue, :green], markercolor = :white, markersize = 20
+        color = [:red, :blue, :green], markercolor = :white, markersize = 20,
+        axis = ax_kwargs
     )
 
     fig
@@ -1919,7 +1943,7 @@ end
 @reference_test "Clip planes - CairoMakie overrides" begin
     f = Figure()
     a = Axis(f[1, 1])
-    a.scene.theme[:clip_planes][] = [Plane3f(Vec3f(1, 0, 0), 0)]
+    a.scene.theme[:clip_planes] = [Plane3f(Vec3f(1, 0, 0), 0)]
     xlims!(a, -3.5, 3.5)
     ylims!(a, -3.5, 3.5)
 

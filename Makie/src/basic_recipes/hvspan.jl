@@ -81,15 +81,16 @@ _apply_y_transform(other, v) = error("y transform not defined for transform func
 _apply_y_transform(::typeof(identity), v) = v
 
 
+# Without spans the limits are the inverted empty rect other plots report.
 function data_limits(p::HSpan)
-    ymin = minimum(p[1][])
-    ymax = maximum(p[2][])
+    ymin = minimum(p[1][]; init = Inf)
+    ymax = maximum(p[2][]; init = -Inf)
     return Rect3d(Point3d(NaN, ymin, 0), Vec3d(NaN, ymax - ymin, 0))
 end
 
 function data_limits(p::VSpan)
-    xmin = minimum(p[1][])
-    xmax = maximum(p[2][])
+    xmin = minimum(p[1][]; init = Inf)
+    xmax = maximum(p[2][]; init = -Inf)
     return Rect3d(Point3d(xmin, NaN, 0), Vec3d(xmax - xmin, NaN, 0))
 end
 

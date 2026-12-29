@@ -401,14 +401,16 @@ using ElectronCall, WGLMakie, Bonito, Test
         @test checkbox.checked[] == false
 
         # Test checking the checkbox
-        evaljs_value(
+        mark_style = evaljs_value(
             app.session[], js"""(() => {
                 const node = document.querySelector("input[type=checkbox]");
                 node.click();
+                return getComputedStyle(node, "::after").borderRightStyle;
             })()"""
         )
 
         @test checkbox.checked[] == true
+        @test mark_style == "solid"
 
         # Test unchecking the checkbox
         evaljs_value(

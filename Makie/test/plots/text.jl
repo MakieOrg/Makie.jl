@@ -109,18 +109,14 @@ end
 end
 
 @testset "old text syntax" begin
-    text("text", position = Point2f(0, 0))
-    text(["text"], position = [Point2f(0, 0)])
-    text(["text", "text"], position = [Point2f(0, 0), Point2f(1, 1)])
-    text(collect(zip(["text", "text"], [Point2f(0, 0), Point2f(1, 1)])))
-    text(L"text", position = Point2f(0, 0))
-    text([L"text"], position = [Point2f(0, 0)])
-    text([L"text", L"text"], position = [Point2f(0, 0), Point2f(1, 1)])
-    text(collect(zip([L"text", L"text"], [Point2f(0, 0), Point2f(1, 1)])))
-
-    err = ArgumentError("`textsize` has been renamed to `fontsize` in Makie v0.19. Please change all occurrences of `textsize` to `fontsize` or revert back to an earlier version.")
-    @test_throws err Label(Figure()[1, 1], "hi", textsize = 30)
-    # @test_throws err text(1, 2, text = "hi", textsize = 30)
+    @test_logs (:warn,) text("text", position = Point2f(0, 0))
+    @test_logs (:warn,) text(["text"], position = [Point2f(0, 0)])
+    @test_logs (:warn,) text(["text", "text"], position = [Point2f(0, 0), Point2f(1, 1)])
+    @test_logs (:warn,) text(collect(zip(["text", "text"], [Point2f(0, 0), Point2f(1, 1)])))
+    @test_logs (:warn,) text(L"text", position = Point2f(0, 0))
+    @test_logs (:warn,) text([L"text"], position = [Point2f(0, 0)])
+    @test_logs (:warn,) text([L"text", L"text"], position = [Point2f(0, 0), Point2f(1, 1)])
+    @test_logs (:warn,) text(collect(zip([L"text", L"text"], [Point2f(0, 0), Point2f(1, 1)])))
 end
 
 @testset "Text type changes" begin
@@ -295,6 +291,22 @@ end
     p2.color = :blue
     @test all(==(to_color(:blue)), p2.glyph_colors[])
     @test handler.calls[] == 2
+end
+
+@testset "recoloring leaves the layout outputs unchanged" begin
+    scene = Scene(camera = campixel!)
+    p = text!(scene, Point2f(0, 0), text = "ab", color = :red)
+    origin_updates = Ref(0)
+    color_updates = Ref(0)
+    on(_ -> origin_updates[] += 1, p.glyph_origins)
+    on(_ -> color_updates[] += 1, p.glyph_colors)
+
+    p.color = :blue
+    @test color_updates[] == 1
+    @test origin_updates[] == 0
+
+    p.fontsize = 30
+    @test origin_updates[] == 1
 end
 
 @testset "multi-line rich text anchors on the last baseline" begin
@@ -549,6 +561,21 @@ end
         @test hash(a) == hash(b)
         @test hash(b) != hash(c)
         @test length(unique([a, b, c])) == 2
+    end
+end
+
+@testset "LaTeX parts follow the text plot" begin
+    f = Figure()
+    ax = Axis(f[1, 1]; xscale = log10)
+    @testset "space = $space" for space in (:data, :pixel)
+        tp = text!(ax, 1, 1; text = L"\frac{a}{b}", space)
+        # recreates the plots of the LaTeX parts
+        tp.text[] = "plain"
+        tp.text[] = L"\sqrt{x}"
+        translate!(tp, 7, 0, 3)
+        part = only(only(p for p in tp.plots if p isa PlotList).plots)
+        @test part.transformation.parent_model[] == tp.transformation.model[]
+        @test part.transformation.transform_func[] === identity
     end
 end
 

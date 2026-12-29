@@ -51,22 +51,22 @@ function Base.show(io::IO, ::MIME"text/plain", stage::RenderStage)
     return
 end
 
-function Base.show(io::IO, ::MIME"text/plain", pipeline::RenderGraph)
-    return show_resolved(io, pipeline, pipeline.formats, collect(eachindex(pipeline.formats)))
+function Base.show(io::IO, ::MIME"text/plain", graph::RenderGraph)
+    return show_resolved(io, graph, graph.formats, collect(eachindex(graph.formats)))
 end
 
-function show_resolved(pipeline::RenderGraph, buffers, remap)
-    return show_resolved(stdout, pipeline, buffers, remap)
+function show_resolved(graph::RenderGraph, buffers, remap)
+    return show_resolved(stdout, graph, buffers, remap)
 end
 
-function show_resolved(io::IO, pipeline::RenderGraph, buffers, remap)
+function show_resolved(io::IO, graph::RenderGraph, buffers, remap)
     println(io, "RenderGraph():")
     print(io, "RenderStages:")
     pad = isempty(buffers) ? 0 : 1 + floor(Int, log10(length(buffers)))
-    stage_idx_pad = isempty(pipeline.stages) ? 0 : 1 + floor(Int, log10(length(pipeline.stages)))
+    stage_idx_pad = isempty(graph.stages) ? 0 : 1 + floor(Int, log10(length(graph.stages)))
     stage_pad = " "^stage_idx_pad
 
-    for (stage_idx, stage) in enumerate(pipeline.stages)
+    for (stage_idx, stage) in enumerate(graph.stages)
         prefix = lpad(string(stage_idx), stage_idx_pad)
         print(io, "\n  $prefix. RenderStage($(stage.name))")
 
@@ -74,8 +74,8 @@ function show_resolved(io::IO, pipeline::RenderGraph, buffers, remap)
             print(io, "\n$stage_pad    inputs: ")
             strs = map(eachindex(stage.input_formats)) do i
                 k = findfirst(==(i), stage.inputs)
-                if haskey(pipeline.stageio2idx, (stage_idx, -i))
-                    conn = string(remap[pipeline.stageio2idx[(stage_idx, -i)]])
+                if haskey(graph.stageio2idx, (stage_idx, -i))
+                    conn = string(remap[graph.stageio2idx[(stage_idx, -i)]])
                 else
                     conn = " "
                 end
@@ -91,8 +91,8 @@ function show_resolved(io::IO, pipeline::RenderGraph, buffers, remap)
             print(io, "\n$stage_pad    outputs: ")
             strs = map(eachindex(stage.output_formats)) do i
                 k = findfirst(==(i), stage.outputs)
-                if haskey(pipeline.stageio2idx, (stage_idx, i))
-                    conn = string(remap[pipeline.stageio2idx[(stage_idx, i)]])
+                if haskey(graph.stageio2idx, (stage_idx, i))
+                    conn = string(remap[graph.stageio2idx[(stage_idx, i)]])
                 else
                     conn = "#undef"
                 end
@@ -114,14 +114,14 @@ function show_resolved(io::IO, pipeline::RenderGraph, buffers, remap)
     return
 end
 
-function Base.show(io::IO, ::MIME"text/plain", pipeline::LoweredRenderGraph)
+function Base.show(io::IO, ::MIME"text/plain", graph::LoweredRenderGraph)
     println(io, "LoweredRenderGraph():")
     print(io, "RenderStages:")
-    pad = isempty(pipeline.formats) ? 0 : 1 + floor(Int, log10(length(pipeline.formats)))
-    stage_idx_pad = isempty(pipeline.stages) ? 0 : 1 + floor(Int, log10(length(pipeline.stages)))
+    pad = isempty(graph.formats) ? 0 : 1 + floor(Int, log10(length(graph.formats)))
+    stage_idx_pad = isempty(graph.stages) ? 0 : 1 + floor(Int, log10(length(graph.stages)))
     stage_pad = " "^stage_idx_pad
 
-    for (stage_idx, stage) in enumerate(pipeline.stages)
+    for (stage_idx, stage) in enumerate(graph.stages)
         prefix = lpad(string(stage_idx), stage_idx_pad)
         print(io, "\n$prefix. RenderStage($(stage.name))")
 
@@ -139,7 +139,7 @@ function Base.show(io::IO, ::MIME"text/plain", pipeline::LoweredRenderGraph)
     end
 
     println(io, "\nConnection Formats:")
-    for (i, c) in enumerate(pipeline.formats)
+    for (i, c) in enumerate(graph.formats)
         s = lpad("$i", pad)
         println(io, "  [$s] ", c)
     end

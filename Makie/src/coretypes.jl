@@ -72,14 +72,15 @@ mutable struct Plot{PlotFunc, T} <: ScenePlot{PlotFunc}
     attributes::ComputeGraph
 
     plots::Vector{Plot}
-    deregister_callbacks::Vector{Observables.ObserverFunction}
+    # Owns the listeners `on(f, plot, obs)` and friends register; closed by `free(plot)`
+    lifetime::Observables.ObservableLifetime
     parent::Union{AbstractScene, Plot}
 
     function Plot{Typ, T}(
             kw::Dict{Symbol, Any}, attr::ComputeGraph,
-            deregister_callbacks::Vector{Observables.ObserverFunction} = Observables.ObserverFunction[]
+            lifetime::Observables.ObservableLifetime = Observables.ObservableLifetime()
         ) where {Typ, T}
-        return new{Typ, T}(nothing, kw, attr, Plot[], deregister_callbacks)
+        return new{Typ, T}(nothing, kw, attr, Plot[], lifetime)
     end
 end
 

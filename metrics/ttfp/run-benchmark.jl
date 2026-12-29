@@ -61,6 +61,13 @@ end
 function setup_project(name, checkout)
     project = make_project_folder(name)
     Pkg.activate(project)
+    lifetime_setup = joinpath(checkout, "tooling", "ci_lifetime_dependencies.jl")
+    if isfile(lifetime_setup)
+        include(lifetime_setup)
+        Base.invokelatest() do
+            install_ci_lifetime_dependencies(; bonito = Package == "WGLMakie")
+        end
+    end
     Pkg.develop([(; path = joinpath(checkout, pkg)) for pkg in ["ComputePipeline", "Makie", Package]])
     Pkg.add(Package == "WGLMakie" ? ["JSON", "SnoopCompileCore", "ElectronCall"] : ["JSON", "SnoopCompileCore"])
     @time Pkg.precompile()

@@ -1,10 +1,9 @@
 {{GLSL_VERSION}}
 
-// occlusion.w is the occlusion value
 uniform sampler2D occlusion_buffer;
-uniform sampler2D color_buffer;
 uniform usampler2D objectid_buffer;
 uniform vec2 inv_texel_size;
+uniform vec4 scene_viewport;
 // Settings/Attributes
 uniform int blur_range;
 
@@ -15,11 +14,7 @@ void main(void)
 {
     // occlusion blur
     uvec2 id0 = texture(objectid_buffer, frag_uv).xy;
-    if (id0.x == uint(0)){
-        fragment_color = texture(color_buffer, frag_uv);
-        // fragment_color = vec4(1,0,1,1); // show discarded
-        return;
-    }
+    if (id0.x == uint(0)) discard;
 
     float blurred_occlusion = 0.0;
     float weight = 0;
@@ -27,19 +22,19 @@ void main(void)
     // TODO: Could use :linear filtering and/ro mipmap to simplify this maybe?
     for (int x = -blur_range; x <= blur_range; ++x){
         for (int y = -blur_range; y <= blur_range; ++y){
-            vec2 offset = vec2(float(x), float(y)) * inv_texel_size;
+            vec2 uv = frag_uv + vec2(float(x), float(y)) * inv_texel_size;
+            if (any(lessThan(uv, scene_viewport.xy)) ||
+                any(greaterThanEqual(uv, scene_viewport.xy + scene_viewport.zw))) continue;
             // The id check makes it so that the blur acts per object.
             // Without this, a high (low) occlusion from one object can bleed
             // into the low (high) occlusion of another, giving an unwanted
             // shine effect.
-            uvec2 id = texture(objectid_buffer, frag_uv + offset).xy;
+            uvec2 id = texture(objectid_buffer, uv).xy;
             float valid = float(id == id0);
-            blurred_occlusion += valid * texture(occlusion_buffer, frag_uv + offset).x;
+            blurred_occlusion += valid * texture(occlusion_buffer, uv).x;
             weight += valid;
         }
     }
     blurred_occlusion = 1.0 - blurred_occlusion / weight;
-    fragment_color = texture(color_buffer, frag_uv) * blurred_occlusion;
-    // Display occlusion instead:
-    // fragment_color = vec4(vec3(blurred_occlusion), 1.0);
+    fragment_color = vec4(vec3(blurred_occlusion), 1.0);
 }

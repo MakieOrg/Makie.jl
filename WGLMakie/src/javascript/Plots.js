@@ -63,7 +63,7 @@ function connect_plot(scene, plot) {
 }
 
 
-export function expand_compressed(new_data) {
+function expand_compressed(new_data) {
     // Check if new_data is in compressed format
     if (
         new_data &&
@@ -109,7 +109,10 @@ export class Plot {
         this.uuid = data.uuid;
         this.parent = scene;
         this.update_observable = data.updater;
-        this.update_callback = data => this.update(data);
+        // Decode transport data before dispatching to plot-specific update methods.
+        this.update_callback = data => this.update(
+            data.map(([key, value]) => [key, expand_compressed(value)])
+        );
         this.update_observable.on(this.update_callback);
     }
 
@@ -118,7 +121,7 @@ export class Plot {
         this.mesh.plot_uuid = this.plot_data.uuid;
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
-        this.mesh.renderOrder = this.plot_data.zvalue;
+        this.mesh.renderOrder = this.plot_data.gl_zindex;
         this.mesh.plot_object = this;
         this.mesh.visible = this.plot_data.visible;
     }
@@ -169,6 +172,8 @@ export class Plot {
                 this.update_faces(value);
             } else if (key === "visible") {
                 this.mesh.visible = value;
+            } else if (key === "gl_zindex") {
+                this.mesh.renderOrder = value;
             } else {
                 console.warn(`Unknown key ${key} in Plot: ${this.name}`);
             }
@@ -191,8 +196,7 @@ export class Plot {
         update_uniform(uniform, new_data);
     }
 
-    update_buffer(name, input_data) {
-        const new_data = expand_compressed(input_data);
+    update_buffer(name, new_data) {
         const {geometry} = this.mesh;
         let buffer = geometry.attributes[name];
 
@@ -275,7 +279,7 @@ export class Lines extends Plot {
     }
 
     update(data_key_value_array) {
-        const dict = Object.fromEntries(data_key_value_array.map(([k, v]) => [k, expand_compressed(v)]));
+        const dict = Object.fromEntries(data_key_value_array);
         const line_attr = Object.entries(add_line_attributes(this, dict));
         super.update(line_attr);
     }

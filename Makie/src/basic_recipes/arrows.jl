@@ -118,19 +118,21 @@ _arrows_arg_size(x::RealVector, y::RealVector, z::RealVector, ::Function) = (len
 
 function register_arrow_color_flattening!(plot)
     map!(args -> Ref{Tuple}(_arrows_arg_size(args)), plot, :args, :arg_size)
+    palettes = parent_scene(plot).theme.palette
 
     for colorname in (:tipcolor, :shaftcolor, :tailcolor)
         map!(
-            plot, [colorname, :color, :arg_size], Symbol(:resolved_, colorname)
-        ) do component_color, fallback, arg_size
+            plot, [colorname, :color, :arg_size, :cycle], Symbol(:resolved_, colorname)
+        ) do component_color, fallback, arg_size, cycle
             color = default_automatic(component_color, fallback)
+            color = resolve_cycled(color, palettes, :color, cycle)
             if length(arg_size) > 1 && !isa(color, ShaderAbstractions.Sampler) &&
                     isa(color, AbstractArray) && size(color) == arg_size
-                return vec(color)
+                return Ref{Any}(vec(color))
             else
                 # This continues to allow 2D textures if as long as the texture
                 # does not match the size of x/y/z/u/v/w
-                return color
+                return Ref{Any}(color)
             end
         end
     end

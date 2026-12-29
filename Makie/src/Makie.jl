@@ -75,7 +75,7 @@ using .ContoursHygiene
 const Contours = ContoursHygiene.Contour
 using Base64
 
-using Pkg.Artifacts # load early to cut down REPLExt init time
+using Artifacts
 using LaTeXStrings
 using MathTeXEngine
 using Random
@@ -199,6 +199,7 @@ include("RenderGraph/defaults.jl")
 include("RenderGraph/gui.jl")
 
 include("dim-converts/dim-converts.jl")
+include("dim-converts/color_dim_converts.jl")
 include("dim-converts/unitful-integration.jl")
 include("dim-converts/dynamic-quantities-integration.jl")
 include("dim-converts/categorical-integration.jl")
@@ -206,7 +207,6 @@ include("dim-converts/dates-integration.jl")
 include("dim-converts/argument_dims.jl")
 
 include("scenes.jl")
-include("scene_frames.jl")
 include("float32-scaling.jl")
 
 include("interfaces.jl")
@@ -216,6 +216,7 @@ include("shorthands.jl")
 # camera types + functions
 include("camera/projection_math.jl")
 include("camera/camera.jl")
+include("event_routing.jl")
 include("camera/camera2d.jl")
 include("camera/camera3d.jl")
 include("camera/old_camera3d.jl")
@@ -474,8 +475,9 @@ export viewport, plots, cameracontrols, cameracontrols!, camera, events
 export to_world
 
 # picking + interactive use cases + events
-export mouseover, onpick, pick, Events, Keyboard, Mouse, is_mouseinside
+export mouseover, onpick, pick, Events, Keyboard, Mouse, is_mouseinside, is_mouse_target
 export ispressed, Exclusively
+export content_scene, add_tab!, remove_tab!, set_tab!
 export connect_screen
 export window_area, window_open, mouse_buttons, mouse_position, mouseposition_px,
     scroll, keyboard_buttons, unicode_input, dropped_files, hasfocus, entered_window
@@ -546,7 +548,7 @@ function logo()
     return PNGFiles.load(assetpath("logo.png"))
 end
 
-# populated by __init__()
+# reset by __init__(), resolved on first use by get_cache_path()
 const makie_cache_dir = Ref{String}("")
 
 function get_cache_path()
@@ -558,7 +560,11 @@ function get_cache_path()
     return makie_cache_dir[]
 end
 
+const JULIA_IS_EXITING = Ref(false)
+
 function __init__()
+    JULIA_IS_EXITING[] = false
+
     # Make GridLayoutBase default row and colgaps themeable when using Makie
     # This mutates module-level state so it could mess up other libraries using
     # GridLayoutBase at the same time as Makie, which is unlikely, though
@@ -570,6 +576,9 @@ function __init__()
     end
     # fonts aren't cacheable by precompilation, so we need to empty it on load!
     empty!(FONT_CACHE)
+    # The precompile workload resolves the cache dir on the machine that
+    # precompiled; an app bundle runs elsewhere. Resolve it again on first use.
+    makie_cache_dir[] = ""
     # Load any user-configured ffmpeg path from Preferences
     _ffmpeg_path[] = Preferences.load_preference(@__MODULE__, "ffmpeg_path", nothing)
     cfg_path = joinpath(homedir(), ".config", "makie", "theme.jl")
@@ -588,7 +597,6 @@ export content
 export resize_to_layout!
 
 include("makielayout/MakieLayout.jl")
-include("makielayout/block_frames.jl")
 include("figureplotting.jl")
 include("basic_recipes/series.jl")
 include("basic_recipes/glyphs.jl")
@@ -597,6 +605,7 @@ include("basic_recipes/pathtext.jl")
 include("basic_recipes/raincloud.jl")
 
 include("deprecated.jl")
+include("GUI/gui.jl")
 
 export Heatmap, Image, Lines, LineSegments, Mesh, MeshScatter, Poly, Scatter, Surface, Text, Volume, Wireframe, Voxels
 export heatmap, image, lines, linesegments, mesh, meshscatter, poly, scatter, surface, text, volume, wireframe, voxels
@@ -606,7 +615,7 @@ export arrows, arrows!
 
 export AbstractLight, get_lights, set_lights!, set_light!, set_ambient_light!, push_light!
 export set_shading_algorithm!, set_directional_light!
-export AmbientLight, PointLight, DirectionalLight, SpotLight, EnvironmentLight, RectLight, SSAO
+export AmbientLight, PointLight, DirectionalLight, SpotLight, EnvironmentLight, RectLight
 export FastPixel
 export update!
 export Ann
@@ -625,6 +634,7 @@ function cleanup_globals()
     empty!(DEFAULT_FONT)
     empty!(ALTERNATIVE_FONTS)
     empty!(TEXTURE_ATLASES)
+    JULIA_IS_EXITING[] = true
     return
 end
 
@@ -633,10 +643,11 @@ export cleanup_globals
 import PrecompileTools
 
 const SHARED_PRECOMPILE_PATH = @path joinpath(@__DIR__, "..", "precompile", "shared-precompile.jl")
+const SHARED_INTERACTIVE_PRECOMPILE_PATH = @path joinpath(@__DIR__, "..", "precompile", "shared-precompile-interactive.jl")
 const SHARED_PRECOMPILE_FULL_PATH = @path joinpath(@__DIR__, "..", "precompile", "shared-precompile-full.jl")
 
 """
-    shared_precompile_paths()
+    shared_precompile_paths(; interactive = false)
 
 Returns the workload files Makie and the backends include during
 precompilation. Controlled by the Makie preference
@@ -646,11 +657,14 @@ precompilation. Controlled by the Makie preference
 - `"full"`: additionally covers the long tail of common recipes
   (`shared-precompile-full.jl`) for a near compile-free first plot of most
   plot types, at the cost of longer package precompilation.
+
+Set `interactive = true` to also include the interactive widgets.
 """
-function shared_precompile_paths()
+function shared_precompile_paths(; interactive = false)
     level = PrecompileTools.Preferences.@load_preference("precompile_workload_level", "default")
     paths = String[SHARED_PRECOMPILE_PATH]
     level == "full" && push!(paths, SHARED_PRECOMPILE_FULL_PATH)
+    interactive && push!(paths, SHARED_INTERACTIVE_PRECOMPILE_PATH)
     return paths
 end
 

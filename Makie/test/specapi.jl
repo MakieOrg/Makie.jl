@@ -60,12 +60,12 @@ end
         updated = Makie.update_plot!(p, oldspec, newspec)
         oldspec = newspec
         @test updated == [:color => to_color(:red)]
-        @test s.plots[1].changed[] == Dict(:color => to_color(:red), :raw_color => to_color(:red), :scaled_color => to_color(:red))
+        @test s.plots[1].changed[] == Dict(:color => to_color(:red), :dc_color => to_color(:red), :raw_color => to_color(:red), :scaled_color => to_color(:red))
         newspec = S.Scatter(1:4; color = :green, cycle = [])
         updated = Makie.update_plot!(p, oldspec, newspec)
         oldspec = newspec
         @test updated == [:color => to_color(:green)]
-        @test s.plots[1].changed[] == Dict(:color => to_color(:green), :raw_color => to_color(:green), :scaled_color => to_color(:green))
+        @test s.plots[1].changed[] == Dict(:color => to_color(:green), :dc_color => to_color(:green), :raw_color => to_color(:green), :scaled_color => to_color(:green))
         newspec = S.Scatter(1:5; color = :green, cycle = [])
         updates = Makie.update_plot!(p, oldspec, newspec)
         oldspec = newspec
@@ -204,15 +204,16 @@ end
     f, _, pl = plot(gl)
     real_ax = f.content[1]
     mpos = events(real_ax).mouseposition
-    @test length(mpos.listeners) == 2
+    # Gesture tracking, the mouse events of the axis and println
+    @test length(mpos.listeners) == 3
     @test mpos.listeners[end][2] === println
     @test length(ax.then_observers) == 1
     @test first(ax.then_observers).f === println
 
     pl[1] = S.GridLayout(S.Axis(title = "interaction"))
     @test real_ax === f.content[1] # reuse axis
-    @test length(mpos.listeners) == 1
-    @test mpos.listeners[1][2] !== println
+    @test length(mpos.listeners) == 2
+    @test all(listener -> listener[2] !== println, mpos.listeners)
 end
 
 @testset "Blockspec reuse" begin
@@ -241,7 +242,13 @@ end
     f, ax, pl = plotlist([S.Scatter(1:4, 1:4; marker = :circle, label = "A"), S.Scatter(1:6, 1:6; marker = :rect, label = "B")])
     leg = axislegend(ax)
     # Test that the legend has two scatter plots
-    @test count(x -> x isa Makie.Scatter, leg.scene.plots) == 2
+    n_scatter = count(x -> x isa Makie.Scatter, leg.scene.plots)
+    for child in leg.scene.children
+        for plot in child.plots
+            n_scatter += isa(plot, Scatter)
+        end
+    end
+    @test n_scatter == 2
 
     # Test that the scatter plots have the correct markers
     # This is too internal and fragile, so we won't actually test this
@@ -469,4 +476,35 @@ end
     @test indices == [1, 2, 3, 4, 5]
 
     f
+end
+
+@testset "plotlist updates generic attributes like label" begin
+    # `label` is a generic attribute: a graph input only when passed, and not
+    # among a plot type's documented attributes. Changing it errored, and so
+    # did reusing a plot for a spec that adds or drops it.
+    f = Figure()
+    ax = Axis(f[1, 1])
+    labels = Observable(["a", "b"])
+    sp = series!(ax, [Point2f[(0, 0), (1, 1)], Point2f[(0, 1), (1, 0)]]; labels)
+    Makie.update_state_before_display!(f)
+    labels[] = ["c", "d"]
+    Makie.update_state_before_display!(f)
+    @test [p.label[] for p in Makie.get_plots(sp)] == ["c", "d"]
+
+    specs = Observable(
+        [
+            PlotSpec(:Lines, Point2f[(0, 0), (1, 1)]; label = "x"),
+            PlotSpec(:Lines, Point2f[(0, 0), (1, 2)]; color = :red),
+        ]
+    )
+    pl = plotlist!(ax, specs)
+    Makie.update_state_before_display!(f)
+    specs[] = [
+        PlotSpec(:Lines, Point2f[(0, 0), (1, 1)]),
+        PlotSpec(:Lines, Point2f[(0, 0), (1, 2)]; label = "y"),
+    ]
+    Makie.update_state_before_display!(f)
+    labelled = [p.label[] for p in pl.plots if haskey(p.attributes, :label)]
+    @test labelled == ["y"]
+    @test length(pl.plots) == 2
 end

@@ -20,8 +20,8 @@ end
 block_kwargs(::Type{PolarAxis}) = Set([:palette])
 function initialize_block!(po::PolarAxis; palette = nothing)
     # Setup Scenes
-    cb = po.layoutobservables.computedbbox
-    scenearea = map(po.blockscene, cb) do cb
+    lo = po.layoutobservables
+    scenearea = map(po.blockscene, lo.computedbbox) do cb
         return Rect(round.(Int, minimum(cb)), round.(Int, widths(cb)))
     end
 
@@ -29,12 +29,12 @@ function initialize_block!(po::PolarAxis; palette = nothing)
         po.blockscene, scenearea, backgroundcolor = po.backgroundcolor,
         clear = true
     )
+    cameracontrols!(po.scene, AxisCamera())
     map!(to_color, po.scene, po.scene.backgroundcolor, po.backgroundcolor)
 
     po.overlay = Scene(
-        po.blockscene, scenearea, clear = false, backgroundcolor = :transparent,
+        po.scene, scenearea, clear = false, backgroundcolor = :transparent,
         transformation = Transformation(po.scene, transform_func = identity),
-        clip = nothing,
     )
 
     if !isnothing(palette)
@@ -128,24 +128,33 @@ function initialize_block!(po::PolarAxis; palette = nothing)
         end
 
         xpx::Float32 = if align === :center
-            area.origin[1] + w / 2
+            w / 2
         elseif align === :left
-            area.origin[1]
+            0.0f0
         elseif align === :right
-            area.origin[1] + w
+            w
         elseif align isa Real
-            area.origin[1] + align * w
+            align * w
         else
             error("Title align $align not supported.")
         end
 
-        return Point2f(xpx, area.origin[2] + ypx)
+        return Point2f(xpx, ypx)
     end
+
+    scenearea_with_prot = map(po.blockscene, lo.computedbbox, lo.protrusions) do cb, prot
+        return Rect(
+            round.(Int, minimum(cb) .- (prot.left, prot.bottom)),
+            round.(Int, widths(cb) .+ (prot.left + prot.right, prot.bottom + prot.top))
+        )
+    end
+
+    titlescene = Scene(po.blockscene, scenearea_with_prot, clear = false, camera = campixel!)
 
     # p = scatter!(po.blockscene, title_position, color = :red, overdraw = true)
     # translate!(p, 0, 0, 9100)
     titleplot = text!(
-        po.blockscene,
+        titlescene,
         title_position;
         text = po.title,
         font = po.titlefont,
@@ -154,7 +163,7 @@ function initialize_block!(po::PolarAxis; palette = nothing)
         align = @lift(($(po.titlealign), :bottom)),
         visible = po.titlevisible,
     )
-    titleplot.zorder = 9100 # Make sure this draws on top of clip
+    translate!(titleplot, 0, 0, 9100) # Make sure this draws on top of clip
 
     # Protrusions are space reserved for ticks and labels outside `scenearea`.
     # Since we handle ticks within out `scenearea` this only needs to reserve
@@ -162,7 +171,7 @@ function initialize_block!(po::PolarAxis; palette = nothing)
     protrusions = map(
         po.blockscene, po.title, po.titlegap, po.titlesize
     ) do title, gap, size
-        titlespace = po.title[] == "" ? 0.0f0 : Float32(2gap + size)
+        titlespace = title == "" ? 0.0f0 : Float32(2gap + size)
         return GridLayoutBase.RectSides(0.0f0, 0.0f0, 0.0f0, titlespace)
     end
 
@@ -291,7 +300,7 @@ function setup_camera_matrices!(po::PolarAxis)
 
     # scroll to zoom
     on(po.blockscene, e.scroll) do scroll
-        if is_mouseinside(po.scene) && (!po.rzoomlock[] || !po.thetazoomlock[])
+        if is_mouse_target(po.scene) && (!po.rzoomlock[] || !po.thetazoomlock[])
             mp = mouseposition(po.scene)
             r = norm(mp)
             zoom_scale = (1.0 - po.zoomspeed[])^scroll[2]
@@ -377,7 +386,7 @@ function setup_camera_matrices!(po::PolarAxis)
     last_pos = RefValue(Point2f(0))
     last_px_pos = RefValue(Point2f(0))
     on(po.blockscene, e.mousebutton) do e
-        if e.action == Mouse.press && is_mouseinside(po.scene)
+        if e.action == Mouse.press && is_mouse_target(po.scene)
             drag_state[] = (
                 ispressed(po.scene, po.r_translation_button[]),
                 ispressed(po.scene, po.theta_translation_button[]),
@@ -461,7 +470,7 @@ function setup_camera_matrices!(po::PolarAxis)
 
     # Reset button
     onany(po.blockscene, e.mousebutton, e.keyboardbutton) do e1, e2
-        if ispressed(e, po.reset_button[]) && is_mouseinside(po.scene) &&
+        if ispressed(e, po.reset_button[]) && is_mouse_target(po.scene) &&
                 (e1.action == Mouse.press) && (e2.action == Keyboard.press)
             old_thetalims = po.target_thetalims[]
             if ispressed(e, Keyboard.left_shift)
@@ -588,20 +597,11 @@ function _polar_clip_polygon(
 end
 
 
-function polar_clip_shape(rlims, thetalims, r0, dir, theta_0, pv, area_widths)
-    to_px(p) = Point2f(((pv * Vec4f(p[1], p[2], 0, 1))[Vec(1, 2)] .+ 1) ./ 2 .* area_widths)
-    center = to_px(Point2f(0))
-    rmax_px = norm(to_px(Point2f(1, 0)) - center)
-    rmin_px = rmax_px * (rlims[1] - r0) / (rlims[2] - r0)
-    return AnnularSector(center, (rmin_px, rmax_px), dir .* (thetalims .+ theta_0))
-end
-
 function _tick_angle(theta_0, dir, ps, mirror)
     return dir * (last.(ps) .+ (theta_0 + ifelse(mirror, -pi, 0)))
 end
 
 function draw_axis!(po::PolarAxis)
-    rtick_pos_lbl = Observable(Tuple{Any, Point2f}[])
     rticklabelalign = Observable{Point2f}()
     rticklabeloffset = Observable{Point2f}()
     rticklabelrotation = Observable{Float32}()
@@ -619,7 +619,8 @@ function draw_axis!(po::PolarAxis)
     end
 
     rticklabelplot = text!(
-        po.overlay, rtick_pos_lbl;
+        po.overlay, Point2f[];
+        text = Any[],
         fontsize = po.rticklabelsize,
         font = po.rticklabelfont,
         color = po.rticklabelcolor,
@@ -644,7 +645,7 @@ function draw_axis!(po::PolarAxis)
         _rtickvalues, _rticklabels = get_ticks(rticks, identity, rtickformat, rlims...)
         _rtickradius = (_rtickvalues .- target_r0) .* rmaxinv
         _rtickangle = _default_rtickangle(rtickangle, dir, thetalims, rmirror)
-        rtick_pos_lbl[] = tuple.(_rticklabels, Point2f.(_rtickradius, _rtickangle))
+        update!(rticklabelplot, arg1 = Point2f.(_rtickradius, _rtickangle), text = _rticklabels)
 
         # For grid lines
         thetas = LinRange(thetalims..., sample_density)
@@ -698,7 +699,6 @@ function draw_axis!(po::PolarAxis)
     end
 
 
-    thetatick_pos_lbl = Observable(Tuple{Any, Point2f}[])
     thetaticklabelalign = Point2f[]
     thetaticklabeloffset = Point2f[]
     thetagridpoints = Observable{Vector{Point2f}}()
@@ -711,7 +711,8 @@ function draw_axis!(po::PolarAxis)
     end
 
     thetaticklabelplot = text!(
-        po.overlay, thetatick_pos_lbl[];
+        po.overlay, Point2f[];
+        text = Any[],
         fontsize = po.thetaticklabelsize,
         font = po.thetaticklabelfont,
         color = po.thetaticklabelcolor,
@@ -753,10 +754,13 @@ function draw_axis!(po::PolarAxis)
         rmin = (rlims[1] - r0) / (rlims[2] - r0)
 
         r = ifelse(mirror, rmin, 1)
-        thetatick_pos_lbl[] = tuple.(_thetaticklabels, Point2f.(r, _thetatickvalues))
 
         # synchronized update
-        update!(thetaticklabelplot, arg1 = thetatick_pos_lbl[], align = thetaticklabelalign, offset = thetaticklabeloffset)
+        update!(
+            thetaticklabelplot,
+            arg1 = Point2f.(r, _thetatickvalues), text = _thetaticklabels,
+            align = thetaticklabelalign, offset = thetaticklabeloffset
+        )
 
         # Grid lines
         thetagridpoints[] = [Point2f(r, theta) for theta in _thetatickvalues for r in (rmin, 1)]
@@ -771,16 +775,9 @@ function draw_axis!(po::PolarAxis)
 
     # plot using the created observables
 
-    # grids live inside the clipped data scene so `gridz` orders them relative to the data
-    gridscene = Scene(
-        po.scene, po.overlay.viewport; clear = false, backgroundcolor = :transparent,
-        camera = po.overlay.camera, transformation = Transformation(po.overlay),
-        clip = nothing, zorder = po.gridz,
-    )
-
     # major grids
     rgridplot = lines!(
-        gridscene, rgridpoints;
+        po.overlay, rgridpoints;
         color = po.rgridcolor,
         linestyle = po.rgridstyle,
         linewidth = po.rgridwidth,
@@ -788,7 +785,7 @@ function draw_axis!(po::PolarAxis)
     )
 
     thetagridplot = linesegments!(
-        gridscene, thetagridpoints;
+        po.overlay, thetagridpoints;
         color = po.thetagridcolor,
         linestyle = po.thetagridstyle,
         linewidth = po.thetagridwidth,
@@ -796,7 +793,7 @@ function draw_axis!(po::PolarAxis)
     )
     # minor grids
     rminorgridplot = lines!(
-        gridscene, rminorgridpoints;
+        po.overlay, rminorgridpoints;
         color = po.rminorgridcolor,
         linestyle = po.rminorgridstyle,
         linewidth = po.rminorgridwidth,
@@ -804,7 +801,7 @@ function draw_axis!(po::PolarAxis)
     )
 
     thetaminorgridplot = linesegments!(
-        gridscene, thetaminorgridpoints;
+        po.overlay, thetaminorgridpoints;
         color = po.thetaminorgridcolor,
         linestyle = po.thetaminorgridstyle,
         linewidth = po.thetaminorgridwidth,
@@ -823,7 +820,7 @@ function draw_axis!(po::PolarAxis)
         po.overlay,
         outer_clip,
         color = clipcolor,
-        visible = false,
+        visible = po.clip,
         fxaa = false,
         transformation = Transformation(), # no polar transform for this
         shading = NoShading
@@ -845,7 +842,7 @@ function draw_axis!(po::PolarAxis)
         po.overlay,
         inner_clip,
         color = clipcolor,
-        visible = false,
+        visible = po.clip,
         fxaa = false,
         transformation = Transformation(),
         shading = NoShading
@@ -864,15 +861,6 @@ function draw_axis!(po::PolarAxis)
     end
 
     notify(po.target_r0)
-
-    onany(
-        po.blockscene, po.clip, po.target_rlims, po.target_thetalims, po.target_r0,
-        po.direction, po.target_theta_0,
-        po.overlay.camera.projectionview, po.overlay.viewport; update = true
-    ) do clip, rlims, thetalims, r0, dir, theta_0, pv, area
-        po.scene.clip[] = clip ? polar_clip_shape(rlims, thetalims, r0, dir, theta_0, pv, widths(area)) : automatic
-        return
-    end
 
     # spine traces circle sector - inner circle
     spine_points = map(
@@ -920,7 +908,7 @@ function draw_axis!(po::PolarAxis)
 
 
     # ((r, theta), lbl) -> (r, theta) -> theta
-    rtickpos = map(ps -> last.(ps), po.blockscene, rtick_pos_lbl)
+    rtickpos = ComputePipeline.get_observable!(rticklabelplot.attributes, :arg1)
     rtickrotation = map(_tick_angle, po.blockscene, po.target_theta_0, po.direction, rtickpos, po.rticksmirrored)
     rtickplot = scatter!(
         po.overlay, rtickpos,
@@ -932,7 +920,7 @@ function draw_axis!(po::PolarAxis)
         visible = po.rticksvisible
     )
 
-    thetatickpos = map(ps -> last.(ps), po.blockscene, thetatick_pos_lbl)
+    thetatickpos = ComputePipeline.get_observable!(thetaticklabelplot.attributes, :arg1)
     thetatickrotation = map(po.blockscene, po.target_theta_0, po.direction, thetatickpos, po.thetaticksmirrored) do t0, d, p, m
         return _tick_angle(t0 + d * pi / 2, d, p, m)
     end
@@ -983,9 +971,12 @@ function draw_axis!(po::PolarAxis)
     # updates and z order
     notify(po.target_thetalims)
 
-    foreach(p -> p.zorder = 9000, (outer_clip_plot, inner_clip_plot))
-    spineplot.zorder = 9001
-    foreach(p -> p.zorder = 9002, (rticklabelplot, thetaticklabelplot, rtickplot, thetatickplot, rminortickplot, thetaminortickplot))
+    translate!.((outer_clip_plot, inner_clip_plot), 0, 0, 9000)
+    translate!(spineplot, 0, 0, 9001)
+    translate!.((rticklabelplot, thetaticklabelplot, rtickplot, thetatickplot, rminortickplot, thetaminortickplot), 0, 0, 9002)
+    on(po.blockscene, po.gridz, update = true) do depth
+        translate!.((rgridplot, thetagridplot, rminorgridplot, thetaminorgridplot), 0, 0, depth)
+    end
 
     return rticklabelplot, thetaticklabelplot
 end

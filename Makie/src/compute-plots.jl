@@ -26,6 +26,11 @@ end
 ComputePipeline.add_input!(f, p::Plot, args...; kwargs...) = add_input!(f, p.attributes, args...; kwargs...)
 ComputePipeline.add_input!(p::Plot, args...; kwargs...) = add_input!(p.attributes, args...; kwargs...)
 
+const PrimitivePlotTypes = Union{
+    Scatter, Lines, LineSegments, Glyphs, Mesh,
+    MeshScatter, Image, Heatmap, Surface, Voxels, Volume,
+}
+
 Base.haskey(x::Plot, key) = haskey(x.attributes, key)
 Base.get(f::Function, x::Plot, key::Symbol) = haskey(x.attributes, key) ? x.attributes[key] : f()
 Base.get(x::Plot, key::Symbol, default) = get(() -> default, x, key)
@@ -37,17 +42,51 @@ function Base.setindex!(plot::Plot, val, key::Int)
     return setindex!(plot, val, sym)
 end
 
+# The depth estimate is only needed for sorting plots when rendering, so backends
+# register it on demand (GLMakie/WGLMakie via `gl_zindex`, CairoMakie via
+# `cairo_zindex`). Registering it for every plot on creation makes up most of the
+# compute nodes added for render order.
+add_depth_estimate!(@nospecialize(::Scene), @nospecialize(::Plot)) = nothing
+function add_depth_estimate!(@nospecialize(scene::Scene), @nospecialize(plot::PrimitivePlotTypes))
+    haskey(plot.attributes, :depth_estimate) && return
+    # Expensive estimate based on center of data limits considering all
+    # transformation and projection steps
+    map!(plot, :data_limits, :center) do bbox
+        return minimum(bbox) + 0.5 * widths(bbox)
+    end
 
-function data_limits(plot::Plot)::Rect3d
-    if haskey(plot, :data_limits)
-        return plot.data_limits[]
+    register_projected_positions!(
+        scene, plot,
+        output_space = :clip,
+        apply_transform = true,
+        apply_model = true,
+        input_name = :center,
+        output_name = :clip_center
+    )
+
+    map!(plot, [:clip_center, :depth_shift], :depth_estimate3D) do center, shift
+        return Float64(center[3] + shift)
     end
-    isempty(plot.plots) && return Rect3d()
-    bb_ref = Base.RefValue(data_limits(plot.plots[1]))
-    for i in 2:length(plot.plots)
-        update_boundingbox!(bb_ref, data_limits(plot.plots[i]))
+
+    # Cheap estimate based on what's relevant in 2D
+    # TODO: Should maybe skip data_limits for just z limits?
+    # TODO: add space_to_clip explicitly rather than implicitly through register_projected_positions
+    matrixname = haskey(plot, :markerspace) ? :space_to_clip : :projectionview
+    map!(
+        plot, [:data_limits, :model, matrixname, :depth_shift], :depth_estimate2D
+    ) do lims, model, pv, depth_shift
+        # We can still have z values and they can still spread, so consider widths
+        z = minimum(lims)[3] + 0.5 * widths(lims)[3]
+        # We assume model does not scale z or rotate xy into z - only translation
+        z += model[3, 4]
+        # We assume projectionview doesn't rotate either
+        z = pv[3, 3] * z + pv[3, 4]
+        return Float64(z + depth_shift)
     end
-    return bb_ref[]
+
+    select!(plot.attributes, :in3Dscene, :depth_estimate3D, :depth_estimate2D, :depth_estimate)
+
+    return
 end
 
 function ComputePipeline.update!(plot::Plot, dict)
@@ -186,7 +225,6 @@ function meshscatter_boundingbox(_positions, model, transform_marker, marker_bb,
     end
 end
 
-
 add_alpha(color, alpha) = add_alpha(Colors.color(color), Colors.alpha(color), alpha)
 add_alpha(rgb, a::T, alpha) where {T} = RGBA(rgb, a * T(alpha))
 
@@ -223,41 +261,56 @@ function register_colormapping_without_color!(attr::ComputeGraph)
     return
 end
 
-function process_color_value(scale, value, auto)
-    if value === automatic
-        return auto
-    elseif value isa Real
-        return apply_scale(scale, value)
-    end
-end
+"""
+    register_dim_converted_color!(plot; kwargs...)
 
-# calculated_colorrange is assumed to already be scaled
-function combined_colorrange(colorscale, user_colorrange, calculated_colorrange)
-    if user_colorrange === automatic
-        return calculated_colorrange
+Initializes color dim converts if the current color values are dim convertible,
+i.e. if `dim_conversion_from_args` returns a dim convert, and adds a computation
+to convert convert colors. If they are not dim convertible, an
+`ComputePipeline.alias!` mapping is added instead.
+
+## Keyword Arguments
+
+- `colorname = :color` defines the color input node (before dim converts)
+- `outputname = :dc_color` defines the color output node (after color dim converts)
+- `cdc_color = :color_dim_convert` defines the name of the color dim convert node
+- `force = false` forces dim converts to apply to colors if set to `true`. This
+    is only relevant when color dim converts are passed to the plot (i.e.
+    synchronized with another) and causes an error when this plot does not have
+    compatible color data.
+"""
+register_dim_converted_color!(plot::Plot; kwargs...) = register_dim_converted_color!(plot.attributes; kwargs...)
+function register_dim_converted_color!(
+        attr::ComputeGraph;
+        colorname = :color, outputname = :dc_color, cdc_name = :color_dim_convert,
+        force = false
+    )
+    color = attr[colorname][]
+    if force || !isa(dim_conversion_from_args(color), Union{Nothing, NoDimConversion})
+        update_dim_conversion!(attr[cdc_name][], color)
+
+        map!(attr, [:resolved_cdc, colorname], outputname) do dc, color
+            converted = convert_dim_value(dc, attr, color, nothing)
+            return to_color(converted)
+        end
     else
-        low = process_color_value(colorscale, first(user_colorrange), first(calculated_colorrange))
-        high = process_color_value(colorscale, last(user_colorrange), last(calculated_colorrange))
-        low == high || return Vec2f(low, high)
-        delta = max(0.5f0, abs(Float32(low)))
-        return Vec2f(low - delta, high + delta)
+        ComputePipeline.alias!(attr, colorname, outputname)
     end
+    return
 end
 
-function register_colormapping!(attr::ComputeGraph, colorname = :color)
-    register_colormapping_without_color!(attr)
-
+function register_scaled_color!(attr::ComputeGraph)
     map!(
         attr,
-        [colorname, :colorscale, :alpha],
+        [:dc_color, :colorscale, :alpha],
         [:raw_color, :scaled_color, :fetch_pixel, :auto_colorrange]
     ) do color, colorscale, alpha
-        auto_colorrange = nothing
         if color isa Union{AbstractArray{<:Real}, Real}
             scaled = smallfloat_convert.(apply_scale(colorscale, color))
             auto_colorrange = Vec2f(distinct_extrema_nan(scaled))
             T = eltype(scaled)
             val = clamp.(scaled, -floatmax(T), floatmax(T))
+            return color, val, false, auto_colorrange
         elseif color isa AbstractPattern
             val = ShaderAbstractions.Sampler(add_alpha.(to_image(color), alpha), x_repeat = :repeat)
         elseif color isa ShaderAbstractions.Sampler
@@ -267,19 +320,97 @@ function register_colormapping!(attr::ComputeGraph, colorname = :color)
         else
             val = add_alpha(color, alpha)
         end
-        return (color, val, color isa AbstractPattern, auto_colorrange)
+        return color, val, color isa AbstractPattern, nothing
+    end
+    return
+end
+
+function process_color_value(dim_convert, scale, value, auto)
+    if value === automatic
+        return auto
+    elseif value isa Real
+        return apply_scale(scale, value)
+    else
+        return apply_scale(scale, convert_dim_value(dim_convert, value))
+    end
+end
+
+function combined_colorrange(dc, scale, colorrange, autorange)
+    colorrange === automatic && return Vec2f(autorange)
+    if colorrange[1] isa Real && colorrange[2] isa Real && colorrange[1] > colorrange[2]
+        error("colorrange = $colorrange must be sorted.")
+    end
+    low = process_color_value(dc, scale, first(colorrange), first(autorange))
+    high = process_color_value(dc, scale, last(colorrange), last(autorange))
+    if low ≈ high
+        delta = max(0.5f0, abs(Float32(low)))
+        return Vec2f(low - delta, high + delta)
+    else
+        # The colorscale could swap the meaning of low and high, e.g. -x, 1/x
+        return Vec2f(min(low, high), max(low, high))
+    end
+end
+
+function register_colorrange!(
+        attr;
+        colorrange = :colorrange, colorscale = :colorscale,
+        auto_colorrange = :auto_colorrange, output = :scaled_colorrange,
+        resolved_color_dim_convert = :resolved_cdc,
+    )
+    # This may not exist if this function is called outside of `register_colormapping`
+    if !haskey(attr, resolved_color_dim_convert)
+        add_constant!(attr, resolved_color_dim_convert, NoDimConversion())
     end
 
-    return map!(
+    map!(
         attr,
-        [:colorrange, :colorscale, :auto_colorrange], :scaled_colorrange
-    ) do colorrange, colorscale, autorange
-        if isnothing(autorange) # colors are actual colors, so no colormapping
-            return nothing
+        [resolved_color_dim_convert, colorrange, colorscale, auto_colorrange],
+        output
+    ) do dc, colorrange, colorscale, _autorange
+        # colors are actual colors, so no colormapping
+        isnothing(_autorange) && return nothing
+
+        autorange = dc isa CategoricalConversion ? distinct_extrema_nan(first.(dc.int_to_category)) : _autorange
+        return combined_colorrange(dc, colorscale, colorrange, autorange)
+    end
+
+    return
+end
+
+# Only needed for render order in GLMakie/WGLMakie (see `gl_zindex`), so it is
+# registered on demand there rather than for every colormapped plot.
+function register_has_transparent_color!(attr::ComputeGraph)
+    haskey(attr, :has_transparent_color) && return
+    # This should be false if all colors are fully opaque or fully transparent,
+    # i.e. if alpha == 0.0 or 1.0.
+    map!(
+        attr,
+        [:scaled_color, :alpha_colormap, :lowclip_color, :highclip_color, :nan_color],
+        :has_transparent_color
+    ) do color, cmap, lowclip, highclip, nancolor
+        if color isa Union{AbstractArray{<:Real}, Real}
+            return any(c -> 0.0 < alpha(c) < 1.0, cmap) ||
+                0.0 < alpha(lowclip) < 1.0 ||
+                0.0 < alpha(highclip) < 1.0 ||
+                0.0 < alpha(nancolor) < 1.0
+        elseif color isa Colorant
+            return 0.0 < alpha(color) < 1.0
+        elseif color isa AbstractArray
+            return any(c -> 0.0 < alpha(c) < 1.0, color)
         else
-            return combined_colorrange(colorscale, colorrange, autorange)
+            @error("Did not recognize $(typeof(color))")
+            return true
         end
     end
+    return
+end
+
+function register_colormapping!(attr::ComputeGraph, colorname = :color)
+    register_colormapping_without_color!(attr)
+    register_dim_converted_color!(attr; colorname)
+    register_scaled_color!(attr)
+    register_colorrange!(attr)
+    return
 end
 
 """
@@ -373,6 +504,10 @@ function register_positions_transformed_f32c!(
             # fast path: can swap order of f32c and model, i.e. apply model on GPU
         elseif false # is_rot_free
             # fast path: can merge model into f32c and skip applying model matrix on CPU
+        elseif positions isa VecTypes
+            p4d = to_ndim(Point4d, to_ndim(Point3d, positions, 0), 1)
+            p4d = model * p4d
+            return (f32_convert(f32c, p4d[Vec(1, 2, 3)]),)
         else
             # TODO: avoid reallocating?
             output = map(positions) do point
@@ -387,6 +522,9 @@ function register_positions_transformed_f32c!(
 end
 
 function register_model_f32c!(attr)
+    # In case this is called with volume, voxels
+    haskey(attr, :model_f32c) && return
+
     map!(attr, [:model, :f32c, :space], :model_f32c) do model, f32c, space
         trans, scale = decompose_translation_scale_matrix(model)
 
@@ -420,7 +558,11 @@ function _register_input_arguments!(attr::ComputeGraph, input_args::Tuple)
     inputs = map(enumerate(input_args)) do (i, arg)
         sym = Symbol(:arg, i)
         add_input!(attr, sym, arg)
-        ComputePipeline.set_type!(attr[sym], Any)
+        # If `arg` is a Computed then the type restrictions of arg will automatically
+        # pass down here. (There is no point in loosening them and it's also currently
+        # not allowed. `arg` could still be Any and if it is it would transfer to "sym")
+        # If `arg` is not a Computed node, then we fix the type to Any to allow type changes
+        isa(arg, Computed) || ComputePipeline.set_type!(attr[sym], Any)
         return sym
     end
     return inputs
@@ -450,19 +592,26 @@ function _filter(f, xs::NamedTuple)
     isempty(xs) && return xs
     fkeys = filter(k -> f(xs[k]), keys(xs))
     vals = map(k -> xs[k], fkeys)
-    return NamedTuple{fkeys}(map(k -> xs[k], fkeys))
+    return NamedTuple{fkeys}(vals)
 end
 
 function add_convert_kwargs!(graph, user_kw, P, args)
     conv_attributes = used_attributes(P, args...)
+    dattr = documented_attributes(P)
     conv_attr_input = Symbol[]
     for key in conv_attributes
-        if !haskey(graph.inputs, key)
-            default = pop!(user_kw, key, key === :space ? :data : nothing)
+        if !haskey(graph.outputs, key)
+            default = if haskey(dattr, key)
+                get(user_kw, key, lookup_default(dattr, key))
+            else
+                # pop to avoid triggering InvalidAttributeError
+                @warn "Attributes used in `used_attributes($P, args...)` should be defined in `@recipe`, but $key isn't."
+                pop!(user_kw, key, key === :space ? :data : nothing)
+            end
             add_input!(graph, key, default)
             ComputePipeline.set_type!(graph[key], Any)
-            push!(conv_attr_input, key)
         end
+        push!(conv_attr_input, key)
     end
     register_computation!(graph, conv_attr_input, [:convert_kwargs]) do inputs, @nospecialize(changed), @nospecialize(last)
         return (_filter(!isnothing, inputs),)
@@ -525,11 +674,19 @@ function add_dim_converts!(::Type{P}, attr::ComputeGraph, dim_converts, args, ar
     for (i, dim) in enumerate(dim_tuple)
         dim == 0 && continue
         if dim isa Integer
-            update_dim_conversion!(dim_converts, dim, args_converted[i])
+            if dim == 4
+                update_dim_conversion!(attr.color_dim_convert[], args_converted[i])
+            else
+                update_dim_conversion!(dim_converts, dim, args_converted[i])
+            end
             maxdim = max(maxdim, dim)
         else
             for (j, d) in enumerate(dim)
-                update_dim_conversion!(dim_converts, d, args_converted[i], j)
+                if d == 4
+                    update_dim_conversion!(attr.color_dim_convert[], args_converted[i], j)
+                else
+                    update_dim_conversion!(dim_converts, d, args_converted[i], j)
+                end
                 maxdim = max(maxdim, d)
             end
         end
@@ -540,10 +697,12 @@ function add_dim_converts!(::Type{P}, attr::ComputeGraph, dim_converts, args, ar
     # Note that the order in dim_convert_names is important
     dim_convert_names = Symbol[]
     for i in 1:maxdim
-        obs = convert(Observable{Any}, needs_tick_update_observable(Observable{Any}(dim_converts[i])))
-        converts_updated = map!(x -> dim_converts[i], Observable{Any}(), obs)
-        add_input!(attr, Symbol(:dim_convert_, i), converts_updated)
-        push!(dim_convert_names, Symbol(:dim_convert_, i))
+        push!(dim_convert_names, i == 4 ? :resolved_cdc : Symbol(:dim_convert_, i))
+        if i < 4 # 4 already got added if maxdim == 4
+            obs = convert(Observable{Any}, needs_tick_update_observable(Observable{Any}(dim_converts[i])))
+            converts_updated = map!(x -> dim_converts[i], Observable{Any}(), obs)
+            add_input!(attr, Symbol(:dim_convert_, i), converts_updated)
+        end
     end
 
     # Apply dim_convert
@@ -679,11 +838,6 @@ function register_marker_computations!(attr::ComputeGraph)
     end
 end
 
-const PrimitivePlotTypes = Union{
-    Scatter, Lines, LineSegments, Glyphs, Mesh,
-    MeshScatter, Image, Heatmap, Surface, Voxels, Volume,
-}
-
 """
     uses_convert_attribute(::Type{<:Plot})
 
@@ -693,10 +847,10 @@ infrastructure. This is `false` by default for recipes.
 uses_convert_attribute(::Type{<:PrimitivePlotTypes}) = true
 uses_convert_attribute(::Type{<:AbstractPlot}) = false
 
-function ComputePipeline.register_computation!(f, p::Plot, inputs::Vector, outputs::Vector{Symbol})
+Base.@nospecializeinfer function ComputePipeline.register_computation!(@nospecialize(f), p::Plot, inputs::Vector, outputs::Vector{Symbol})
     return register_computation!(f, p.attributes, inputs, outputs)
 end
-function Base.map!(f, p::Plot, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
+Base.@nospecializeinfer function Base.map!(@nospecialize(f), p::Plot, inputs::Union{Vector, ComputePipeline.InputNodeTypes}, outputs::Union{Vector, ComputePipeline.OutputNodeTypes})
     return map!(f, p.attributes, inputs, outputs)
 end
 ComputePipeline.select!(f, p::Plot, args...) = select!(f, p.attributes, args...)
@@ -745,11 +899,14 @@ function get_next_cycle_index(scene, name)
     return cycle_index
 end
 
-function add_theme!(::Type{T}, user_kw, graph::ComputeGraph, scene::Scene) where {T <: Plot}
+function add_theme!(plot::Plot{Func}, scene::Scene) where {Func}
     # So far we have set attributes based on the plot defaults and keyword
     # arguments. In this function we now resolve `@inherit`ed attributes and
     # apply `theme[plotsym(T)]` if it exists.
 
+    graph = plot.attributes
+    user_kw = plot.kw
+    T = Plot{Func}
     attr = documented_attributes(T)
     name = plotsym(T)
 
@@ -780,19 +937,12 @@ function add_theme!(::Type{T}, user_kw, graph::ComputeGraph, scene::Scene) where
         if haskey(graph.inputs, name)
             input = graph.inputs[name]
             input.f = CycleConvert(input.f, scene.theme.palette, graph, name)
-
         end
     end
 
     exclude = Set{Symbol}([:transformation, :model, :transform_func])
 
-    # TODO: Should add_theme!() be allowed to set used_attributes?
-    # That would require add_convert_kwargs!() to not delete them from kwargs
-    # so that user input doesn't get overwritten here
-    conv_attributes = used_attributes(T, graph.args[]...)
-    union!(exclude, conv_attributes)
-
-    add_theme!(graph, attr, T, scene, exclude, user_kw, cycle)
+    add_theme!(plot, attr, scene, exclude, user_kw, cycle)
 
     # not resolving this during init can rarely change ordering.
     # E.g. in "annotation manual", where ylims! somehow resolves cycled
@@ -803,6 +953,8 @@ function add_theme!(::Type{T}, user_kw, graph::ComputeGraph, scene::Scene) where
             graph[name][]
         end
     end
+
+    process_attribute_deprecations!(graph, attr, user_kw)
 
     return
 end
@@ -912,6 +1064,12 @@ end
 function build_plot(::Type{P}, parent, user_args, user_attributes) where {P}
     graph = ComputeGraph()
 
+    # If the user passes a color_dim_convert or it is extracted from a parent
+    # plot in _create_plot! it is initialized here. If we generate it from
+    # arguments or color it is initialized later
+    cdc_init = pop!(user_attributes, :color_dim_convert, ColorDimConvert())
+    register_color_dim_convert!(graph, to_value(cdc_init))
+
     register_arguments!(P, graph, user_attributes, user_args)
     converted = graph.converted[]
     PTrait = conversion_trait(P, graph.args[]...)
@@ -923,16 +1081,31 @@ function build_plot(::Type{P}, parent, user_args, user_attributes) where {P}
     ArgTyp = typeof(converted)
     FinalPlotFunc = plotfunc(plottype(P, converted...))
 
-    add_attributes!(Plot{FinalPlotFunc}, graph, parent, user_attributes)
+    if FinalPlotFunc === plotfunc(P)
+        add_attributes!(P, graph, parent, user_attributes)
+        return Plot{plotfunc(P), ArgTyp}(user_attributes, graph)
+    else
+        add_attributes!(Plot{FinalPlotFunc}, graph, parent, user_attributes)
 
-    return Plot{FinalPlotFunc, ArgTyp}(user_attributes, graph)
+        # The new plot type may not include the used_attributes that the original
+        # plot type did include. Not removing the the respective kwargs from
+        # user_attributes may wrongly trigger attribute validation errors.
+        trg_dattr = documented_attributes(Plot{FinalPlotFunc})
+        for key in used_attributes(P, to_value.(user_args)...)
+            if !haskey(trg_dattr, key)
+                pop!(user_attributes, key, nothing)
+            end
+        end
+
+        return Plot{FinalPlotFunc, ArgTyp}(user_attributes, graph)
+    end
 end
 
 # should this just be connect_plot?
 function connect_plot!(parent::SceneLike, plot::Plot{Func}) where {Func}
     scene = parent_scene(parent)
     attr = plot.attributes
-    add_theme!(Plot{Func}, plot.kw, attr, scene)
+    add_theme!(plot, scene)
     plot.parent = parent
 
     if attr.inputs[:f32c].value !== :uninitialized
@@ -1002,9 +1175,8 @@ function attribute_per_pos!(attr, attribute::Symbol, output_name::Symbol)
     end
 end
 
-
 function color_per_mesh(ccolors, vertes_per_mesh)
-    result = similar(ccolors, float32type(ccolors), sum(vertes_per_mesh))
+    result = Vector{eltype(ccolors)}(undef, sum(vertes_per_mesh))
     i = 1
     for (cs, len) in zip(ccolors, vertes_per_mesh)
         for j in 1:len
@@ -1016,7 +1188,7 @@ function color_per_mesh(ccolors, vertes_per_mesh)
 end
 
 function register_mesh_decomposition!(attr)
-    # :arg1 is user input, :mesh is after convert_arguments and dim converts (?)
+    # :arg1 is user input, :mesh is after convert_arguments and dim converts
     map!(attr, :mesh, [:positions, :faces, :normals, :texturecoordinates]) do merged
         pos = coordinates(merged)
         faces = decompose(GLTriangleFace, merged)
@@ -1025,20 +1197,22 @@ function register_mesh_decomposition!(attr)
         return (pos, faces, normies, texturecoords)
     end
 
-    return map!(
+    map!(
         attr, [:arg1, :mesh, :color],
         [:mesh_color, :interpolate_in_fragment_shader, :has_per_mesh_colors]
     ) do meshes, merged, color
-
         if hasproperty(merged, :color)
             return (merged.color, true, false)
-        elseif meshes isa Vector{<:AbstractGeometry} && color isa Vector && length(color) == length(meshes)
+        elseif meshes isa Vector{<:AbstractGeometry} && color isa AbstractVector && length(color) == length(meshes)
             _color = color_per_mesh(color, map(x -> length(coordinates(x)), meshes))
             return (_color, false, true)
         else
             return (color, true, false)
         end
     end
+    ComputePipeline.set_type!(attr.mesh_color, Any)
+
+    return
 end
 
 # Note: bit-exact matching means duplicated vertices with float noise stay separate,
@@ -1336,7 +1510,7 @@ function calculated_attributes!(::Type{Image}, plot::Plot)
     attr = plot.attributes
     calculated_attributes!(Heatmap, plot)
     # this must not sort to preserve inverse value ranges (e.g. 1..0), data_limits
-    # must must sort to generate non-negative widths in that case
+    # must sort to generate non-negative widths in that case
     map!(attr, [:x, :y], :positions) do x, y
         mini = Vec3d(first(x), first(y), 0)
         maxi = Vec3d(last(x), last(y), 0)

@@ -2,10 +2,10 @@
 #                               Type Conversions                               #
 ################################################################################
 
-function convert_arguments(CT::ConversionTrait, args...)
+function convert_arguments(CT::ConversionTrait, args...; kw...)
     expanded = expand_dimensions(CT, args...)
     if !isnothing(expanded)
-        return convert_arguments(CT, expanded...)
+        return convert_arguments(CT, expanded...; kw...)
     end
     return args
 end
@@ -435,13 +435,64 @@ function convert_arguments(
     return (EndPoints{Tx}(xe[1] - xstep, xe[2] + xstep), EndPoints{Ty}(ye[1] - ystep, ye[2] + ystep), el32convert(z))
 end
 
-# Note: used by dim_converts to normalize xs, ys, so no eltype on RangeLike
+# `transpose` reaches backends as `nothing` when the user didn't set it
+# (convert kwargs from `used_attributes` don't carry the recipe default).
+image_is_transposed(::Nothing) = true
+image_is_transposed(transpose::Bool) = transpose
+image_is_transposed(transpose) = throw(ArgumentError("`transpose` must be a Bool, got $(repr(transpose))"))
+
+"""
+    Makie.image_dims_to_xy(transpose, a, b) -> (x_value, y_value)
+
+Reorders the values `a` and `b` belonging to the first and second array dim of
+an image into x/y order, given the image's `transpose` attribute. By default
+the first dim runs along y, with `transpose = false` it runs along x. The
+mapping is its own inverse, so it also turns x/y values into array dim order.
+"""
+function image_dims_to_xy(transpose, a, b)
+    return image_is_transposed(transpose) ? (b, a) : (a, b)
+end
+
+"""
+    Makie.image_transpose_uv_transform(transpose) -> Mat3f
+
+The uv transform a shader-based backend composes with the user `uv_transform`
+so the texture of an image with the given `transpose` attribute is sampled
+with its first array dim along y by default and along x with `transpose = false`.
+"""
+function image_transpose_uv_transform(transpose)
+    return image_is_transposed(transpose) ? Mat3f(0, 1, 0, 1, 0, 0, 0, 0, 1) : Mat3f(I)
+end
+
+function convert_arguments(
+        ::ImageLike, data::AbstractMatrix{<:Union{Real, Colorant}};
+        transpose = nothing, kw...
+    )
+    nx_cells, ny_cells = image_dims_to_xy(transpose, size(data)...)
+    x = (0.5f0, Float32(nx_cells) + 0.5f0)
+    y = (0.5f0, Float32(ny_cells) + 0.5f0)
+    return convert_arguments(ImageLike(), x, y, data; transpose, kw...)
+end
+
 function convert_arguments(
         ::ImageLike, xs::RangeLike, ys::RangeLike,
-        data::AbstractMatrix{<:Union{Real, Colorant}}
+        data::AbstractMatrix{<:Union{Real, Colorant}};
+        transpose = nothing, kw...
     )
+    image_is_transposed(transpose)
     x = to_endpoints(xs, "x", ImageLike)
     y = to_endpoints(ys, "y", ImageLike)
+    return (x, y, el32convert(data))
+end
+
+# Fixed point on (::EndPoints, ::EndPoints, ::AbstractMatrix); el32convert is
+# identity-preserving on Float32-typed inputs, so the convert trampoline sees
+# `trait_converted === args` and stops recursing.
+function convert_arguments(
+        ::ImageLike, x::EndPoints, y::EndPoints,
+        data::AbstractMatrix{<:Union{Real, Colorant}};
+        kw...
+    )
     return (x, y, el32convert(data))
 end
 
@@ -604,7 +655,9 @@ function convert_arguments(
     ) where {DIM}
 
     if isempty(meshes)
-        return (GeometryBasics.Mesh(Point{DIM, Float32}[], GLTriangleFace[]),)
+        # Convert like a populated triangle mesh, so both get the same attributes
+        # (normals in 3D, none in 2D).
+        return convert_arguments(T, GeometryBasics.Mesh(Point{DIM, Float32}[], GLTriangleFace[]))
     end
     converted = map(meshes) do maybe_mesh
         mesh = convert_arguments(T, maybe_mesh)[1]
@@ -990,8 +1043,16 @@ convert_attribute(cycle, ::key"cycle") = Cycle(cycle)
 
 convert_attribute(font, ::key"font") = to_font(font)
 
-convert_attribute(x::Automatic, ::key"color") = x
-convert_attribute(color, ::key"color") = to_color(color)
+convert_attribute(color, ::key"color") = Ref{Any}(color)
+# types that could be processed by dim_converts error with to_color so we need
+# to be specific with what forwards to to_color
+for T in (Symbol, String, Colorant, VecTypes, Real)
+    @eval begin
+        convert_attribute(color::$T, ::key"color") = Ref{Any}(to_color(color))
+        convert_attribute(color::AbstractArray{<:$T}, ::key"color") = Ref{Any}(to_color(color))
+    end
+end
+convert_attribute(color::AbstractPattern, ::key"color") = Ref{Any}(color)
 
 convert_attribute(colormap, ::key"colormap") = Ref{Any}(colormap)
 
@@ -1007,7 +1068,8 @@ convert_attribute(x::Automatic, ::key"colorrange") = Ref{Any}(x)
 convert_attribute(x::Tuple{<:Any, Automatic}, ::key"colorrange") = Ref{Any}(x)
 convert_attribute(x::Tuple{Automatic, <:Any}, ::key"colorrange") = Ref{Any}(x)
 convert_attribute(x::Tuple{Automatic, Automatic}, ::key"colorrange") = Ref{Any}(first(x))
-convert_attribute(x, ::key"colorrange") = Ref{Any}(to_colorrange(x))
+convert_attribute(x, ::key"colorrange") = Ref{Any}(x)
+convert_attribute(x::VecTypes{N, <:Real}, ::key"colorrange") where {N} = Ref{Any}(to_colorrange(x))
 to_colorrange(x) = isnothing(x) ? nothing : Vec2f(x)
 
 convert_attribute(p, ::key"nan_color") = to_color(p)
@@ -1078,7 +1140,7 @@ to_3d_offset(x::AbstractVector) = to_3d_offset.(x)
 convert_attribute(::Automatic, ::key"uv_transform", ::key"meshscatter") = Mat{2, 3, Float32}(0, 1, -1, 0, 1, 0)
 convert_attribute(::Automatic, ::key"uv_transform", ::key"mesh") = Mat{2, 3, Float32}(0, 1, -1, 0, 1, 0)
 convert_attribute(::Automatic, ::key"uv_transform", ::key"surface") = Mat{2, 3, Float32}(1, 0, 0, -1, 0, 1)
-convert_attribute(::Automatic, ::key"uv_transform", ::key"image") = Mat{2, 3, Float32}(1, 0, 0, -1, 0, 1)
+convert_attribute(::Automatic, ::key"uv_transform", ::key"image") = Mat{2, 3, Float32}(1, 0, 0, 1, 0, 0)
 
 # Careful: Mat <: AbstractArray, which should be handled by other methods
 convert_attribute(x::Array, k::key"uv_transform") = convert_attribute.(x, Ref(k))
@@ -1720,6 +1782,7 @@ end
 
 """
     to_colormapping_type(colormap)
+
 Returns `continuous`, `categorical` or `banded` according to the type of the
 colormap passed.
 Note: Currently recognizes all named colormaps as continuous. To recognize them
@@ -2432,6 +2495,9 @@ end
 
 
 convert_attribute(value, ::key"depth_shift") = Float32(value)
+convert_attribute(value, ::key"zorder_shift") = Float64(value)
+convert_attribute(value, ::key"zindex") = Float64(value)
+convert_attribute(value, ::key"rasterize") = Int64(value)
 
 
 # SAMPLER overloads
