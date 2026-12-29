@@ -43,11 +43,8 @@ function initialize_block!(l::Label)
         textbb[] = Rect2f(boundingbox(t, :data))
         autowidth = width(textbb[]) + padding[1] + padding[2]
         autoheight = height(textbb[]) + padding[3] + padding[4]
-        if l.word_wrap[]
-            layoutobservables.autosize[] = (nothing, autoheight)
-        else
-            layoutobservables.autosize[] = (autowidth, autoheight)
-        end
+        autosize = (l.word_wrap[] ? nothing : autowidth, autoheight)
+        autosize == layoutobservables.autosize[] || (layoutobservables.autosize[] = autosize)
         return
     end
 

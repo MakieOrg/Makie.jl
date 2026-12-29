@@ -1782,3 +1782,15 @@ end
     f, a, p = scatter([Point3f(1, 2, 3), Point3f(1, 0, 0)])
     @test !any(iszero, widths(a.scene.plots[1].arg1[]))
 end
+
+@testset "Label updates the layout only when its size changes" begin
+    fig = Figure()
+    label = Label(fig[1, 1], "1.23")
+    layouts = Ref(0)
+    on(_ -> layouts[] += 1, Box(fig[1, 2]).layoutobservables.suggestedbbox)
+
+    label.text = "4.56"
+    @test layouts[] == 0
+    label.text = "123.45"
+    @test layouts[] > 0
+end
