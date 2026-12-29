@@ -106,6 +106,8 @@ function update_robjs!(robj, args::NamedTuple, changed::NamedTuple, gl_names::Di
             robj.visible = value
         elseif name === :gl_zindex
             robj.zindex = value
+        elseif name === :alpha_layers
+            robj.alpha_layers = value
         elseif gl_name === :indices || gl_name === :faces
             if robj.indices isa GLAbstraction.GPUArray
                 GLAbstraction.update!(robj.indices, value)
@@ -243,7 +245,7 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
 
     # These must always be there!
     core_attributes = Symbol[
-        :uniform_clip_planes, :uniform_num_clip_planes, :depth_shift, :visible, :fxaa, :gl_zindex,
+        :uniform_clip_planes, :uniform_num_clip_planes, :depth_shift, :visible, :fxaa, :gl_zindex, :alpha_layers,
         :resolution, :projection, :projectionview, :view, :upvector, :eyeposition, :view_direction,
     ]
     append!(uniforms, core_attributes)
@@ -276,7 +278,7 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
     end
 
     # Filter out unused inputs and static attributes to prevent overwrite
-    always_keep = Set([:visible, :indices, :faces, :instances, :fxaa, :gl_zindex])
+    always_keep = Set([:visible, :indices, :faces, :instances, :fxaa, :gl_zindex, :alpha_layers])
     filter!(merged_inputs) do name
         glname = get(input2glname, name, name)
         if in(glname, always_keep)

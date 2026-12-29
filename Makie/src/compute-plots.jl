@@ -1051,7 +1051,9 @@ function add_attributes!(::Type{P}, graph, parent, kwargs) where {P <: Plot}
     if uses_convert_attribute(P)
         init_graph!(key -> AttributeConvert(key, name), graph, attr, true, kwargs, parent)
     else
-        init_graph!(key -> compute_identity, graph, attr, false, kwargs, parent)
+        # `alpha` may be a `LayerAlpha`, which child plots should not see
+        callback(key) = key === :alpha ? AttributeConvert(key, name) : compute_identity
+        init_graph!(callback, graph, attr, false, kwargs, parent)
     end
 
     if !haskey(graph, :model)

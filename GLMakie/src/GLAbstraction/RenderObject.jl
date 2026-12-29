@@ -28,6 +28,7 @@ mutable struct RenderObject{IndexType, InstanceType}
     id::UInt32
     visible::Bool
     zindex::Float64
+    alpha_layers::Vector{Makie.AlphaLayer}
 
     # data of the renderobject
     buffers::Dict{Symbol, GLBuffer}
@@ -42,7 +43,7 @@ mutable struct RenderObject{IndexType, InstanceType}
     observables::Vector{Observable} # for clean up
 
     function RenderObject(
-            context, visible, zindex,
+            context, visible, zindex, alpha_layers,
             buffers::Dict{Symbol, GLBuffer},
             indices::IndexType,
             instances::InstanceType,
@@ -59,7 +60,7 @@ mutable struct RenderObject{IndexType, InstanceType}
         # and since this is a UUID, it shouldn't matter
         id = pack_bool(RENDER_OBJECT_ID_COUNTER[], fxaa)
         robj = new{IndexType, InstanceType}(
-            context, id, to_value(visible), zindex,
+            context, id, to_value(visible), zindex, alpha_layers,
             buffers, indices, instances, primitive,
             uniforms,
             Dict{Symbol, RenderInstructions}(),
@@ -127,6 +128,7 @@ function RenderObject(context, data::Dict{Symbol, Any})
     # Not handled as uniform
     visible = pop!(data, :visible, true)
     zindex = pop!(data, :gl_zindex, 0.0)
+    alpha_layers = pop!(data, :alpha_layers, Makie.NO_ALPHA_LAYERS)
     @assert !isa(visible, Observable) "No more of this!"
 
     # for clean up on deletion
@@ -198,7 +200,7 @@ function RenderObject(context, data::Dict{Symbol, Any})
     cleanup = [:indices, :doc_string] # maybe also: overdraw, transparency, ssao, shading?
     foreach(key -> pop!(data, key, nothing), cleanup)
 
-    robj = RenderObject(context, visible, zindex, buffers, indices, instances, primitive, data, observables)
+    robj = RenderObject(context, visible, zindex, alpha_layers, buffers, indices, instances, primitive, data, observables)
 
     # automatically integrate object ID, will be discarded if shader doesn't use it
     robj[:objectid] = robj.id

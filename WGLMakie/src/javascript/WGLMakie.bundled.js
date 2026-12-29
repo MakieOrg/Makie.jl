@@ -22866,7 +22866,56 @@ function render_placed_scene(scene, placement, picking) {
     renderer.autoClear = false;
     set_scissor(screen, placement.clip);
     renderer.clear(scene.clearscene.value, true, false);
-    renderer.render(scene, camera);
+    if (!picking && scene.children.some((mesh)=>mesh.visible && mesh.alpha_layers?.length)) {
+        render_plots_in_layers(scene, placement);
+    } else {
+        renderer.render(scene, camera);
+    }
+}
+function render_plots_in_layers(scene, placement) {
+    const { screen  } = scene;
+    const { renderer , camera , compositor  } = screen;
+    const visible_meshes = scene.children.filter((mesh)=>mesh.visible);
+    const by_render_order = [
+        ...visible_meshes
+    ].sort((a, b)=>a.renderOrder - b.renderOrder);
+    const render_only = (meshes)=>{
+        if (meshes.length === 0) return;
+        meshes.forEach((mesh)=>mesh.visible = true);
+        renderer.render(scene, camera);
+        meshes.forEach((mesh)=>mesh.visible = false);
+    };
+    const render_layers = (meshes, depth)=>{
+        const layer_of = (mesh)=>mesh.alpha_layers?.[depth];
+        const last_in_layer = new Map(meshes.map((mesh)=>[
+                layer_of(mesh)?.id,
+                mesh
+            ]));
+        let pending = [];
+        for (const mesh of meshes){
+            const layer = layer_of(mesh);
+            if (!layer) {
+                pending.push(mesh);
+            } else if (last_in_layer.get(layer.id) === mesh) {
+                render_only(pending);
+                pending = [];
+                const members = meshes.filter((other)=>layer_of(other)?.id === layer.id);
+                const group = layer.alpha < 1 ? compositor.open_layer(scene, placement, layer.alpha) : undefined;
+                render_layers(members, depth + 1);
+                if (group) {
+                    compositor.close_group(group);
+                    set_viewport(screen, placement.transformed ? figure_area(scene) : placement.area);
+                }
+            }
+        }
+        render_only(pending);
+    };
+    visible_meshes.forEach((mesh)=>mesh.visible = false);
+    try {
+        render_layers(by_render_order, 0);
+    } finally{
+        visible_meshes.forEach((mesh)=>mesh.visible = true);
+    }
 }
 const FULLSCREEN_VERTEX_SHADER = `
 precision highp float;
@@ -23078,6 +23127,16 @@ class SceneGroupCompositor {
     needs_group(scene, placement, picking) {
         return !placement.clips_exactly || !picking && scene.alpha.value < 1;
     }
+    open_layer(scene, placement, alpha) {
+        const layer_placement = {
+            ...placement,
+            clips_exactly: true
+        };
+        return {
+            ...this.open_group(scene, layer_placement, false),
+            alpha
+        };
+    }
     open_group(scene, placement, picking) {
         const area = this.device_area(placement.clip);
         const backdrop = this.copy_image(area, picking);
@@ -23087,10 +23146,11 @@ class SceneGroupCompositor {
             placement,
             picking,
             backdrop,
-            origin: area.slice(0, 2)
+            origin: area.slice(0, 2),
+            alpha: scene.alpha.value
         };
     }
-    close_group({ scene , placement , picking , backdrop , origin  }) {
+    close_group({ scene , placement , picking , backdrop , origin , alpha  }) {
         this.depth -= 1;
         this.close_pass ??= create_close_pass();
         const { renderer , px_per_unit  } = this.screen;
@@ -23101,7 +23161,7 @@ class SceneGroupCompositor {
         uniforms.backdrop.value = backdrop;
         uniforms.backdrop_origin.value.fromArray(origin);
         uniforms.mask.value = region.kind === "mask" ? this.render_mask(scene, placement) : backdrop;
-        uniforms.alpha.value = scene.alpha.value;
+        uniforms.alpha.value = alpha;
         uniforms.picking.value = picking;
         uniforms.clip_kind.value = CLIP_KINDS[region.kind];
         if (region.kind === "rect" || region.kind === "sector") {
@@ -23717,6 +23777,7 @@ class Plot {
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
         this.mesh.renderOrder = this.plot_data.gl_zindex;
+        this.mesh.alpha_layers = this.plot_data.alpha_layers;
         this.mesh.plot_object = this;
         this.mesh.visible = this.plot_data.visible;
     }
@@ -23762,6 +23823,8 @@ class Plot {
                 this.mesh.visible = value;
             } else if (key === "gl_zindex") {
                 this.mesh.renderOrder = value;
+            } else if (key === "alpha_layers") {
+                this.mesh.alpha_layers = value;
             } else {
                 console.warn(`Unknown key ${key} in Plot: ${this.name}`);
             }

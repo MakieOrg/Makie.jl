@@ -837,7 +837,7 @@ function legendelements(plot::Union{Lines, LineSegments}, legend)
             joinstyle = choose_scalar(get(plot, :joinstyle, legend[:joinstyle]), legend[:joinstyle]),
             colormap = plot.colormap,
             colorrange = plot.colorrange,
-            alpha = plot.alpha
+            alpha = total_alpha!(plot)
         ),
     ]
 end
@@ -852,7 +852,7 @@ function legendelements(plot::Scatter, legend)
             strokecolor = choose_scalar(plot.strokecolor, legend[:markerstrokecolor]),
             colormap = plot.colormap,
             colorrange = plot.colorrange,
-            alpha = plot.alpha,
+            alpha = total_alpha!(plot),
         ),
     ]
 end
@@ -866,7 +866,7 @@ function legendelements(plot::Union{Violin, BoxPlot, CrossBar}, legend)
             strokewidth = choose_scalar(plot.strokewidth, legend[:polystrokewidth]),
             colormap = get(plot, :colormap, :viridis),
             colorrange = get(plot, :colorrange, automatic),
-            alpha = get(plot, :alpha, 1.0f0),
+            alpha = total_alpha!(plot),
         ),
     ]
 end
@@ -883,7 +883,7 @@ function legendelements(plot::Band, legend)
             polystrokewidth = 0,
             polycolormap = plot.colormap,
             polycolorrange = plot.colorrange,
-            alpha = plot.alpha,
+            alpha = total_alpha!(plot),
         ),
     ]
 end
@@ -898,7 +898,7 @@ function legendelements(plot::Union{Poly, Density}, legend)
             colormap = plot.colormap,
             colorrange = plot.colorrange,
             linestyle = plot.linestyle,
-            alpha = get(plot, :alpha, 1.0f0)
+            alpha = total_alpha!(plot)
         ),
     ]
 end
@@ -908,7 +908,7 @@ function legendelements(plot::Mesh, legend)
         MeshElement(
             mesh = legend[:mesh],
             color = legend[:meshcolor],
-            alpha = plot.alpha,
+            alpha = total_alpha!(plot),
             colormap = plot.colormap,
             colorrange = plot.colorrange,
             uv_transform = automatic,
@@ -931,7 +931,7 @@ function legendelements(plot::Surface, legend)
             color = color,
             colormap = plot.colormap,
             colorrange = legend[:surfacecolorrange],
-            alpha = plot.alpha,
+            alpha = total_alpha!(plot),
             uv_transform = identity, # otherwise color values don't line up with mesh
         ),
     ]
@@ -972,7 +972,7 @@ function legendelements(plot::MeshScatter, legend)
             rotation = legend[:meshscatterrotation],
             colormap = plot.colormap,
             colorrange = plot.colorrange,
-            alpha = plot.alpha,
+            alpha = total_alpha!(plot),
         ),
     ]
 end

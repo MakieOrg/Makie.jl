@@ -93,6 +93,19 @@ function draw_in_scene_frame(f, ctx, scene::Scene, root_height)
     return
 end
 
+function draw_faded(f, ctx, alpha)
+    alpha < 1 || return f()
+    Cairo.push_group(ctx)
+    f()
+    group = Cairo.pop_group(ctx)
+    Cairo.save(ctx)
+    Cairo.set_source(ctx, group)
+    Cairo.paint_with_alpha(ctx, alpha)
+    Cairo.restore(ctx)
+    Cairo.destroy(group)
+    return
+end
+
 function draw_in_ancestor_frames(f, ctx, scene::Scene, root_height)
     Makie.isroot(scene) && return f()
     ancestor = parent(scene)

@@ -5,6 +5,8 @@ end
 
 struct SceneGroup
     scene::Scene
+    alpha::Float32
+    clips::Bool
     area::NTuple{4, Int}
     px_per_unit::Float32
 end
@@ -184,10 +186,10 @@ function copy_area!(target::Texture, framebuffer, name::Symbol, area)
     return
 end
 
-function open_group!(compositor::SceneGroupCompositor, framebuffer, scene, px_per_unit)
+function open_group!(compositor::SceneGroupCompositor, framebuffer, scene, px_per_unit; alpha = scene.alpha[], clips = !Makie.clips_to_bounds(scene))
     area = group_area(scene, px_per_unit, size(framebuffer))
     (area[3] > 0 && area[4] > 0) || return
-    push!(compositor.open_groups, SceneGroup(scene, area, px_per_unit))
+    push!(compositor.open_groups, SceneGroup(scene, alpha, clips, area, px_per_unit))
     backdrop = backdrop!(compositor, length(compositor.open_groups), size(framebuffer))
     GLAbstraction.bind(framebuffer)
     copy_area!(backdrop.color, framebuffer, :color, area)
@@ -216,7 +218,7 @@ function close_group!(compositor::SceneGroupCompositor, framebuffer)
     restore, mask = composite_robjs!(compositor)
     restore[:backdrop_color] = backdrop.color
     restore[:backdrop_objectid] = backdrop.objectid
-    restore[:alpha] = group.scene.alpha[]
+    restore[:alpha] = group.alpha
 
     glViewport(0, 0, size(framebuffer)...)
     glScissor(group.area...)
@@ -225,7 +227,7 @@ function close_group!(compositor::SceneGroupCompositor, framebuffer)
     glDepthMask(GL_FALSE)
 
     region = Makie.clip_region(group.scene)
-    if Makie.clips_to_bounds(group.scene)
+    if !group.clips
         restore[:clip_kind] = CLIP_NONE
     elseif is_analytic_clip(region)
         set_clip_uniforms!(restore, group, region)
@@ -233,7 +235,7 @@ function close_group!(compositor::SceneGroupCompositor, framebuffer)
         restore[:clip_kind] = CLIP_MASK
         render_mask!(only(compositor.masks), mask, group, region, size(framebuffer))
     end
-    set_draw_buffers(framebuffer)
+    set_draw_buffers(framebuffer, 2)
     restore_backdrop!(restore)
 
     glDepthMask(GL_TRUE)
@@ -273,5 +275,21 @@ function render_mask!(framebuffer, robj, group::SceneGroup, region, framebuffer_
     robj[:scene_frame] = Makie.scene_frame_matrix(group.scene)
     glDisablei(GL_BLEND, 0)
     render(robj)
+    return
+end
+
+"""
+    draw_faded(f, compositor, framebuffer, scene, viewport, px_per_unit, alpha)
+
+Calls `f`, which draws plots of `scene`, and fades the result as a group.
+"""
+function draw_faded(f, compositor::SceneGroupCompositor, framebuffer, scene, viewport, px_per_unit, alpha)
+    alpha < 1 || return f()
+    n_groups = length(compositor.open_groups)
+    open_group!(compositor, framebuffer, scene, px_per_unit; alpha, clips = false)
+    f()
+    length(compositor.open_groups) > n_groups && close_group!(compositor, framebuffer)
+    set_draw_buffers(framebuffer)
+    glViewport(viewport...)
     return
 end

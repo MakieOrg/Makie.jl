@@ -1124,3 +1124,17 @@ end
     lines!(content, [Point2f(20i, 30 + 20 * (i % 2)) for i in 0:45], linestyle = :dash, linewidth = 3)
     scene
 end
+
+@reference_test "LayerAlpha" begin
+    f = Figure(size = (900, 600))
+    points = [Point2f(x, sin(x)) for x in range(0, 10, 25)]
+    for (i, alpha) in enumerate((0.5, LayerAlpha(0.5)))
+        ax = Axis(f[i, 1], title = string(alpha))
+        hlines!(ax, 0, color = :black, linewidth = 10)
+        scatterlines!(ax, points; alpha, linewidth = 10, markersize = 30, color = :blue, markercolor = :orange, label = "scatterlines")
+        axislegend(ax)
+        scatter(f[i, 2], 0.3 .* RNG.randn(Point2f, 200); alpha, markersize = 40)
+        poly(f[i, 3], [Circle(Point2f(x, 0), 1.0f0) for x in 1:3]; alpha, strokewidth = 15, strokecolor = :red)
+    end
+    f
+end

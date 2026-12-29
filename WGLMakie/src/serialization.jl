@@ -17,6 +17,8 @@ serialize_three(val::RGBA) = Float32[red(val), green(val), blue(val), alpha(val)
 serialize_three(val::Mat4f) = collect(vec(val))
 serialize_three(val::Mat3) = collect(vec(val))
 
+serialize_three(layers::Vector{Makie.AlphaLayer}) = [Dict(:id => string(layer.id), :alpha => layer.alpha) for layer in layers]
+
 function serialize_three(array::AbstractArray)
     return serialize_three(flatten_buffer(array))
 end

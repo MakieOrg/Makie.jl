@@ -410,6 +410,13 @@ function contains_robj_variant(glscene, name::Symbol)
     return any(robj -> haskey(robj.variants, name), glscene.renderobjects)
 end
 
+has_alpha_layers(glscene) = any(robj -> !isempty(robj.alpha_layers), glscene.renderobjects)
+
+function scene_group_compositor(screen)
+    stages = screen.render_context.render_plan.stages
+    return stages[findfirst(stage -> stage isa SceneProxyStage, stages)].compositor
+end
+
 function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
     contains_robj_variant(glscene, stage.variant) || return
 
@@ -429,10 +436,10 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
 
         is_oit = stage.variant === :oit_render
         oit_scale = is_oit ? Float32(to_value(parent.attributes[:transparency_weight_scale])) : 0.0f0
-        for elem in glscene.renderobjects
-            elem.visible || continue
+        function draw(elem)
+            elem.visible || return
             instructions = get(elem.variants, stage.variant, nothing)
-            instructions === nothing && continue
+            instructions === nothing && return
             elem[:px_per_unit] = ppu
             elem[:scene_frame] = raster.frame
             elem[:device_to_figure_px] = raster.device_to_figure_px
@@ -440,6 +447,17 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
 
             stage.prerender(elem[:overdraw]::UInt8)
             render(elem, instructions)
+            return
+        end
+
+        if has_alpha_layers(glscene)
+            compositor = scene_group_compositor(screen)
+            robjs = filter(elem -> elem.visible && haskey(elem.variants, stage.variant), glscene.renderobjects)
+            Makie.draw_in_layers(draw, robjs, elem -> elem.alpha_layers) do draw_layer, alpha
+                draw_faded(draw_layer, compositor, framebuffer, glscene.scene, raster.viewport, ppu, alpha)
+            end
+        else
+            foreach(draw, glscene.renderobjects)
         end
     catch e
         @error "Error while rendering!" exception = e

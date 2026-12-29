@@ -74,10 +74,11 @@ function draw_scene_plots(screen::Screen, scene::Scene, should_rasterize::Bool, 
     Cairo.save(screen.context)
     prepare_for_scene(screen, scene, root_height)
 
-    for p in plots
-        check_parent_plots(p) do plot
-            to_value(get(plot, :visible, true))
-        end || continue
+    filter!(plots) do p
+        return check_parent_plots(plot -> to_value(get(plot, :visible, true)), p)
+    end
+
+    function draw(p)
 
         Cairo.save(screen.context)
 
@@ -96,6 +97,11 @@ function draw_scene_plots(screen::Screen, scene::Scene, should_rasterize::Bool, 
             draw_plot(scene, screen, p)
         end
         Cairo.restore(screen.context)
+        return
+    end
+
+    Makie.draw_in_layers(draw, plots, Makie.alpha_layers) do draw_layer, alpha
+        draw_faded(draw_layer, screen.context, alpha)
     end
     Cairo.restore(screen.context) # prepare_for_scene
 
@@ -176,8 +182,9 @@ function draw_plot(scene::Scene, screen::Screen, primitive::Plot)
         end
         if !isempty(primitive.plots)
             zvals = cairo_zindex.(primitive.plots)
-            for idx in sortperm(zvals)
-                draw_plot(scene, screen, primitive.plots[idx])
+            children = primitive.plots[sortperm(zvals)]
+            Makie.draw_in_layers(child -> draw_plot(scene, screen, child), children, Makie.own_alpha_layers) do draw_layer, alpha
+                draw_faded(draw_layer, screen.context, alpha)
             end
         end
     end

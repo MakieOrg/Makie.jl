@@ -157,4 +157,67 @@ end
         ax.clipcolor = :red
         @test pixel(render(f.scene), corner...) == Makie.RGBf(1, 0, 0)
     end
+
+    @testset "LayerAlpha" begin
+        overlapping(scene; kw...) = scatter!(scene, fill(Point2f(30, 50), 2); color = :black, marker = Rect, markersize = 40, kw...)
+
+        @testset "overlapping markers" begin
+            root = white_root()
+            plot = overlapping(root, alpha = 0.5)
+            @test looks_like(pixel(render(root), 30, 50), Makie.RGBf(0.25, 0.25, 0.25))
+            plot.alpha = LayerAlpha(0.5)
+            @test looks_like(pixel(render(root), 30, 50), Makie.RGBf(0.5, 0.5, 0.5))
+            plot.alpha = LayerAlpha(0.25)
+            @test looks_like(pixel(render(root), 30, 50), Makie.RGBf(0.75, 0.75, 0.75))
+            plot.alpha = 1.0
+            @test looks_like(pixel(render(root), 30, 50), Makie.RGBf(0, 0, 0))
+        end
+
+        @testset "recipes" begin
+            root = white_root()
+            points = Point2f[(10, 50), (90, 50)]
+            scatterlines!(root, points; color = :black, markercolor = :red, marker = Rect, markersize = 20, linewidth = 10, alpha = LayerAlpha(0.5))
+            img = render(root)
+            @test looks_like(pixel(img, 12, 50), Makie.RGBf(1, 0.5, 0.5))
+            @test looks_like(pixel(img, 50, 50), Makie.RGBf(0.5, 0.5, 0.5))
+        end
+
+        @testset "surrounding plots and nesting" begin
+            root = white_root()
+            solid!(root, full, :blue)
+            list = plotlist!(
+                root, [
+                    Makie.PlotSpec(:Mesh, Rect2f(0, 0, 60, 100); color = :black, shading = NoShading),
+                    Makie.PlotSpec(:Mesh, Rect2f(0, 0, 30, 100); color = :white, shading = NoShading, alpha = LayerAlpha(0.5)),
+                ]
+            )
+            solid!(root, Rect2f(0, 0, 100, 20), :green; alpha = LayerAlpha(0.5))
+            solid!(root, Rect2f(0, 0, 100, 10), :red)
+            img = render(root)
+            @test looks_like(pixel(img, 15, 50), Makie.RGBf(0.5, 0.5, 0.5))
+            @test looks_like(pixel(img, 45, 50), Makie.RGBf(0, 0, 0))
+            @test looks_like(pixel(img, 80, 50), Makie.RGBf(0, 0, 1))
+            @test looks_like(pixel(img, 80, 15), Makie.RGBf(0, 0.25, 0.5))
+            @test looks_like(pixel(img, 80, 5), Makie.RGBf(1, 0, 0))
+        end
+
+        @testset "in clipped and faded scenes" begin
+            root = white_root()
+            scene = Scene(root; camera = campixel!, alpha = 0.5, clip = Rect2f(0, 0, 60.5, 100), viewport = Rect2i(10, 0, 90, 100))
+            overlapping(scene, alpha = LayerAlpha(0.5))
+            solid!(scene, Rect2f(0, 0, 100, 10), :black)
+            img = render(root)
+            @test looks_like(pixel(img, 40, 50), Makie.RGBf(0.75, 0.75, 0.75))
+            @test looks_like(pixel(img, 40, 5), Makie.RGBf(0.5, 0.5, 0.5))
+            @test looks_like(pixel(img, 80, 5), Makie.RGBf(1, 1, 1))
+        end
+
+        @testset "3D" begin
+            root = Scene(; size = (100, 100), camera = cam3d!, clear = true, backgroundcolor = :white)
+            mesh!(root, Sphere(Point3f(0), 1.0f0); color = :black, shading = NoShading, alpha = LayerAlpha(0.5), transparency = true)
+            mesh!(root, Rect3f(Point3f(-3, -3, -3), Vec3f(6, 6, 0.01)); color = :red, shading = NoShading)
+            update_cam!(root, Vec3f(0, 0, 8), Vec3f(0), Vec3f(0, 1, 0))
+            @test looks_like(pixel(render(root), 50, 50), Makie.RGBf(0.5, 0, 0))
+        end
+    end
 end

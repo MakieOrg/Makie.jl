@@ -128,10 +128,12 @@ function create_wgl_renderobject(callback, attr, inputs; rename_updates = nothin
     # default case
     haskey(attr, :uniform_clip_planes) || Makie.add_computation!(attr, Val(:uniform_clip_planes))
     (:gl_zindex in inputs) || push!(inputs, :gl_zindex)
+    push!(inputs, :alpha_layers)
 
     register_computation!(attr, inputs, [:wgl_renderobject, :wgl_update_obs]) do args, changed, last
         if isnothing(last)
             program = callback(args)
+            program[:alpha_layers] = serialize_three(args.alpha_layers)
             return (program, Observable{Any}([]))
         else
             updates = plot_updates(args, changed)
@@ -142,6 +144,7 @@ function create_wgl_renderobject(callback, attr, inputs; rename_updates = nothin
             end
             last.wgl_renderobject[:visible] = args.visible
             last.wgl_renderobject[:gl_zindex] = args.gl_zindex
+            last.wgl_renderobject[:alpha_layers] = serialize_three(args.alpha_layers)
             update_values!(last.wgl_update_obs, Bonito.LargeUpdate(updates))
             return skip_update
         end

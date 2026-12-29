@@ -144,6 +144,7 @@ export @L_str, @colorant_str
 export ConversionTrait, NoConversion, PointBased, GridBased, VertexGrid, CellGrid, ImageLike, VolumeLike
 export plotkey, attributes, used_attributes
 export Linestyle
+export LayerAlpha
 assetpath(files...) = normpath(joinpath(artifact"MakieAssets", files...))
 loadasset(files...) = FileIO.load(assetpath(files...))
 
@@ -417,6 +418,7 @@ include("ffmpeg-util.jl")
 include("recording.jl")
 include("event-recorder.jl")
 include("backend-functionality.jl")
+include("layer_alpha.jl")
 
 # bezier paths
 export BezierPath, MoveTo, LineTo, CurveTo, EllipticalArc, ClosePath
