@@ -49,6 +49,8 @@ Draw a Q-Q plot, comparing quantiles of two distributions.
     obtained from the distribution of `x` via an affine transformation.
     """
     qqline = :none
+    "Sets the distribution to compare to when only supplying one argument."
+    distribution = nothing
 end
 
 function attribute_groups(::Type{<:QQPlot})
@@ -70,7 +72,7 @@ See [`qqplot`](@ref) for more details on the `qqline` attribute and other option
 * `y::AbstractVector{<:Real}` is a sample to compare against the standard normal distribution.
 """
 @recipe QQNorm (points::PointVector{2, <:Real}, line::PointVector{2, <:Real}) begin
-    documented_attributes(QQPlot)...
+    filtered_attributes(QQPlot, exclude = (:distribution,))...
 end
 
 attribute_groups(::Type{<:QQNorm}) = attribute_groups(QQPlot)

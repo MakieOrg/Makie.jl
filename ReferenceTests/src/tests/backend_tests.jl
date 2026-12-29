@@ -10,8 +10,6 @@ function try_empty_plot(func, args...; kwargs...)
 end
 
 @testset "empty primitives" begin
-    @info "testing empty primitives"
-
     @test try_empty_plot(scatter!, Point2f[])
     @test try_empty_plot(text!, Point2f[], text = String[])
     @test try_empty_plot(lines!, Point2f[])

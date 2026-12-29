@@ -716,15 +716,15 @@ end
 
     # horizontal colorbars
     Colorbar(
-        fig[1, 3][2, 1]; limits = (0, 10), colormap = :viridis,
+        fig[1, 3][2, 1]; colorrange = (0, 10), colormap = :viridis,
         vertical = false
     )
     Colorbar(
-        fig[1, 3][3, 1]; limits = (0, 5), size = 25,
+        fig[1, 3][3, 1]; colorrange = (0, 5), size = 25,
         colormap = cgrad(:Spectral, 5; categorical = true), vertical = false
     )
     Colorbar(
-        fig[1, 3][4, 1]; limits = (-1, 1), colormap = :heat, vertical = false, flipaxis = false,
+        fig[1, 3][4, 1]; colorrange = (-1, 1), colormap = :heat, vertical = false, flipaxis = false,
         highclip = :cyan, lowclip = :red
     )
     xs = LinRange(0, 20, 50)

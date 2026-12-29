@@ -587,10 +587,12 @@ end
 # Since the Image plot will only see the scaled data, and since its hard to make Colorbar support the equalize_histogram
 # transform, we just create the colorbar form the raw data.
 # TODO, should we merge the local/global op with colorscale?
-function extract_colormap(plot::DataShader)
-    color = lift(x -> x.pixelbuffer, plot, plot.canvas)
-    attributes = [:colormap, :raw_colorrange, :colorscale, :alpha, :highclip, :lowclip, :nan_color]
-    return ColorMapping(color[], color, map(k -> getindex(plot, k), attributes)...)
+function _extract_colormap(plot::DataShader)
+    map!(c -> c.pixelbuffer, plot, :canvas_with_aggregation, :cb_color_data)
+    return Dict{Symbol, Any}(
+        :dim_converted => plot.cb_color_data,
+        :colorrange => plot.raw_colorrange
+    )
 end
 
 function xy_to_rect(x, y)

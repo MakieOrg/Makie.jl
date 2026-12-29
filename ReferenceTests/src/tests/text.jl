@@ -19,7 +19,7 @@ end
 @reference_test "2D text" begin
     f = Figure()
     pos = [Point2f(0, 0), Point2f(10, 10)]
-    @test_logs (:warn,) text(
+    @test_logs (:warn, r"The `position` attribute has been deprecated") text(
         f[1, 1],
         ["0 is the ORIGIN of this", "10 says hi"],
         position = pos,
@@ -30,7 +30,7 @@ end
     )
     scatter!(pos)
 
-    @test_logs (:warn,) text(
+    @test_logs (:warn, r"The `position` attribute has been deprecated") text(
         f[2, 1],
         ". This is an annotation!",
         position = (300, 200),
@@ -390,7 +390,7 @@ end
         ]
     )
 
-    t = @test_logs (:warn,) text!(
+    t = @test_logs (:warn, r"Passing a vector of \(str, pos\) tuples to text has been deprecated") text!(
         s,
         textposnode,
         markerspace = :data

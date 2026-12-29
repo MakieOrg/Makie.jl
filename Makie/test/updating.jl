@@ -43,7 +43,9 @@ plot_types = [
 end
 
 @testset "text updating colormap" begin
-    f, a, p = text(fill("aa", 10); position = rand(Point2f, 10), color = 1:10)
+    f, a, p = @test_logs (:warn, r"The `position` attribute has been deprecated") begin
+        text(fill("aa", 10); position = rand(Point2f, 10), color = 1:10)
+    end
     p.colormap = :blues
     colors = to_colormap(:blues)
     @test p.glyph_colors[][1] == colors[1]

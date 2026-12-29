@@ -47,7 +47,11 @@ end
 
 @reference_test "quiver" begin
     x = range(-2, stop = 2, length = 21)
-    arrows(x, x, RNG.rand(21, 21), RNG.rand(21, 21), arrowsize = 0.05)
+    @test_logs(
+        (:warn, "`arrows` are deprecated in favor of `arrows2d` and `arrows3d`."),
+        (:warn, "arrowsize has been deprecated in favor of tipwidth and tiplength."),
+        arrows(x, x, RNG.rand(21, 21), RNG.rand(21, 21), arrowsize = 0.05)
+    )
 end
 
 @reference_test "Arrows on hemisphere" begin
@@ -55,7 +59,13 @@ end
     fig, ax, meshplot = mesh(s)
     pos = decompose(Point3f, s)
     dirs = decompose_normals(s)
-    arrows!(ax, pos, dirs, arrowcolor = :red, arrowsize = 0.1, linecolor = :red)
+    @test_logs(
+        (:warn, "`arrows` are deprecated in favor of `arrows2d` and `arrows3d`."),
+        (:warn, "linecolor has been renamed to shaftcolor."),
+        (:warn, "arrowsize has been deprecated in favor of tipradius and tiplength."),
+        (:warn, "arrowcolor has been renamed to tipcolor."),
+        arrows!(ax, pos, dirs, arrowcolor = :red, arrowsize = 0.1, linecolor = :red)
+    )
     fig
 end
 
@@ -1220,7 +1230,7 @@ end
             xticksmirrored = true, yticksmirrored = true,
             xminorticksvisible = true, xminortickalign = align, xminorticksize = 10, xminortickcolor = :blue,
         )
-        Colorbar(
+        @test_logs (:warn, "`limits` has been removed in favor of `colorrange` in Makie v0.25.") Colorbar(
             f[2, i], limits = (0, 1), vertical = false, spinewidth = 6, ticksize = 12,
             tickalign = align, tickcolor = :red, tickwidth = 2,
         )

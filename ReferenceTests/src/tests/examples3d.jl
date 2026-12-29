@@ -332,18 +332,27 @@ end
     θ = acos.(1 .- 2 .* RNG.rand(n))
     φ = 2π * RNG.rand(n)
     pts = SphericalToCartesian(r, θ, φ)
-    arrows(pts, (normalize.(pts) .* 0.1f0), arrowsize = 0.02, linecolor = :green, arrowcolor = :darkblue)
+    @test_logs(
+        (:warn, "`arrows` are deprecated in favor of `arrows2d` and `arrows3d`."),
+        (:warn, "arrowsize has been deprecated in favor of tipradius and tiplength."),
+        arrows(pts, (normalize.(pts) .* 0.1f0), arrowsize = 0.02, shaftcolor = :green, tipcolor = :darkblue)
+    )
 end
 
 @reference_test "Arrows 3D marker_transform" begin
-    f = Figure()
-    a = Axis3(f[1, 1])
-    r = range(-1, 1, length = 5)
-    arrows!(a, Point3f[(1, 0, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, 0, 0)], color = :gray)
-    arrows!(a, Point3f[(-1, 1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (-1, 1, 0)], color = :lightblue)
-    arrows!(a, Point3f[(1, -1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, -1, 0)], color = :yellow)
-    mesh!(a, Rect2f(-1, -1, 2, 2), color = (:red, 0.5), transparency = true)
-    f
+    with_theme(
+        size = (500, 500), # reset by with_theme
+        Arrows3D = (markerscale = 1.0, tipradius = 0.1, tiplength = 0.3)
+    ) do
+        f = Figure()
+        a = Axis3(f[1, 1])
+        r = range(-1, 1, length = 5)
+        arrows3d!(a, Point3f[(1, 0, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, 0, 0)], color = :gray)
+        arrows3d!(a, Point3f[(-1, 1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (-1, 1, 0)], color = :lightblue)
+        arrows3d!(a, Point3f[(1, -1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, -1, 0)], color = :yellow)
+        mesh!(a, Rect2f(-1, -1, 2, 2), color = (:red, 0.5), transparency = true)
+        f
+    end
 end
 
 
@@ -367,7 +376,8 @@ end
     surface(fig[1, 2], x, y, z)
     arrows!(
         pts, ∇ˢF,
-        arrowsize = 0.03, linecolor = (:white, 0.6), linewidth = 0.03
+        tipradius = 0.015, tiplength = 0.03,
+        shaftcolor = (:white, 0.6), shaftradius = 0.015
     )
 
     a, p = surface(fig[2, 1], x, y, z)
@@ -438,8 +448,8 @@ end
     wh = widths(scene)
     t = text!(
         campixel(scene),
-        "Multipole Representation of first resonances of U-238",
-        position = (wh[1] / 2.0, wh[2] - 20.0),
+        (wh[1] / 2.0, wh[2] - 20.0),
+        text = "Multipole Representation of first resonances of U-238",
         align = (:center, :center),
         fontsize = 20,
         font = "helvetica"
@@ -876,7 +886,11 @@ end
         fig[1, 2], r, r, r, data, bbox_visible = false, colormap = :RdBu,
         colorrange = (0.2, 0.8), lowclip = :black, highclip = :green
     )
-    p.update_xz[](3) # test deprecated syntax
+    # test deprecated syntax
+    @test_logs(
+        (:warn, "Updating volumeslices with `plot.update_xz(index) is deprecated in favor of setting `plot.xz_index = index`."),
+        p.update_xz[](3)
+    )
     p.yz_index = 4
     p.xy_index = 10
     fig
