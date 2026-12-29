@@ -18,6 +18,7 @@ flat out int plane_front;
 out vec3 o_camdir;
 
 uniform mat4 projection, view;
+uniform mat4 scene_frame;
 
 const vec3 unit_vecs[3] = vec3[]( vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1) );
 const mat2x3 orientations[3] = mat2x3[](
@@ -143,6 +144,7 @@ void main() {
     vec4 world_pos = get_voxel_model() * vec4(plane_vertex, 1.0f);
     gl_Position = projection * view * world_pos;
     gl_Position.z += gl_Position.w * get_depth_shift();
+    gl_Position = scene_frame * gl_Position;
 
     // For each plane the normal is constant in
     // +- normal = +- world_normalmatrix * unit_vecs[dim] direction. We just need

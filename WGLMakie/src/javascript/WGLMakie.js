@@ -16,6 +16,14 @@ import {
 
 import { events2unitless } from "./Camera.js";
 import {get_texture_atlas} from "./TextureAtlas.js";
+import {
+    SceneGroupCompositor,
+    has_visible_ancestors,
+    is_empty_rect,
+    parent_placement,
+    place_scene,
+    render_placed_scene,
+} from "./SceneGroups.js";
 
 window.THREE = THREE;
 
@@ -39,6 +47,7 @@ export function dispose_screen(screen, notify_close = true) {
         // in that case, window_open gets set from session.on_close
         comm.notify({ window_open: false });
     }
+    screen.compositor?.dispose();
     if (renderer) {
         const canvas = renderer.domElement;
         if (canvas.parentNode) {
@@ -86,55 +95,36 @@ function check_screen(screen) {
     return true;
 }
 
-function intersect_viewports(area, clip) {
-    if (!area || !clip) return area || clip;
-    const [x, y, w, h] = area;
-    const [cx, cy, cw, ch] = clip;
-    const left = Math.max(x, cx);
-    const bottom = Math.max(y, cy);
-    return [left, bottom, Math.min(x + w, cx + cw) - left, Math.min(y + h, cy + ch) - bottom];
-}
-
 export function render_scene(scene, picking = false) {
     if (!check_screen(scene.screen)) {
         return false;
     }
-    // Picking can start at any scene, so collect the clip above it first.
-    let clip = null;
-    for (let parent = scene.parent_scene; parent; parent = parent.parent_scene) {
-        if (!parent.visible.value) return true;
-        clip = intersect_viewports(parent.viewport.value, clip);
+    if (!has_visible_ancestors(scene)) {
+        return true;
     }
-    return render_scene_tree(scene, picking, clip);
+    scene.screen.compositor.depth = 0;
+    // Picking can start at any scene, so collect the clips and transforms above it first.
+    return render_scene_tree(scene, picking, parent_placement(scene));
 }
 
-function render_scene_tree(scene, picking, parent_clip) {
+function render_scene_tree(scene, picking, parent) {
     if (!scene.visible.value) {
         return true;
     }
-    const area = scene.viewport.value;
-    const clip = intersect_viewports(area, parent_clip);
-    if (clip && (clip[2] <= 0 || clip[3] <= 0)) {
+    const placement = place_scene(scene, parent);
+    if (is_empty_rect(placement.area) || is_empty_rect(placement.clip)) {
         return true;
     }
-    if (area) {
-        const { renderer, camera, px_per_unit } = scene.screen;
-        renderer.autoClear = scene.clearscene.value;
-        renderer.setViewport(...area.map(x => x * px_per_unit));
-        renderer.setScissor(...clip.map(x => x * px_per_unit));
-        renderer.setScissorTest(true);
-        if (picking) {
-            renderer.setClearAlpha(0);
-            renderer.setClearColor(new THREE.Color(0), 0.0);
-        } else {
-            const alpha = scene.backgroundcolor_alpha.value;
-            renderer.setClearColor(scene.backgroundcolor.value, alpha);
-        }
-        if (!scene.clearscene.value)
-            renderer.clearDepth();
-        renderer.render(scene, camera);
-    }
-    return scene.scene_children.every(child => render_scene_tree(child, picking, clip));
+    const { compositor } = scene.screen;
+    const group = compositor.needs_group(scene, placement, picking)
+        ? compositor.open_group(scene, placement, picking)
+        : undefined;
+
+    render_placed_scene(scene, placement, picking);
+    const all_rendered = scene.scene_children.every(child => render_scene_tree(child, picking, placement));
+
+    if (group) compositor.close_group(group);
+    return all_rendered;
 }
 
 function start_renderloop(three_scene) {
@@ -834,6 +824,7 @@ function create_scene(
         requires_update: true,
         frame_count: 0,
     };
+    screen.compositor = new SceneGroupCompositor(screen);
     canvas.wglmakie_screen = screen;
 
     add_canvas_events(screen, comm, resize_to);

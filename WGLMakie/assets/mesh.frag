@@ -19,6 +19,12 @@ uniform vec3 light_direction;
 uniform mat4 projection;
 uniform mat4 view;
 uniform vec2 resolution;
+uniform mat3 device_to_figure_px;
+
+// gl_FragCoord without the frame transforms of the scene
+vec2 figure_px() {
+    return (device_to_figure_px * vec3(gl_FragCoord.xy, 1.0)).xy;
+}
 
 // Smoothes out edge around 0 light intensity, see GLMakie
 float smooth_zero_max(float x) {
@@ -73,7 +79,7 @@ vec2 apply_uv_transform(sampler2D transforms, vec2 uv){
 
 vec4 get_color(sampler2D color, vec2 uv, bool colorrange, bool colormap){
     if (get_pattern()) {
-        vec2 pos = apply_uv_transform(wgl_uv_transform, gl_FragCoord.xy);
+        vec2 pos = apply_uv_transform(wgl_uv_transform, figure_px());
         // vec2 pos = vec2(gl_FragCoord.xy) / vec2(textureSize(color, 0));
         return texture(color, pos);
     } else {
@@ -199,7 +205,7 @@ vec4 apply_stroke(vec4 color) {
         stroke_screen_space(c1.xyz),
         stroke_screen_space(c2.xyz)
     );
-    vec2 frag_px = gl_FragCoord.xy / px_per_unit - get_viewport_origin();
+    vec2 frag_px = figure_px() / px_per_unit - get_viewport_origin();
     // gl_FragCoord.z interpolates the plane's NDC depth linearly in screen space,
     // matching the wing endpoint depths from stroke_screen_space. The gradient is
     // per physical pixel, so scale it to the logical pixels used for distances.

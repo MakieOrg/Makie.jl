@@ -13,13 +13,16 @@
                 camera: observable([identity, identity, [4,4], [0,0,1]]),
                 camera_relative_light: observable(false), light_direction: observable([0,0,-1]),
                 ambient: observable([0,0,0]), light_color: observable([1,1,1]),
+                frame_transform: observable([1,0,0, 0,1,0, 0,0,1]),
+                clip: observable({kind: "viewport"}), alpha: observable(1),
                 plots: [], children: []
             };
             const screen = {canvas: document.createElement("canvas"), request_render: () => redraws++};
             const scene = WGL.deserialize_scene(data, screen);
             redraws = 0;
             const keys = ["viewport", "backgroundcolor", "backgroundcolor_alpha", "clearscene",
-                "visible", "light_direction", "ambient", "light_color"];
+                "visible", "light_direction", "ambient", "light_color",
+                "frame_transform", "clip", "alpha"];
             for (const key of keys) data[key].notify(data[key].value, true);
             const checks = [redraws === keys.length];
             WGL.delete_scene(data.uuid);
@@ -130,4 +133,20 @@ end
     finally
         display(edisplay, App(nothing))
     end
+end
+
+@testset "Scene group picking" begin
+    full = Rect2f(0, 0, 100, 100)
+    solid!(scene, rect, color) = mesh!(scene, rect; color, shading = NoShading)
+    root = Scene(; size = (100, 100), camera = campixel!, clear = true, backgroundcolor = :white)
+    behind = solid!(root, full, :green)
+    clipped = Scene(root; camera = campixel!, clip = Circle(Point2f(0, 0), 70.0f0))
+    inside = solid!(Scene(clipped; camera = campixel!, alpha = 0.5), full, :red)
+    rotate_half = Makie.frame_rotation(pi, Point2f(50, 50))
+    rotated = Scene(root; camera = campixel!, viewport = Rect2i(0, 0, 20, 20), frame_transform = rotate_half)
+    moved = solid!(rotated, full, :blue)
+    colorbuffer(root; px_per_unit = 1)
+    @test pick(root, Point2f(40, 40))[1] === inside
+    @test pick(root, Point2f(60, 60))[1] === behind
+    @test pick(root, Point2f(90, 90))[1] === moved
 end

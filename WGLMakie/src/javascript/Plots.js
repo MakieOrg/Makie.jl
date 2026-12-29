@@ -60,6 +60,8 @@ function connect_plot(scene, plot) {
     uniforms.light_direction = scene.light_direction;
     uniforms.ambient = scene.ambient;
     uniforms.light_color = scene.light_color;
+    uniforms.scene_frame = scene.scene_frame;
+    uniforms.device_to_figure_px = scene.device_to_figure_px;
 }
 
 

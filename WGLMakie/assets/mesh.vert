@@ -9,6 +9,7 @@ out vec4 frag_color;
 out float o_clip_distance[8];
 
 uniform mat4 projection;
+uniform mat4 scene_frame;
 uniform mat4 view;
 uniform vec3 eyeposition;
 uniform int uniform_num_clip_planes;
@@ -81,6 +82,7 @@ void render(vec4 position_world, vec3 normal, mat4 view, mat4 projection)
     process_clip_planes(position_world.xyz);
     gl_Position = projection * view * position_world; // TODO consider using projectionview directly
     gl_Position.z += gl_Position.w * get_depth_shift();
+    gl_Position = scene_frame * gl_Position;
     // direction to camera
     o_camdir = position_world.xyz / position_world.w - eyeposition;
 }

@@ -1,5 +1,6 @@
 import * as THREE from "https://cdn.esm.sh/v66/three@0.173/es2021/three.js";
 import { OrbitControls } from "./OrbitControls.js";
+import { figure_px_to_scene_px, is_inside_scene } from "./SceneGroups.js";
 
 // Unitless is the scene pixel unit space
 // so scene.viewport, or size(scene)
@@ -15,6 +16,7 @@ export function events2unitless(screen, event) {
 export function to_world(scene, x, y) {
     const proj_inv = scene.wgl_camera.projectionview_inverse.value;
     const [_x, _y, w, h] = scene.viewport.value;
+    [x, y] = figure_px_to_scene_px(scene, x, y);
     const pix_space = new THREE.Vector4(
         ((x - _x) / w) * 2 - 1,
         ((y - _y) / h) * 2 - 1,
@@ -35,8 +37,7 @@ function Identity4x4() {
 
 function in_scene(scene, mouse_event) {
     const [x, y] = events2unitless(scene.screen, mouse_event);
-    const [sx, sy, sw, sh] = scene.viewport.value;
-    return x >= sx && x < sx + sw && y >= sy && y < sy + sh;
+    return is_inside_scene(scene, x, y);
 }
 
 // Taken from https://andreasrohner.at/posts/Web%20Development/JavaScript/Simple-orbital-camera-controls-for-THREE-js/

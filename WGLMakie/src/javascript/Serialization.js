@@ -176,6 +176,12 @@ export function deserialize_scene(data, screen, parent_scene = null) {
     scene.backgroundcolor_alpha = data.backgroundcolor_alpha;
     scene.clearscene = data.clearscene;
     scene.visible = data.visible;
+    scene.frame_transform = data.frame_transform;
+    scene.clip = data.clip;
+    scene.alpha = data.alpha;
+    // set when rendering, depending on the transforms and clips of all ancestors
+    scene.scene_frame = new THREE.Uniform(new THREE.Matrix4());
+    scene.device_to_figure_px = new THREE.Uniform(new THREE.Matrix3());
 
     const camera = new Camera.MakieCamera();
     // Give the camera a back-ref to the screen so update_matrices can request a
@@ -211,7 +217,8 @@ export function deserialize_scene(data, screen, parent_scene = null) {
 
     on(data.camera, update_cam);
     for (const observable of [data.viewport, data.backgroundcolor,
-        data.backgroundcolor_alpha, data.clearscene, data.visible]) {
+        data.backgroundcolor_alpha, data.clearscene, data.visible,
+        data.frame_transform, data.clip, data.alpha]) {
         on(observable);
     }
 
