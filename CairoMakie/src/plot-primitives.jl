@@ -79,7 +79,6 @@ function draw_scene_plots(screen::Screen, scene::Scene, should_rasterize::Bool, 
     end
 
     function draw(p)
-
         Cairo.save(screen.context)
 
         # When a plot is too large to save with a reasonable file size on a vector backend,
@@ -100,8 +99,12 @@ function draw_scene_plots(screen::Screen, scene::Scene, should_rasterize::Bool, 
         return
     end
 
-    Makie.draw_in_layers(draw, plots, Makie.alpha_layers) do draw_layer, alpha
-        draw_faded(draw_layer, screen.context, alpha)
+    if any(Makie.has_alpha_layers, plots)
+        Makie.draw_in_layers(draw, plots, Makie.alpha_layers) do draw_layer, alpha
+            draw_faded(draw_layer, screen.context, alpha)
+        end
+    else
+        foreach(draw, plots)
     end
     Cairo.restore(screen.context) # prepare_for_scene
 
@@ -183,8 +186,13 @@ function draw_plot(scene::Scene, screen::Screen, primitive::Plot)
         if !isempty(primitive.plots)
             zvals = cairo_zindex.(primitive.plots)
             children = primitive.plots[sortperm(zvals)]
-            Makie.draw_in_layers(child -> draw_plot(scene, screen, child), children, Makie.own_alpha_layers) do draw_layer, alpha
-                draw_faded(draw_layer, screen.context, alpha)
+            draw_child(child) = draw_plot(scene, screen, child)
+            if any(Makie.has_own_alpha_layer, children)
+                Makie.draw_in_layers(draw_child, children, Makie.own_alpha_layers) do draw_layer, alpha
+                    draw_faded(draw_layer, screen.context, alpha)
+                end
+            else
+                foreach(draw_child, children)
             end
         end
     end

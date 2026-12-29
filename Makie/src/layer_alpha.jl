@@ -46,6 +46,11 @@ with_layer(outer, plot_id, _) = outer
 
 own_alpha_layers(plot::Plot) = with_layer(NO_ALPHA_LAYERS, objectid(plot), user_alpha(plot))
 
+has_own_alpha_layer(plot::Plot) = user_alpha(plot) isa LayerAlpha
+
+has_alpha_layers(::SceneLike) = false
+has_alpha_layers(plot::Plot) = has_own_alpha_layer(plot) || has_alpha_layers(parent(plot))::Bool
+
 alpha_layers(::SceneLike) = NO_ALPHA_LAYERS
 alpha_layers(plot::Plot) = with_layer(alpha_layers(parent(plot)), objectid(plot), user_alpha(plot))
 
