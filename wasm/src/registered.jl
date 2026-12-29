@@ -1,5 +1,7 @@
 # What is registered on a figure: listeners, compute graph nodes and axis interactions, with the types they get.
 const REGISTERED = Any[]
+# The work of the build itself: what it calls is not part of the app
+unrecorded(f) = Main.WhiskObserver.unobserved(f)
 push!(Observables.addhandler_callbacks, (f, observable) -> (push!(REGISTERED, (f, observable)); nothing))
 
 const SIGNATURES = Set{Any}()
@@ -143,7 +145,7 @@ end
 
 # Library code that fails here is code this figure cannot reach in this state. The page would report it.
 const FAILURES = Dict{String, Int}()
-function attempt(f, what)
+function attempt(f, @nospecialize(what))
     try
         f()
     catch error
@@ -166,27 +168,41 @@ function update_nodes!(fig)
     for graph in graphs(fig), node in collect(values(graph.outputs))
         attempt(() -> node[], node.name)
     end
-    collect_figure!(fig)
-    for graph in graphs(fig), node in collect(values(graph.outputs))
-        isdefined(node, :parent) && update_node!(node.parent)
+    for update in unrecorded(() -> (collect_figure!(fig); planned_updates(fig)))
+        update_node!(update)
     end
     return
 end
-update_node!(::Any) = nothing
-update_node!(edge::ComputePipeline.ComputeEdge) = edge.resolved_once[] && update_node!(typed(edge))
-function update_node!(@nospecialize(edge::ComputePipeline.TypedEdge))
-    is_from_script(edge.callback) && return
-    names, outputs = keys(edge.inputs), Any[node.name for node in edge.output_nodes]
-    for changed in (:wgl_renderobject in outputs ? each_changed(names) : [trues(length(names))])
-        edge.inputs_dirty .= changed
-        attempt(() -> Base.invokelatest(ComputePipeline.locked_resolve!, edge), join(outputs, ", "))
-        foreach(node -> node.dirty = false, edge.output_nodes)
+struct Update
+    edge::ComputePipeline.TypedEdge
+    changed::Vector{Vector{Bool}}
+    what::String
+end
+function planned_updates(fig)
+    edges = Any[node.parent for graph in graphs(fig) for node in values(graph.outputs) if isdefined(node, :parent)]
+    resolved = filter(edge -> edge isa ComputePipeline.ComputeEdge && edge.resolved_once[] && !is_from_script(edge.callback), edges)
+    return Update[planned_update(edge) for edge in resolved]
+end
+function planned_update(edge)
+    names, outputs = Symbol[node.name for node in edge.inputs], Symbol[node.name for node in edge.outputs]
+    changed = :wgl_renderobject in outputs ? each_changed(names) : [fill(true, length(names))]
+    return Update(typed(edge), changed, join(outputs, ", "))
+end
+function update_node!(update::Update)
+    edge = update.edge
+    for changed in update.changed
+        copyto!(edge.inputs_dirty, changed)
+        attempt(() -> Base.invokelatest(ComputePipeline.locked_resolve!, edge), update.what)
+        for node in edge.output_nodes
+            node.dirty = false
+        end
     end
-    return edge.inputs_dirty .= false
+    fill!(edge.inputs_dirty, false)
+    return
 end
 # what draws a plot sends exactly the changed inputs to the page
 const NEVER_SENT = (:atlas, :color_mapping_type)
-each_changed(names) = [collect(1:length(names)) .== i for i in eachindex(names) if !(names[i] in NEVER_SENT)]
+each_changed(names) = Vector{Bool}[collect(1:length(names)) .== i for i in eachindex(names) if !(names[i] in NEVER_SENT)]
 
 # Layouts and plots described with SpecApi: more of them, exchanged, a part removed, all removed, and back again
 without_keywords(spec) = spec
@@ -202,7 +218,7 @@ end
 "The observables a library listens to, not the ones only the script or the page's drawing uses."
 library_observables() = unique(objectid, Any[observable for (f, observable) in REGISTERED if !is_from_script(f) && !is_inside(parentmodule(typeof(f)), Backend) && isassigned_value(observable)])
 function vary_specs!(show)
-    for observable in library_observables(), version in versions(observable[])
+    for observable in unrecorded(library_observables), version in versions(observable[])
         attempt(() -> (observable[] = version; show()), "changing a described layout")
     end
     return
@@ -210,5 +226,5 @@ end
 
 "Send every observable a library listens to its current value: what the library does when a script changes it."
 function notify_observables!()
-    return foreach(observable -> attempt(() -> notify(observable), typeof(observable)), library_observables())
+    return foreach(observable -> attempt(() -> notify(observable), typeof(observable)), unrecorded(library_observables))
 end

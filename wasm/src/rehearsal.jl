@@ -29,7 +29,7 @@ function select_each_type(menu)
     options = length(menu.options[])
     chosen = menu.i_selected[]                                   # the script gets values of all these types
     for option in unique(i -> typeof(Makie.optionvalue(menu.options[][i])), 1:options)
-        menu.i_selected[] = option; collect_listeners!()
+        menu.i_selected[] = option; unrecorded(collect_listeners!)
     end
     return menu.i_selected[] = chosen
 end
@@ -104,15 +104,16 @@ end
 
 "Everything Makie does with a figure: draw it, update all its parts, remove them."
 function rehearse(fig)
-    collect_figure!(fig); detach_script!(fig)
+    unrecorded(() -> (collect_figure!(fig); detach_script!(fig)))
     foreach(select_each_type, blocks_of(Menu)); foreach(create_selection_mesh!, blocks_of(Axis)); picture(); settle(5)
-    register_graph_functions!(); foreach(register_keys!, [fig.scene; events(fig); blocks_of(Explorable)]); foreach(show_text_types!, blocks_of(Axis)); any(has_dates, blocks_of(Axis)) && format_dates(); picture()
+    unrecorded(() -> (register_graph_functions!(); foreach(register_keys!, [fig.scene; events(fig); blocks_of(Explorable)])))
+    foreach(show_text_types!, blocks_of(Axis)); any(has_dates, blocks_of(Axis)) && format_dates(); picture()
     (w, h) = size(fig.scene); checked(app_resize(w + 10, h + 10)); checked(app_resize(w, h))
     vary_specs!(picture)
     for _ in 1:2
         notify_observables!(); set_inputs!(fig); update_nodes!(fig); picture()
     end
-    collect_figure!(fig); @time match_functions!(fig)
+    unrecorded(() -> (collect_figure!(fig); @time match_functions!(fig)))
     return remove_everything!(fig)
 end
 
@@ -129,7 +130,7 @@ function rehearse()
     end
     isempty(Fonts.LIST) || Fonts.write_list(Fonts.LIST)
     report_errors(); mix_numbers()
-    print_signatures(); report_untyped()
+    unrecorded(() -> (print_signatures(); report_untyped()))
     for (failure, times) in FAILURES
         println(stdout, "[rehearsal] not covered, it fails natively ($times times): ", first(failure, 300))
     end
