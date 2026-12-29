@@ -248,6 +248,12 @@ struct TypedEdge{InputTuple, OutputTuple, F}
     inputs_dirty::Vector{Bool}
     outputs::OutputTuple
     output_nodes::Vector{Computed}
+
+    Base.@nospecializeinfer function TypedEdge(
+            @nospecialize(callback), @nospecialize(inputs), inputs_dirty, @nospecialize(outputs), output_nodes
+        )
+        return new{typeof(inputs), typeof(outputs), typeof(callback)}(callback, inputs, inputs_dirty, outputs, output_nodes)
+    end
 end
 
 """
@@ -306,18 +312,6 @@ function _get_named_change(::NamedTuple{Names}, dirty) where {Names}
     return NamedTuple{Names, NTuple{length(Names), Bool}}(values)
 end
 
-TypedEdge(edge::ComputeEdge) = TypedEdge(edge.callback, edge)
-
-function TypedEdge(callback, edge::ComputeEdge)
-    N = length(edge.inputs)
-    names = ntuple(i -> edge.inputs[i].name, N)
-    values = ntuple(i -> edge.inputs[i].value, N)
-    inputs = NamedTuple{names}(values)
-    # force `callback` and `inputs` types to be inferred so the rest of the
-    # constructor can be type stable
-    return Base.invokelatest(TypedEdge, edge, callback, inputs)
-end
-
 Base.@nospecializeinfer @noinline function throw_invalid_result_types(edge::ComputeEdge, @nospecialize(result::Tuple))
     invalid_results = [output.name => value for (output, value) in zip(edge.outputs, result) if !is_node_value_valid(value)]
     strings = map(kv -> "$(kv[1]) = ::$(typeof(kv[2]))", invalid_results)
@@ -356,71 +350,6 @@ end
     end
     return
 end
-
-function TypedEdge(edge::ComputeEdge, f, inputs)
-    dirty = _get_named_change(inputs, edge.inputs_dirty)
-    result = f(map(getindex, inputs), dirty, nothing)
-    refs = _init_outputs(result, edge)
-    names = ntuple(i -> edge.outputs[i].name, length(refs))
-    outputs = NamedTuple{names}(refs)
-    return TypedEdge(f, inputs, edge.inputs_dirty, outputs, edge.outputs)
-end
-
-function _init_outputs(result::Tuple, edge::ComputeEdge)
-    all(is_node_value_valid, result) || throw_invalid_result_types(edge, result)
-    length(result) == length(edge.outputs) || throw_length_mismatch(edge, result)
-
-    outputs = ntuple(length(result)) do i
-        v = result[i] isa RefValue ? result[i] : RefValue(result[i])
-        if isdefined(edge.outputs[i], :value)
-            edge.outputs[i].value[] = v[] # set value of existing node
-        else
-            edge.outputs[i].value = v # initialize to fully typed RefValue
-        end
-        return edge.outputs[i].value
-    end
-    foreach(node -> node.dirty = true, edge.outputs)
-
-    return outputs
-end
-
-function _init_outputs(::Nothing, edge::ComputeEdge)
-    if LOG_NOTHING_SPLAT
-        if should_log(logging_id(edge))
-            @warn(
-                "Initializing multiple outputs with `return nothing` is deprecated. " *
-                    "Use a tuple `(nothing, nothing, ...)` to initialize each individually. " *
-                    source_info_str(edge)
-            )
-        end
-    else
-        # This only triggers once, so it's not very useful for actually fixing
-        # upstream map!/register_computation! methods
-        Base.depwarn(
-            "Initializing multiple outputs with `return nothing` is deprecated. " *
-                "Use a tuple `(nothing, nothing, ...)` to initialize each individually. " *
-                source_info_str(edge),
-            :TypedEdge
-        )
-    end
-
-    outputs = ntuple(length(edge.outputs)) do i
-        if isdefined(edge.outputs[i], :value)
-            edge.outputs[i].value[] = nothing
-        else
-            edge.outputs[i].value = RefValue(nothing)
-        end
-        return edge.outputs[i].value
-    end
-    foreach(node -> node.dirty = false, edge.outputs)
-
-    return outputs
-end
-
-function _init_outputs(result, ::ComputeEdge)
-    error("Wrong type as result $(typeof(result)). Needs to be Tuple with one element per output or nothing. Value: $result")
-end
-
 
 """
     struct Input
@@ -1111,49 +1040,49 @@ function mark_input_dirty!(parent::Input, edge::ComputeEdge)
     return
 end
 
-function set_result!(edge::TypedEdge, result, i, value)
-    # Dereference once so callbacks returning `Ref{Any}(x)` (the type-narrowing
-    # opt-out) are seen through by `is_same`. Comparing the raw Ref wrapper never
-    # equals the stored (dereferenced) value, so the output would stay perpetually dirty.
-    new_val = deref(value)
-    if LOG_NOTHING_SKIP && isnothing(new_val) && should_log(logging_id(edge))
-        @warn(
-            "Found `map!` or `register_computation!` callback which returns " *
-                "nothing for one of its outputs. This might be incorrect since " *
-                "nothing has been replaced by `skip_update` for marking outputs " *
-                "as unchanged. " * source_info_str(edge)
-        )
+# Storing the results of a callback is the same for every edge, so it is compiled only once.
+Base.@nospecializeinfer @noinline function set_result!(@nospecialize(edge::TypedEdge), @nospecialize(result::Tuple))
+    nodes = edge.output_nodes
+    if length(result) != length(nodes)
+        error("Did not return correct length: $(length(result)) $result results into $(length(nodes)) outputs, in $(edge.callback)")
     end
+    for i in eachindex(nodes)
+        # Dereference once so callbacks returning `Ref{Any}(x)` (the type-narrowing
+        # opt-out) are seen through by `is_same`. Comparing the raw Ref wrapper never
+        # equals the stored (dereferenced) value, so the output would stay perpetually dirty.
+        new_val = result[i]
+        new_val isa RefValue && (new_val = new_val.x)
+        if LOG_NOTHING_SKIP && isnothing(new_val) && should_log(logging_id(edge))
+            @warn(
+                "Found `map!` or `register_computation!` callback which returns " *
+                    "nothing for one of its outputs. This might be incorrect since " *
+                    "nothing has been replaced by `skip_update` for marking outputs " *
+                    "as unchanged. " * source_info_str(edge)
+            )
+        end
 
-    if (new_val === skip_update) || is_same(edge.outputs[i][], new_val)
-        edge.output_nodes[i].dirty = false
-    else
-        edge.output_nodes[i].dirty = true
-        edge.outputs[i][] = new_val
-    end
-    if !isempty(result)
-        next_val = first(result)
-        rem = Base.tail(result)
-        set_result!(edge, rem, i + 1, next_val)
+        node = nodes[i]
+        node.dirty = !(new_val === skip_update || is_same(node.value.x, new_val)::Bool)
+        node.dirty && store!(node.value, new_val)
     end
     return
 end
 
-function set_result!(edge::TypedEdge, result::Tuple)
-    if length(result) != length(edge.outputs)
-        error("Did not return correct length: $(length(result)) $result results into $(length(edge.outputs)) outputs, in $(edge.callback)")
+Base.@nospecializeinfer function store!(@nospecialize(ref::RefValue), @nospecialize(value))
+    if value isa fieldtype(typeof(ref), :x)
+        setfield!(ref, :x, value) # `setindex!` would be compiled for every type of `ref`
+    else
+        ref[] = value
     end
-    next_val = first(result)
-    rem = Base.tail(result)
-    return set_result!(edge, rem, 1, next_val)
+    return
 end
 
-function set_result!(edge::TypedEdge, ::SkipUpdate)
+Base.@nospecializeinfer @noinline function set_result!(@nospecialize(edge::TypedEdge), ::SkipUpdate)
     foreach(x -> x.dirty = false, edge.output_nodes)
     return
 end
 
-function set_result!(edge::TypedEdge, ::Nothing)
+Base.@nospecializeinfer @noinline function set_result!(@nospecialize(edge::TypedEdge), ::Nothing)
     if LOG_NOTHING_SPLAT || LOG_NOTHING_SKIP
         if should_log(logging_id(edge))
             @warn(
@@ -1177,8 +1106,8 @@ function set_result!(edge::TypedEdge, ::Nothing)
     return
 end
 
-function set_result!(::TypedEdge, ::T) where {T}
-    error("Needs to return a Tuple with one element per output or nothing, but returned $T")
+Base.@nospecializeinfer @noinline function set_result!(@nospecialize(::TypedEdge), @nospecialize(result))
+    error("Needs to return a Tuple with one element per output or nothing, but returned $(typeof(result))")
 end
 
 is_same(@nospecialize(old), @nospecialize(new)) = false
@@ -1358,7 +1287,7 @@ function set_result!(edge::ComputeEdge, @nospecialize(result::Tuple))
         r = result[i]
         node = edge.outputs[i]
         if isdefined(node, :value)
-            node.value[] = deref(r) # set value of existing node (e.g. from set_type!)
+            store!(node.value, deref(r)) # set value of existing node (e.g. from set_type!)
         else
             node.value = r isa RefValue ? r : RefValue(r)
         end
@@ -1549,44 +1478,13 @@ compute_identity(arg) = arg
 compute_identity(args...) = args
 
 
-function _recreate_typed_edge(te::TypedEdge{IT, OT, F}, inputs) where {IT, OT, F}
-    N = length(inputs)
-    values = ntuple(i -> inputs[i].value, N)
-    return TypedEdge{IT, OT, F}(
-        te.callback,
-        IT(values),
-        te.inputs_dirty,
-        te.outputs,
-        te.output_nodes
-    )
-end
-
 function _update_refs_in_dependents!(edge::ComputeEdge)
     for dep in edge.dependents
         if isdefined(dep, :typed_edge) && isassigned(dep.typed_edge)
-            dep.typed_edge[] = _recreate_typed_edge(dep.typed_edge[], dep.inputs)
+            dep.typed_edge[] = TypedEdge_no_call(dep)
         end
     end
     return
-end
-
-function TypedEdge(edge::ComputeEdge, f::typeof(compute_identity), inputs)
-    if length(inputs) != length(edge.outputs)
-        error("A `compute_identity` callback requires the length of inputs and outputs to match.")
-    end
-
-    # use input refs as output refs so we don't even need to evaluate the callback
-    for i in eachindex(values(inputs))
-        edge.outputs[i].value = inputs[i]
-        edge.outputs[i].dirty = true
-    end
-
-    # If the outputs of this edge were previously orphaned by delete! or by being
-    # created with add_node! they may have added dependents that were already
-    # resolved with the old ref's. Fix them.
-    _update_refs_in_dependents!(edge)
-
-    return TypedEdge(f, inputs, edge.inputs_dirty, inputs, edge.outputs)
 end
 
 function dynamic_resolve!(::typeof(compute_identity), edge::ComputeEdge)
@@ -1594,7 +1492,7 @@ function dynamic_resolve!(::typeof(compute_identity), edge::ComputeEdge)
         error("A `compute_identity` callback requires the length of inputs and outputs to match.")
     end
 
-    # use input refs as output refs like the typed edge above
+    # use input refs as output refs so we don't even need to evaluate the callback
     for i in eachindex(edge.inputs)
         edge.outputs[i].value = edge.inputs[i].value
         edge.outputs[i].dirty = true
@@ -2093,22 +1991,6 @@ end
 function (x::MapFunctionWrapper{false})(inputs, @nospecialize(changed), @nospecialize(cached))
     result = x.user_func(values(inputs)...)
     return result
-end
-
-# Overwrite this to allow map! to ignore input name collisions (for cross-graph maps)
-function TypedEdge(callback::MapFunctionWrapper, edge::ComputeEdge)
-    N = length(edge.inputs)
-    inputs = ntuple(i -> edge.inputs[i].value, N)
-    # force `callback` and `inputs` types to be inferred so the rest of the
-    # constructor can be type stable
-    return Base.invokelatest(TypedEdge, edge, callback, inputs)
-end
-
-function TypedEdge(edge::ComputeEdge, f::MapFunctionWrapper{pack}, inputs) where {pack}
-    _result = f.user_func(map(getindex, inputs)...)
-    result = pack ? (_result,) : _result
-    outputs = _init_outputs(result, edge)
-    return TypedEdge(f, inputs, edge.inputs_dirty, outputs, edge.outputs)
 end
 
 function locked_resolve!(edge::TypedEdge{Inputs, Outputs, <:MapFunctionWrapper{pack}}) where {Inputs, Outputs, pack}
