@@ -1,4 +1,4 @@
-function draw_atomic(::Scene, screen::Screen, plot::PT) where {PT <: Union{Lines, LineSegments}}
+function draw_atomic(scene::Scene, screen::Screen, plot::PT) where {PT <: Union{Lines, LineSegments}}
     ctx = screen.context
     attr = plot.attributes
     add_constant!(attr, :is_lines_plot, plot isa Lines)
@@ -8,6 +8,7 @@ function draw_atomic(::Scene, screen::Screen, plot::PT) where {PT <: Union{Lines
     end
 
     Makie.compute_colors!(attr)
+    set_drawable_ndc_area!(attr, scene)
     add_projected_line_points!(attr)
     extract_attributes!(
         plot.attributes, [
@@ -69,6 +70,18 @@ function draw_lineplot(ctx, attributes)
 end
 
 
+function set_drawable_ndc_area!(attr, scene::Scene)
+    mini, maxi = extrema(drawable_area(scene))
+    to_ndc(p) = Vec2f(2 .* p ./ widths(viewport(scene)[]) .- 1)
+    area = (to_ndc(mini), to_ndc(maxi))
+    if haskey(attr, :drawable_ndc_area)
+        attr.drawable_ndc_area = area
+    else
+        Makie.add_input!(attr, :drawable_ndc_area, area)
+    end
+    return
+end
+
 function add_projected_line_points!(attr)
     inputs = [:positions_transformed_f32c, :model_f32c, :projectionview]
     map!(attr, inputs, :clipspace_points) do points, model_f32c, projectionview
@@ -78,14 +91,14 @@ function add_projected_line_points!(attr)
         end
     end
     Makie.add_computation!(attr, Val(:uniform_clip_planes), :clip)
-    inputs = [:clipspace_points, :computed_color, :uniform_linewidth, :is_lines_plot, :uniform_clip_planes, :resolution]
+    inputs = [:clipspace_points, :computed_color, :uniform_linewidth, :is_lines_plot, :uniform_clip_planes, :resolution, :drawable_ndc_area]
     outputs = [:clipped_points, :clipped_colors, :clipped_linewidths]
-    return map!(attr, inputs, outputs) do clip_points, colors, linewidths, is_lines_plot, clip_planes, res
-        return clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planes, res)
+    return map!(attr, inputs, outputs) do clip_points, colors, linewidths, is_lines_plot, clip_planes, res, ndc_area
+        return clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planes, res, ndc_area)
     end
 end
 
-function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planesv4f, res)
+function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planesv4f, res, ndc_area)
     # If colors are defined per point they need to be interpolated like positions
     # at clip planes
     per_point_colors = colors isa AbstractArray
@@ -96,13 +109,14 @@ function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_p
         return Plane3f(plane[Vec(1, 2, 3)], plane[4])
     end
 
+    mini, maxi = ndc_area
     # Fix lines with points far outside the clipped region not drawing at all
-    # TODO this can probably be done more efficiently by checking -1 ≤ x, y ≤ 1
+    # TODO this can probably be done more efficiently by checking mini ≤ x, y ≤ maxi
     #      directly and calculating intersections directly (1D)
     push!(
         clip_planes,
-        Plane3f(Vec3f(-1, 0, 0), -1.0f0), Plane3f(Vec3f(+1, 0, 0), -1.0f0),
-        Plane3f(Vec3f(0, -1, 0), -1.0f0), Plane3f(Vec3f(0, +1, 0), -1.0f0)
+        Plane3f(Vec3f(-1, 0, 0), -maxi[1]), Plane3f(Vec3f(+1, 0, 0), mini[1]),
+        Plane3f(Vec3f(0, -1, 0), -maxi[2]), Plane3f(Vec3f(0, +1, 0), mini[2])
     )
 
     # outputs

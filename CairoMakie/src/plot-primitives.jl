@@ -35,7 +35,9 @@ function cairo_draw(screen::Screen, root_scene::Scene)
 
     root_height = widths(viewport(Makie.root(root_scene))[])[2]
 
-    cairo_draw_rec(screen, root_scene, should_rasterize, root_height)
+    draw_in_ancestor_frames(screen.context, root_scene, root_height) do
+        cairo_draw_rec(screen, root_scene, should_rasterize, root_height)
+    end
 
     return
 end
@@ -45,9 +47,17 @@ function cairo_draw_rec(screen::Screen, scene::Scene, should_rasterize::Bool, ro
     # its whole subtree while each child keeps its own `visible` state.
     scene.visible[] || return
 
-    Cairo.save(screen.context)
-    clip_to_scene(screen, scene, root_height)
+    draw_in_scene_frame(screen.context, scene, root_height) do
+        draw_scene_plots(screen, scene, should_rasterize, root_height)
+        for child in scene.children
+            cairo_draw_rec(screen, child, should_rasterize, root_height)
+        end
+    end
 
+    return
+end
+
+function draw_scene_plots(screen::Screen, scene::Scene, should_rasterize::Bool, root_height)
     if scene.clear[]
         draw_background(screen, scene, root_height)
     end
@@ -88,11 +98,6 @@ function cairo_draw_rec(screen::Screen, scene::Scene, should_rasterize::Bool, ro
         Cairo.restore(screen.context)
     end
     Cairo.restore(screen.context) # prepare_for_scene
-    Cairo.restore(screen.context) # scene
-
-    for child in scene.children
-        cairo_draw_rec(screen, child, should_rasterize, root_height)
-    end
 
     return
 end
@@ -126,18 +131,6 @@ end
 
 function check_parent_plots(f, scene::Scene)
     return true
-end
-
-# Clips to the part of the scene's viewport inside all ancestor viewports, so
-# content moved outside an enclosing scene (e.g. a scrolled ScrollArea) is cut off.
-function clip_to_scene(screen::Screen, scene::Scene, root_area_height)
-    clip_area = Makie.effective_clip(scene)
-    clip_x, clip_y = origin(clip_area)
-    clip_w, clip_h = widths(clip_area)
-    # Cairo's y goes down, Makie's goes up
-    Cairo.rectangle(screen.context, clip_x, root_area_height - clip_y - clip_h, clip_w, clip_h)
-    Cairo.clip(screen.context)
-    return
 end
 
 function prepare_for_scene(screen::Screen, scene::Scene, root_area_height)
