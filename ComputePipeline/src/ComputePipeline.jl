@@ -282,6 +282,7 @@ struct ResolveException{E <: Exception} <: Exception
     start::Computed
     error::E
 end
+ResolveException(start, e::ResolveException) = e
 
 struct SelectException <: Exception
     msg::String
@@ -297,6 +298,8 @@ end
 
 logging_id(e::TypedEdge) = logging_id(e.output_nodes[1].parent)
 logging_id(e::ComputeEdge) = logging_id(e.callback, e.inputs, e.outputs)
+callback(e::ComputeEdge) = e.callback
+callback(e::TypedEdge) = e.callback
 
 function _get_named_change(::NamedTuple{Names}, dirty) where {Names}
     values = ntuple(i -> dirty[i], Val(length(Names)))
@@ -440,6 +443,7 @@ end
 
 Base.setproperty!(::Input, ::Symbol, ::Observable) = error("Setting the value of an ::Input to an Observable is not allowed")
 Base.setproperty!(::Input, ::Symbol, ::Computed) = error("Setting the value of an ::Input to a Computed is not allowed")
+callback(e::Input) = e.f
 
 function Input(graph, name, @nospecialize(value), f, output, force_update = false)
     return Input{ComputeGraph}(
@@ -646,7 +650,7 @@ function mark_resolved!(computed::Computed)
         try
             mark_resolved!(computed.parent)
         catch e
-            rethrow(ResolveException(computed, e))
+            throw(ResolveException(computed, e))
         end
     end
     return
@@ -688,8 +692,7 @@ function mark_dirty!(computed::Computed, obs_to_update)
     return
 end
 
-mark_dirty!(x::AbstractEdge) = mark_dirty!(x, x.graph.obs_to_update)
-function mark_dirty!(x::ComputeEdge, obs_to_update)
+function mark_dirty!(x::ComputeEdge, obs_to_update = x.graph.obs_to_update)
     @lock GLOBAL_LOCK begin
         if !any(x.inputs_dirty) # make sure the edge will actually resolve
             x.inputs_dirty .= true
@@ -700,7 +703,7 @@ function mark_dirty!(x::ComputeEdge, obs_to_update)
     return
 end
 
-function mark_dirty!(x::Input, obs_to_update)
+function mark_dirty!(x::Input, obs_to_update = (x.graph::ComputeGraph).obs_to_update)
     @lock GLOBAL_LOCK begin
         locked_mark_dirty!(x, obs_to_update)
     end
@@ -715,7 +718,6 @@ Marks a compute node or edge and all its dependents dirty. This assumes the
 compute graph is already locked and that observables are updated outside of this
 function. This should not be used externally.
 """
-locked_mark_dirty!(x::AbstractEdge) = locked_mark_dirty!(x, x.graph.obs_to_update)
 function locked_mark_dirty!(x::Computed, obs_to_update = x.parent.graph.obs_to_update)
     # if a node is dirty its parents dependents should be marked dirty
     x.dirty = true
@@ -731,7 +733,7 @@ function locked_mark_dirty!(x::Computed, obs_to_update = x.parent.graph.obs_to_u
     return
 end
 
-function locked_mark_dirty!(edge::ComputeEdge, obs_to_update::Vector{Observable})
+function locked_mark_dirty!(edge::ComputeEdge, obs_to_update::Vector{Observable} = edge.graph.obs_to_update)
     if edge.got_resolved[]
         # Assumes this is the same graph as edge.outputs (for parent -> child graph edges)
         g = edge.graph
@@ -748,7 +750,7 @@ function locked_mark_dirty!(edge::ComputeEdge, obs_to_update::Vector{Observable}
     return
 end
 
-function locked_mark_dirty!(input::Input, obs_to_update::Vector{Observable})
+function locked_mark_dirty!(input::Input, obs_to_update::Vector{Observable} = (input.graph::ComputeGraph).obs_to_update)
     push!(input.graph.onchange.val, input.name)
     if !(input.graph.onchange in obs_to_update)
         push!(obs_to_update, input.graph.onchange)
@@ -1327,11 +1329,7 @@ function resolve!(computed::Computed)
         try
             resolve!(computed.parent)
         catch e
-            if e isa ResolveException
-                rethrow(e)
-            else
-                rethrow(ResolveException(computed, e))
-            end
+            throw(ResolveException(computed, e))
         end
     end
     return computed.value[]
@@ -1871,13 +1869,13 @@ Base.@nospecializeinfer function register_computation!(@nospecialize(f::Base.Cal
 
     try
         register_computation!(f, root(attr), _inputs, _outputs)
-    catch e
+    catch
         # If we fail to create the computation we remove the nesting information
         # we added
         for name in added_nesting
             cleanup_nested_key!(root(attr), name)
         end
-        rethrow(e)
+        rethrow()
     end
     return
 end
@@ -2340,13 +2338,13 @@ function map_latest!(f, attr::AbstractComputeGraph, inputs::Vector, outputs::Vec
 
     try
         map_latest!(f, root(attr), _inputs, _outputs; kwargs...)
-    catch e
+    catch
         # If we fail to create the computation we remove the nesting information
         # we added
         for name in added_nesting
             cleanup_nested_key!(root(attr), name)
         end
-        rethrow(e)
+        rethrow()
     end
     return
 end

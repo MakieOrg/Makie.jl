@@ -39,7 +39,7 @@ and a stage index. The image will be captured within the addressed scene after
 the addressed scene render stage finishes.
 """
 function stage_output(
-        screen::Screen, identifier, buffername = :color;
+        screen::Screen, identifier::Union{Integer, Tuple}, buffername = :color;
         format::Makie.ImageStorageFormat = Makie.JuliaNative
     )
     if !isopen(screen)

@@ -62,7 +62,7 @@ end
 @reference_test "image" begin
     fig = Figure()
     image(fig[1, 1], Makie.logo(), axis = (; aspect = DataAspect()))
-    image(fig[1, 2], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
+    image(fig[2, 1], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
     fig
 end
 
@@ -532,7 +532,7 @@ end
                 markersize = 5scales[j], space = space, markerspace = mspace
             )
             text!(
-                ax, "$space\n$mspace", position = Point2f(xs[i][i], xs[i][j]),
+                ax, Point2f(xs[i][i], xs[i][j]), text = "$space\n$mspace",
                 fontsize = scales[j], space = space, markerspace = mspace,
                 align = (:center, :center), color = :black
             )
@@ -578,7 +578,7 @@ end
                 markersize = 5scales[j], space = space, markerspace = mspace
             )
             text!(
-                ax, "$space\n$mspace", position = Point2f(xs[i][i], xs[i][j]),
+                ax, Point2f(xs[i][i], xs[i][j]), text = "$space\n$mspace",
                 fontsize = scales[j], space = space, markerspace = mspace,
                 align = (:center, :center), color = :black
             )
@@ -638,7 +638,10 @@ end
         img[end, ib] = 255 - v
     end
 
-    kw(p, interpolate) = (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect()), interpolate = interpolate, colormap = [:white, :black])
+    kw(p, interpolate) = merge(
+        (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect(), yreversed = false), interpolate = interpolate, colormap = [:white, :black]),
+        p === image ? (; transpose = false) : (;),
+    )
 
     for (i, p) in enumerate([heatmap, image])
         for (j, interpolate) in enumerate([true, false])
@@ -1780,7 +1783,9 @@ end
     pts = 25RNG.randn(2, 10)
     tri = triangulate(pts; rng = RNG.STABLE_RNG)
     vorn = voronoi(tri, clip = true)
-    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4)
+    ax_kwargs = (xgridcolor = :black, xgridwidth = 2, ygridcolor = :black, ygridwidth = 2)
+    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4, axis = ax_kwargs)
+
 
     # used to be bugged
     points = [(0.0, 1.0), (-1.0, 2.0), (-2.0, -1.0)]
@@ -1788,7 +1793,8 @@ end
     vorn = voronoi(tri)
     voronoiplot(
         fig[1, 2], vorn, show_generators = true, strokewidth = 4,
-        color = [:red, :blue, :green], markercolor = :white, markersize = 20
+        color = [:red, :blue, :green], markercolor = :white, markersize = 20,
+        axis = ax_kwargs
     )
 
     fig
