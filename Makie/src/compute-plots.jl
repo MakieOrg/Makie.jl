@@ -594,9 +594,14 @@ function _filter(f, xs::NamedTuple)
 end
 
 function add_convert_kwargs!(graph, user_kw, P, args)
-    conv_attributes = used_attributes(P, args...)
-    dattr = documented_attributes(P)
-    conv_attr_input = Symbol[]
+    conv_attributes = collect(Symbol, used_attributes(P, args...))
+    return _add_convert_kwargs!(graph, user_kw, P, conv_attributes, documented_attributes(P))
+end
+
+# Nothing here depends on the type of the plot or its arguments, so it is compiled only once.
+Base.@nospecializeinfer @noinline function _add_convert_kwargs!(
+        graph::ComputeGraph, user_kw, @nospecialize(P), conv_attributes::Vector{Symbol}, dattr
+    )
     for key in conv_attributes
         if !haskey(graph.outputs, key)
             default = if haskey(dattr, key)
@@ -609,9 +614,8 @@ function add_convert_kwargs!(graph, user_kw, P, args)
             add_input!(graph, key, default)
             ComputePipeline.set_type!(graph[key], Any)
         end
-        push!(conv_attr_input, key)
     end
-    register_computation!(graph, conv_attr_input, [:convert_kwargs]) do inputs, @nospecialize(changed), @nospecialize(last)
+    register_computation!(graph, conv_attributes, [:convert_kwargs]) do inputs, @nospecialize(changed), @nospecialize(last)
         return (_filter(!isnothing, inputs),)
     end
     ComputePipeline.set_type!(graph[:convert_kwargs], Any)
