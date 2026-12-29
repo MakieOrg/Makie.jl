@@ -67,6 +67,7 @@ include("glwindow.jl")
 include("render_pipeline.jl")
 include("RenderContext.jl")
 include("screen.jl")
+include("scene_groups.jl")
 include("postprocessing.jl") # TODO: move down?
 include("glshaders/visualize_interface.jl")
 include("glshaders/lines.jl")

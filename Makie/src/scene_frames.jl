@@ -7,6 +7,10 @@ function connect_frame_attribute!(scene::Scene, target::Observable, value)
     return target
 end
 
+################################################################################
+### Frame transforms
+################################################################################
+
 frame_translation(v::VecTypes{2}) = Mat3f(1, 0, 0, 0, 1, 0, v[1], v[2], 1)
 
 function frame_rotation(angle::Real, center::VecTypes{2} = Vec2f(0))
@@ -21,9 +25,15 @@ end
 frame_scaling(factor::Real, center::VecTypes{2} = Vec2f(0)) = frame_scaling(Vec2f(factor), center)
 
 function cumulative_frame_transform(scene::Scene)
-    local_transform = scene.frame_transform[]
-    return isroot(scene) ? local_transform : cumulative_frame_transform(parent(scene)) * local_transform
+    transform = scene.frame_transform[]
+    while !isroot(scene)
+        scene = parent(scene)
+        transform = scene.frame_transform[] * transform
+    end
+    return transform
 end
+
+has_identity_frame(scene::Scene) = cumulative_frame_transform(scene) == Mat3f(I)
 
 function viewport_to_figure_px(viewport::Rect2)
     origin = minimum(viewport)
@@ -47,10 +57,9 @@ end
 """
     scene_frame_matrix(scene)
 
-Maps the clip space of `scene` (as if its viewport were the whole render target)
-to the clip space of the root scene, including all frame transforms of `scene`
-and its ancestors. Acting on homogeneous clip coordinates keeps perspective
-projections and depth intact.
+Maps the clip space of `scene` to the clip space of the root scene, including all
+frame transforms of `scene` and its ancestors. Acting on homogeneous clip
+coordinates keeps perspective projections and depth intact.
 """
 function scene_frame_matrix(scene::Scene)
     screen_size = widths(viewport(root(scene))[])
@@ -59,12 +68,22 @@ function scene_frame_matrix(scene::Scene)
     return affine2d_to_clipspace(G)
 end
 
+transform_px(M::Mat3f, p::VecTypes{2}) = Vec2d((M * Vec3f(p[1], p[2], 1))[Vec(1, 2)])
+
+"""
+    figure_px_to_scene_px(scene, position)
+
+Undoes the frame transforms of `scene` and its ancestors, so that the result can
+be compared with `viewport(scene)[]`.
+"""
 function figure_px_to_scene_px(scene::Scene, p::VecTypes{2})
-    q = inv(cumulative_frame_transform(scene)) * Vec3f(p[1], p[2], 1)
-    return Point2f(q[1], q[2])
+    M = cumulative_frame_transform(scene)
+    return M == Mat3f(I) ? Vec2d(p) : transform_px(inv(M), p)
 end
 
-has_identity_frame(scene::Scene) = cumulative_frame_transform(scene) ≈ Mat3f(I)
+################################################################################
+### Clip regions
+################################################################################
 
 """
     AnnularSector(center, radii, angles)
@@ -81,97 +100,115 @@ struct AnnularSector
     AnnularSector(center, radii, angles) = new(Point2f(center), Vec2f(radii), Vec2f(angles))
 end
 
-function triangle_corners(shape)
+to_clip_region(::Nothing, widths) = nothing
+to_clip_region(::Automatic, widths) = Rect2f(Vec2f(0), widths)
+to_clip_region(c::Circle, widths) = AnnularSector(origin(c), (0, radius(c)), (0, 2pi))
+to_clip_region(points::AbstractVector{<:VecTypes{2}}, widths) = Polygon(Point2f.(points))
+to_clip_region(shape, widths) = shape
+
+"""
+    clip_region(scene)
+
+The clip shape of `scene` in viewport-relative pixels, or `nothing` if the scene
+does not clip beyond its ancestors.
+"""
+clip_region(scene::Scene) = to_clip_region(scene.clip[], widths(viewport(scene)[]))
+
+clip_triangles(shapes::MultiPolygon) = reduce(vcat, map(clip_triangles, shapes.polygons); init = Point2f[])
+function clip_triangles(shape)
     mesh = GeometryBasics.triangle_mesh(shape)
     positions = decompose(Point2f, mesh)
     return [positions[i] for face in faces(mesh) for i in face]
 end
 
-function sector_polygon(s::AnnularSector, n = 120)
-    θs = LinRange(s.angles..., n)
-    on_circle(r, θ) = s.center + r * Point2f(cos(θ), sin(θ))
-    outer = on_circle.(s.radii[2], θs)
-    inner = s.radii[1] > 0 ? on_circle.(s.radii[1], reverse(θs)) : [s.center]
-    return Polygon(vcat(outer, inner))
+clip_bounds(r::Rect2) = Rect2d(r)
+clip_bounds(s::AnnularSector) = Rect2d(s.center .- s.radii[2], Vec2d(2 * s.radii[2]))
+clip_bounds(shapes::MultiPolygon) = mapreduce(clip_bounds, union, shapes.polygons)
+clip_bounds(shape) = Rect2d(coordinates(shape))
+
+function in_clip_region(p, s::AnnularSector)
+    offset = p .- s.center
+    s.radii[1] <= norm(offset) <= s.radii[2] || return false
+    θmin, θmax = extrema(s.angles)
+    return mod(atan(offset[2], offset[1]) - θmin, 2pi) <= θmax - θmin
 end
-
-clip_region(::Automatic, widths) = Rect2f(0, 0, widths...)
-clip_region(c::Circle, widths) = AnnularSector(origin(c), (0, radius(c)), (0, 2pi))
-clip_region(shape, widths) = shape
-
-is_analytic_clip(::Union{Rect2, AnnularSector}) = true
-is_analytic_clip(_) = false
-
-clip_shape_corners(r::Rect2, widths) = triangle_corners(Rect2f(r))
-clip_shape_corners(s::AnnularSector, widths) = triangle_corners(sector_polygon(s))
-clip_shape_corners(points::AbstractVector{<:VecTypes{2}}, widths) = triangle_corners(Polygon(Point2f.(points)))
-clip_shape_corners(shapes::MultiPolygon, widths) = reduce(vcat, (triangle_corners(p) for p in shapes.polygons); init = Point2f[])
-clip_shape_corners(shape, widths) = triangle_corners(shape)
-
-clip_bounds(r::Rect2) = Rect2f(r)
-clip_bounds(s::AnnularSector) = Rect2f(s.center .- s.radii[2], Vec2f(2 * s.radii[2]))
-clip_bounds(shape) = Rect2f(coordinates(shape))
-
-"""
-    clip_region(scene)
-
-The clip shape of `scene` in viewport-relative pixels (`nothing` if the scene
-does not clip). `Rect2` and `AnnularSector` regions can be clipped
-analytically (antialiased), other shapes fall back to a polygon mask.
-"""
-function clip_region(scene::Scene)
-    shape = scene.clip[]
-    isnothing(shape) && return nothing
-    return clip_region(shape, widths(viewport(scene)[]))
-end
-
-to_scene_ndc(points, widths) = map(p -> Point2f(2 .* p ./ widths .- 1), points)
-
-"""
-    clip_triangles(region, scene)::Vector{Point2f}
-
-Triangle corners covering `region` in the scene's clip space, for a polygon mask.
-"""
-function clip_triangles(region, scene::Scene)
-    w = widths(viewport(scene)[])
-    any(iszero, w) && return Point2f[]
-    return to_scene_ndc(clip_shape_corners(region, w), w)
-end
-
-"""
-    clip_cover_triangles(region, scene; pad)
-
-Triangles in the scene's clip space covering the bounds of `region`, grown by
-`pad` pixels so antialiased edges are rasterized on both sides.
-"""
-function clip_cover_triangles(region, scene::Scene; pad = 2)
-    w = widths(viewport(scene)[])
-    any(iszero, w) && return Point2f[]
-    bounds = clip_bounds(region)
-    return to_scene_ndc(triangle_corners(Rect2f(minimum(bounds) .- pad, widths(bounds) .+ 2pad)), w)
-end
-
-zorder(scene::Scene) = scene.zorder[]
-zorder(plot::AbstractPlot) = haskey(plot.attributes, :zorder) ? Float32(plot.zorder[]) : 0.0f0
-
-"""
-    render_order(scene)
-
-Plots and child scenes of `scene` in the order they should be drawn: insertion
-order, stably sorted by `zorder`. A scene is a stacking context, so the `zorder`
-of its descendants never reorders them relative to the scene's siblings.
-"""
-function render_order(scene::Scene)
-    members = Base.IdSet{Any}(scene.plots)
-    union!(members, scene.children)
-    items = Union{AbstractPlot, Scene}[x for x in scene.draw_order if x in members]
-    listed = Base.IdSet{Any}(items)
-    for x in Iterators.flatten((scene.plots, scene.children))
-        x in listed || push!(items, x)
+in_clip_region(p, r::Rect2) = p in r
+function in_clip_region(p, shape)
+    corners = clip_triangles(shape)
+    return any(1:3:length(corners)) do i
+        return Point2f(p) in Triangle(corners[i], corners[i + 1], corners[i + 2])
     end
-    return sort!(items; by = zorder, alg = Base.Sort.DEFAULT_STABLE)
 end
 
-function render_order(plot::AbstractPlot)
-    return sort(plot.plots; by = zorder, alg = Base.Sort.DEFAULT_STABLE)
+function rounded_out(rect::Rect2, padding = 0)
+    mini = floor.(Int, minimum(rect)) .- padding
+    maxi = ceil.(Int, maximum(rect)) .+ padding
+    return Rect2i(mini, maxi .- mini)
 end
+
+function bounds_in_figure_px(scene::Scene, bounds::Rect2, padding = 0)
+    M = cumulative_frame_transform(scene)
+    in_viewport = Rect2d(minimum(bounds) .+ minimum(viewport(scene)[]), widths(bounds))
+    M == Mat3f(I) && return rounded_out(in_viewport, padding)
+    corners = map(p -> Point2d(transform_px(M, p)), coordinates(in_viewport))
+    return rounded_out(Rect2d(corners), 1)
+end
+
+function viewport_bounds_in_figure_px(scene::Scene)
+    area = viewport(scene)[]
+    (has_identity_frame(scene) || any(<(0), widths(area))) && return area
+    return bounds_in_figure_px(scene, Rect2d(Vec2d(0), widths(area)))
+end
+
+function clip_bounds_in_figure_px(scene::Scene)::Rect2i
+    scene.clip[] === automatic && return viewport_bounds_in_figure_px(scene)
+    region = clip_region(scene)
+    isnothing(region) && return viewport(root(scene))[]
+    antialiasing_padding = region isa Rect2 ? 0 : 1
+    return bounds_in_figure_px(scene, clip_bounds(region), antialiasing_padding)
+end
+
+function is_inside_clip_regions(scene::Scene, position)
+    while true
+        region = clip_region(scene)
+        in_viewport = figure_px_to_scene_px(scene, position) .- minimum(viewport(scene)[])
+        isnothing(region) || in_clip_region(in_viewport, region) || return false
+        isroot(scene) && return true
+        scene = parent(scene)
+    end
+    return
+end
+
+################################################################################
+### Rendering decisions
+################################################################################
+
+"""
+    stays_in_viewport(scene)
+
+Whether everything visible of `scene` is inside its untransformed viewport.
+"""
+function stays_in_viewport(scene::Scene)
+    has_identity_frame(scene) || return false
+    scene.clip[] === automatic && return true
+    clip, area = effective_clip(scene), viewport(scene)[]
+    return all(minimum(clip) .>= minimum(area)) && all(maximum(clip) .<= maximum(area))
+end
+
+"""
+    clips_to_bounds(scene)
+
+Whether `effective_clip` describes the clip region of `scene` exactly.
+"""
+function clips_to_bounds(scene::Scene)
+    region = clip_region(scene)
+    return isnothing(region) || (region isa Rect2 && region == rounded_out(region) && has_identity_frame(scene))
+end
+
+"""
+    needs_group(scene)
+
+Whether `scene` and its descendants have to be blended into the image as a group,
+because of their `alpha` or a clip region that is not a pixel rectangle.
+"""
+needs_group(scene::Scene) = scene.alpha[] < 1 || !clips_to_bounds(scene)

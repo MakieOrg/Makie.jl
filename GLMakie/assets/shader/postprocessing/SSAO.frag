@@ -8,6 +8,7 @@ uniform vec3 kernel[{{N_samples}}];
 uniform vec2 noise_scale;
 uniform mat4 projection;
 uniform vec4 scene_viewport;
+uniform mat2 ndc_to_uv;
 
 // bias/epsilon for depth check
 uniform float bias;
@@ -40,7 +41,7 @@ void main(void)
 
             vec4 sample_clip = projection * vec4(view_pos + sample_view_offset, 1.0);
             vec2 offset = sample_clip.xy / sample_clip.w - view_clip.xy / view_clip.w;
-            vec2 sample_uv = frag_uv + 0.5 * offset * scene_viewport.zw;
+            vec2 sample_uv = frag_uv + ndc_to_uv * offset;
             if (any(lessThan(sample_uv, scene_viewport.xy)) ||
                 any(greaterThanEqual(sample_uv, scene_viewport.xy + scene_viewport.zw))) continue;
             if (texture(normal_buffer, sample_uv).xyz == vec3(0)) continue;

@@ -119,7 +119,8 @@ function initialize_block!(m::Menu; default = 1)
     menuvisible = lift(&, blockscene, m.is_open, blockscene.visible)
     m.menuscene = menuscene = Scene(
         blockscene.parent, scenearea, camera = campixel!,
-        clear = true, zindex = MENU_ZINDEX, visible = menuvisible
+        clear = true, zindex = MENU_ZINDEX, visible = menuvisible,
+        frame_transform = blockscene.frame_transform, alpha = blockscene.alpha
     )
 
     onany(blockscene, scenearea, listheight) do area, listheight

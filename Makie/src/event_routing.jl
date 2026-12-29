@@ -9,7 +9,7 @@ find_topmost_cover(scene::Scene, mp) = find_topmost_cover(scene, Vec(mp))
 
 function find_topmost_cover(scene::Scene, mp::Vec)
     scene.visible[] || return nothing
-    mp in scene.viewport[] || return nothing
+    figure_px_to_scene_px(scene, mp) in scene.viewport[] || return nothing
     for child in Iterators.reverse(scene.children)
         cover = find_topmost_cover(child, mp)
         isnothing(cover) || return cover
@@ -55,9 +55,10 @@ ancestors. Pass `clip = false` to check the scene's full viewport. Use
 is_mouseinside(x; clip::Bool = true) = is_mouseinside(get_scene(x); clip)
 function is_mouseinside(scene::Scene; clip::Bool = true)
     position = Vec(events(scene).mouseposition[])
-    clip || return position in viewport(scene)[]
+    figure_px_to_scene_px(scene, position) in viewport(scene)[] || return false
+    clip || return true
     rect = effective_clip(scene)
-    return all(>(0), widths(rect)) && position in rect
+    return all(>(0), widths(rect)) && position in rect && is_inside_clip_regions(scene, position)
 end
 
 """

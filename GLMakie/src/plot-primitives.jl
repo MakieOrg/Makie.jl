@@ -221,6 +221,8 @@ function construct_robj(constructor!, screen, scene, attr, args, uniforms, input
         :fxaa => attr[:fxaa][],
         :overdraw => attr[:overdraw][],
         :num_clip_planes => 0, # default for in-shader resolution of clip planes
+        :scene_frame => Mat4f(I),
+        :device_to_figure_px => Mat3f(I),
         :oit_scale => 1000.0f0, # set/updated during plot rendering
         :zindex => args.gl_zindex,
     )

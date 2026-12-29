@@ -627,7 +627,7 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
     # (identical to the default at the window origin, but correct when the block
     # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
-    b.blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][])
+    b.blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][], clip = nothing)
     campixel!(b.blockscene; absolute = true)
 
     if has_forwarded_layout(T)

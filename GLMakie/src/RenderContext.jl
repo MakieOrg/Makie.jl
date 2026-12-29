@@ -76,6 +76,15 @@ end
 
 Base.isempty(ctx::RenderContext) = isempty(ctx.scenes)
 
+function track_scene_attributes!(screen, scene)
+    return onany(
+        (args...) -> screen.requires_update = true,
+        scene,
+        scene.visible, scene.backgroundcolor, scene.clear,
+        scene.frame_transform, scene.clip, scene.alpha,
+    )
+end
+
 """
     recreate!(render_context, root_scene)
 
@@ -94,11 +103,7 @@ function recreate!(ctx::RenderContext, screen, root::Scene)
         idx = length(ctx.scenes) + 1
         ctx.scene_to_gl_scene[objectid(scene)] = idx
 
-        obsfuncs = onany(
-            (args...) -> screen.requires_update = true,
-            scene,
-            scene.visible, scene.backgroundcolor, scene.clear,
-        )
+        obsfuncs = track_scene_attributes!(screen, scene)
 
         render_plan = GLRenderPlan(screen, scene.render_graph)
         gl_scene = GLScene(scene, obsfuncs, render_plan)
@@ -126,11 +131,7 @@ function Makie.insert_scene!(ctx::RenderContext, screen, scene)
     # as it was.
     render_plan = GLRenderPlan(screen, scene.render_graph)
 
-    obsfuncs = onany(
-        (args...) -> screen.requires_update = true,
-        scene,
-        scene.visible, scene.backgroundcolor, scene.clear,
-    )
+    obsfuncs = track_scene_attributes!(screen, scene)
 
     # Find index of previous GLScene
     prev_idx = ctx.scene_to_gl_scene[objectid(previous)]

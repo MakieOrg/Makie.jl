@@ -254,3 +254,32 @@ Scene(root, viewport = Rect2i(175, 25, 100, 150), backgroundcolor = :navy, zinde
 
 root
 ```
+
+### Scene groups
+
+In GLMakie, `alpha`, `clip` and `frame_transform` act on a scene together with all its child scenes.
+They do not change the render order described above.
+
+- `alpha` blends the finished group with whatever is behind it, so that plots within the group don't show through each other.
+- `clip` restricts the group to the `viewport` (`automatic`), to the ancestors' clip regions only (`nothing`), or to a shape in viewport-relative pixels (`Rect2`, `Circle`, `Makie.AnnularSector` or a polygon).
+- `frame_transform` is a 2D affine transform in figure pixels.
+
+```@figure backend=GLMakie
+root = Scene(backgroundcolor = :white, clear = true, size = (450, 200), camera = campixel!)
+lines!(root, [0, 450], [100, 100], color = :black, linewidth = 10)
+
+settings = [
+    (; alpha = 0.5),
+    (; clip = Circle(Point2f(65, 65), 60)),
+    (; frame_transform = Makie.frame_rotation(pi / 8, Point2f(375, 100))),
+]
+for (i, kwargs) in enumerate(settings)
+    child = Scene(
+        root; viewport = Rect2i(150i - 140, 35, 130, 130), camera = campixel!,
+        clear = true, backgroundcolor = :lightblue, kwargs...
+    )
+    scatter!(child, [45, 85], [65, 65], color = [:orange, :darkred], markersize = 70)
+end
+
+root
+```

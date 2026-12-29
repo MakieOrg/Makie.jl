@@ -33,8 +33,9 @@ function initialize_block!(po::PolarAxis; palette = nothing)
     map!(to_color, po.scene, po.scene.backgroundcolor, po.backgroundcolor)
 
     po.overlay = Scene(
-        po.scene, scenearea, clear = false, backgroundcolor = :transparent,
+        po.blockscene, scenearea, clear = false, backgroundcolor = :transparent,
         transformation = Transformation(po.scene, transform_func = identity),
+        clip = nothing,
     )
 
     if !isnothing(palette)
@@ -597,6 +598,14 @@ function _polar_clip_polygon(
 end
 
 
+function polar_clip_shape(rlims, thetalims, r0, dir, theta_0, projectionview, viewport_widths)
+    to_px(p) = Point2f(((projectionview * Vec4f(p[1], p[2], 0, 1))[Vec(1, 2)] .+ 1) ./ 2 .* viewport_widths)
+    center = to_px(Point2f(0))
+    rmax_px = norm(to_px(Point2f(1, 0)) - center)
+    rmin_px = rmax_px * (rlims[1] - r0) / (rlims[2] - r0)
+    return AnnularSector(center, (rmin_px, rmax_px), dir .* (thetalims .+ theta_0))
+end
+
 function _tick_angle(theta_0, dir, ps, mirror)
     return dir * (last.(ps) .+ (theta_0 + ifelse(mirror, -pi, 0)))
 end
@@ -810,6 +819,15 @@ function draw_axis!(po::PolarAxis)
 
     # Clipping
 
+    surrounding_color = map(po.blockscene, po.clipcolor, po.backgroundcolor) do cc, bgc
+        return to_color(cc === automatic ? bgc : cc)
+    end
+    surrounding_plot = poly!(
+        po.blockscene, po.scene.viewport,
+        color = surrounding_color, visible = po.clip, fxaa = false, shading = NoShading, inspectable = false
+    )
+    translate!(surrounding_plot, 0, 0, -100)
+
     # create large square with r=1 circle sector cutout
     # only regenerate if circle sector angle changes
     thetadiff = map(lims -> abs(lims[2] - lims[1]), po.blockscene, po.target_thetalims, ignore_equal_values = true)
@@ -820,7 +838,7 @@ function draw_axis!(po::PolarAxis)
         po.overlay,
         outer_clip,
         color = clipcolor,
-        visible = po.clip,
+        visible = false,
         fxaa = false,
         transformation = Transformation(), # no polar transform for this
         shading = NoShading
@@ -842,7 +860,7 @@ function draw_axis!(po::PolarAxis)
         po.overlay,
         inner_clip,
         color = clipcolor,
-        visible = po.clip,
+        visible = false,
         fxaa = false,
         transformation = Transformation(),
         shading = NoShading
@@ -861,6 +879,15 @@ function draw_axis!(po::PolarAxis)
     end
 
     notify(po.target_r0)
+
+    onany(
+        po.blockscene, po.clip, po.target_rlims, po.target_thetalims, po.target_r0,
+        po.direction, po.target_theta_0,
+        po.overlay.camera.projectionview, po.overlay.viewport; update = true
+    ) do clip, rlims, thetalims, r0, dir, theta_0, pv, area
+        po.scene.clip[] = clip ? polar_clip_shape(rlims, thetalims, r0, dir, theta_0, pv, widths(area)) : automatic
+        return
+    end
 
     # spine traces circle sector - inner circle
     spine_points = map(
