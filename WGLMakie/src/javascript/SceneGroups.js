@@ -109,12 +109,6 @@ export function has_visible_ancestors(scene) {
     return !parent || (parent.visible.value && has_visible_ancestors(parent));
 }
 
-// Bounding box of the scene's viewport, limited to what is visible of the scene
-function visible_viewport({ frame, area, clip }) {
-    const padding = frame.equals(IDENTITY) ? 0 : 1;
-    return intersect_rects(bounds_in_figure(frame, area, [0, 0, area[2], area[3]], padding), clip);
-}
-
 /***********************************************************************************
  * Hit testing
  */
@@ -223,16 +217,8 @@ export function render_placed_scene(scene, placement, picking) {
     set_clear_color(scene, picking);
     renderer.autoClear = false;
 
-    if (scene.clearscene.value) {
-        // Content can leave the viewport of an unclipped scene, the background does not
-        const background_area = visible_viewport(placement);
-        if (!is_empty_rect(background_area)) {
-            set_scissor(screen, background_area);
-            renderer.clear(true, false, false);
-        }
-    }
     set_scissor(screen, placement.clip);
-    renderer.clearDepth();
+    renderer.clear(scene.clearscene.value, true, false);
     renderer.render(scene, camera);
 }
 
@@ -256,10 +242,11 @@ precision highp int;
 #define CLIP_MASK ${CLIP_KINDS.mask}
 
 uniform sampler2D backdrop;
-uniform sampler2D group;
 uniform sampler2D mask;
 uniform float alpha;
 uniform bool picking;
+uniform bool fade_group;
+uniform ivec2 backdrop_origin;
 
 // clip_frame maps gl_FragCoord to viewport-relative pixels of the clipped scene
 // clip_shape: rect -> (center, half widths), sector -> (center, rmin, rmax)
@@ -302,17 +289,15 @@ float clip_coverage() {
 }
 
 void main() {
-    ivec2 px = ivec2(gl_FragCoord.xy);
     float coverage = clip_coverage();
-    if (picking) {
-        if (coverage >= 0.5) discard;
-        fragment_color = texelFetch(backdrop, px, 0);
+    float opacity = picking ? step(0.5, coverage) : alpha * coverage;
+    if (opacity >= 1.0) discard;
+    if (fade_group) {
+        fragment_color = vec4(opacity);
         return;
     }
-    float opacity = alpha * coverage;
-    if (opacity >= 1.0) discard;
-    // the canvas has premultiplied alpha, so all channels interpolate linearly
-    fragment_color = mix(texelFetch(backdrop, px, 0), texelFetch(group, px, 0), opacity);
+    vec4 backdrop_color = texelFetch(backdrop, ivec2(gl_FragCoord.xy) - backdrop_origin, 0);
+    fragment_color = picking ? backdrop_color : (1.0 - opacity) * backdrop_color;
 }`;
 
 const MASK_VERTEX_SHADER = `
@@ -353,10 +338,11 @@ function overlay_mesh(positions, item_size, uniforms, vertexShader, fragmentShad
 function create_close_pass() {
     const uniforms = {
         backdrop: new THREE.Uniform(null),
-        group: new THREE.Uniform(null),
         mask: new THREE.Uniform(null),
         alpha: new THREE.Uniform(1),
         picking: new THREE.Uniform(false),
+        fade_group: new THREE.Uniform(false),
+        backdrop_origin: new THREE.Uniform(new THREE.Vector2()),
         clip_kind: new THREE.Uniform(CLIP_KINDS.none),
         clip_frame: new THREE.Uniform(new THREE.Matrix3()),
         clip_shape: new THREE.Uniform(new THREE.Vector4()),
@@ -400,20 +386,37 @@ export class SceneGroupCompositor {
         this.depth = 0;
     }
 
-    copy_image(name, picking) {
-        const { renderer, canvas } = this.screen;
-        const key = `${name} ${picking ? "picking" : "color"}`;
+    is_reusable(texture, width, height) {
+        const { canvas } = this.screen;
+        const image = texture?.image;
+        const is_large_enough = image?.width >= width && image?.height >= height;
+        return is_large_enough && image.width <= canvas.width && image.height <= canvas.height;
+    }
+
+    device_area(rect) {
+        const { canvas, px_per_unit } = this.screen;
+        const [x, y, w, h] = rect.map((v) => v * px_per_unit);
+        const left = Math.max(0, Math.floor(x));
+        const bottom = Math.max(0, Math.floor(y));
+        const right = Math.min(canvas.width, Math.ceil(x + w));
+        const top = Math.min(canvas.height, Math.ceil(y + h));
+        return [left, bottom, Math.max(1, right - left), Math.max(1, top - bottom)];
+    }
+
+    copy_image([x, y, width, height], picking) {
+        const { renderer } = this.screen;
+        const key = `${this.depth} ${picking ? "picking" : "color"}`;
         let texture = this.textures.get(key);
-        if (!texture || texture.image.width != canvas.width || texture.image.height != canvas.height) {
+        if (!this.is_reusable(texture, width, height)) {
             texture?.dispose();
-            texture = new THREE.FramebufferTexture(canvas.width, canvas.height);
+            texture = new THREE.FramebufferTexture(width, height);
             texture.type = picking ? THREE.FloatType : THREE.UnsignedByteType;
             this.textures.set(key, texture);
         }
         // three.js copies into the active texture unit, but only activates unit 0 if
         // `texture` isn't bound to it yet
         renderer.state.activeTexture(renderer.getContext().TEXTURE0);
-        renderer.copyFramebufferToTexture(texture);
+        renderer.copyFramebufferToTexture(texture, new THREE.Vector2(x, y));
         return texture;
     }
 
@@ -422,20 +425,21 @@ export class SceneGroupCompositor {
     }
 
     open_group(scene, placement, picking) {
-        const backdrop = this.copy_image(this.depth, picking);
+        const area = this.device_area(placement.clip);
+        const backdrop = this.copy_image(area, picking);
         this.depth += 1;
-        return { scene, placement, picking, backdrop };
+        return { scene, placement, picking, backdrop, origin: area.slice(0, 2) };
     }
 
-    close_group({ scene, placement, picking, backdrop }) {
+    close_group({ scene, placement, picking, backdrop, origin }) {
         this.depth -= 1;
         this.close_pass ??= create_close_pass();
-        const { renderer, camera, px_per_unit } = this.screen;
+        const { renderer, px_per_unit } = this.screen;
         const { uniforms } = this.close_pass;
         const region = placement.clips_exactly ? { kind: "none" } : placement.region;
 
         uniforms.backdrop.value = backdrop;
-        uniforms.group.value = picking ? backdrop : this.copy_image("group", picking);
+        uniforms.backdrop_origin.value.fromArray(origin);
         uniforms.mask.value = region.kind === "mask" ? this.render_mask(scene, placement) : backdrop;
         uniforms.alpha.value = scene.alpha.value;
         uniforms.picking.value = picking;
@@ -457,7 +461,22 @@ export class SceneGroupCompositor {
         set_viewport(this.screen, figure_area(scene));
         set_scissor(this.screen, placement.clip);
         renderer.autoClear = false;
-        renderer.render(this.close_pass.scene, camera);
+        if (picking) {
+            this.draw_close_pass(false, THREE.NoBlending);
+        } else {
+            // the canvas has premultiplied alpha, so all channels interpolate linearly
+            this.draw_close_pass(true, THREE.CustomBlending, THREE.ZeroFactor, THREE.SrcAlphaFactor);
+            this.draw_close_pass(false, THREE.CustomBlending, THREE.OneFactor, THREE.OneFactor);
+        }
+    }
+
+    draw_close_pass(fade_group, blending, blendSrc = THREE.OneFactor, blendDst = THREE.ZeroFactor) {
+        const { renderer, camera } = this.screen;
+        const { scene, mesh, uniforms } = this.close_pass;
+        uniforms.fade_group.value = fade_group;
+        Object.assign(mesh.material, { blending, blendSrc, blendDst });
+        mesh.material.uniformsNeedUpdate = true;
+        renderer.render(scene, camera);
     }
 
     render_mask(scene, { frame, area, region }) {

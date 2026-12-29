@@ -2,11 +2,12 @@
 
 #define PI 3.141592653589793
 #define CLIP_NONE 0
-#define CLIP_ALL 1
-#define CLIP_RECT 2
+#define CLIP_RECT 1
+#define CLIP_MASK 3
 
 uniform sampler2D backdrop_color;
 uniform usampler2D backdrop_objectid;
+uniform sampler2DMS clip_mask;
 uniform float alpha;
 uniform bool restore_objectid;
 
@@ -43,9 +44,16 @@ float annular_sector_sdf(vec2 p) {
     return d;
 }
 
+float mask_coverage() {
+    float sum = 0.0;
+    for (int i = 0; i < {{MASK_SAMPLES}}; i++)
+        sum += texelFetch(clip_mask, ivec2(gl_FragCoord.xy), i).r;
+    return sum / {{MASK_SAMPLES}};
+}
+
 float clip_coverage() {
     if (clip_kind == CLIP_NONE) return 1.0;
-    if (clip_kind == CLIP_ALL) return 0.0;
+    if (clip_kind == CLIP_MASK) return mask_coverage();
     vec2 p = (clip_frame * vec3(gl_FragCoord.xy, 1.0)).xy;
     float d = clip_kind == CLIP_RECT ? rect_sdf(p) : annular_sector_sdf(p);
     return clamp(0.5 - d * clip_params.z, 0.0, 1.0);

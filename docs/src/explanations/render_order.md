@@ -262,6 +262,7 @@ They do not change the render order described above.
 
 - `alpha` blends the finished group with whatever is behind it, so that plots within the group don't show through each other.
 - `clip` restricts the group to the `viewport` (`automatic`), to the ancestors' clip regions only (`nothing`), or to a shape in viewport-relative pixels (`Rect2`, `Circle`, `Makie.AnnularSector` or a polygon).
+  If the scene has `clear = true`, its background fills this whole region.
 - `frame_transform` is a 2D affine transform in figure pixels.
 
 ```@figure

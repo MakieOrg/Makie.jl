@@ -156,10 +156,10 @@ function draw_background(screen::Screen, scene::Scene, root_h)
     if scene.clear[]
         bg = scene.backgroundcolor[]
         Cairo.set_source_rgba(cr, red(bg), green(bg), blue(bg), alpha(bg))
-        r = viewport(scene)[]
+        area = drawable_area(scene)
         # Makie has (0,0) at bottom left, Cairo at top left. Makie extends up,
         # Cairo down. Negative height breaks other backgrounds
-        x, y = origin(r); w, h = widths(r)
+        x, y = minimum(viewport(scene)[]) .+ minimum(area); w, h = widths(area)
         Cairo.rectangle(cr, x, root_h - y - h, w, h) # background
         fill(cr)
     end

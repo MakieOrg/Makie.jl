@@ -28,29 +28,39 @@ struct SceneGroupCompositor
     context::GLAbstraction.GLContext
     shader_cache::GLAbstraction.ShaderCache
     robjs::Vector{RenderObject} # created with the first group
+    masks::Vector{GLFramebuffer} # created with the first group
     backdrops::Vector{Backdrop}
     open_groups::Vector{SceneGroup}
 end
 
 function SceneGroupCompositor(screen)
     return SceneGroupCompositor(
-        screen.glscreen, screen.shader_cache, RenderObject[], Backdrop[], SceneGroup[]
+        screen.glscreen, screen.shader_cache, RenderObject[], GLFramebuffer[], Backdrop[], SceneGroup[]
     )
 end
 
 function destroy!(compositor::SceneGroupCompositor)
-    foreach(robj -> destroy!(robj, backdrop_ids(compositor)), compositor.robjs)
+    foreach(robj -> destroy!(robj, texture_ids(compositor)), compositor.robjs)
+    for framebuffer in compositor.masks
+        foreach(GLAbstraction.free, framebuffer.buffers)
+        GLAbstraction.free(framebuffer)
+    end
     for backdrop in compositor.backdrops
         GLAbstraction.free(backdrop.color)
         GLAbstraction.free(backdrop.objectid)
     end
     empty!(compositor.robjs)
+    empty!(compositor.masks)
     empty!(compositor.backdrops)
     empty!(compositor.open_groups)
     return
 end
 
-backdrop_ids(compositor) = [tex.id for b in compositor.backdrops for tex in (b.color, b.objectid)]
+function texture_ids(compositor)
+    backdrop_ids = [tex.id for b in compositor.backdrops for tex in (b.color, b.objectid)]
+    mask_ids = [tex.id for framebuffer in compositor.masks for tex in framebuffer.buffers]
+    return [backdrop_ids; mask_ids]
+end
 
 function Base.resize!(compositor::SceneGroupCompositor, w, h)
     (w > 0 && h > 0) || return
@@ -72,12 +82,20 @@ function backdrop!(compositor::SceneGroupCompositor, depth, framebuffer_size)
     return compositor.backdrops[depth]
 end
 
+function multisampled_mask(context)
+    framebuffer = GLFramebuffer(context, (1, 1))
+    GLAbstraction.attach_colorbuffer(framebuffer, :coverage, Texture(context, N0f8, (1, 1); samples = MASK_SAMPLES))
+    return framebuffer
+end
+
 function composite_robjs!(compositor::SceneGroupCompositor)
     isempty(compositor.robjs) || return compositor.robjs
+    push!(compositor.masks, multisampled_mask(compositor.context))
     restore = LazyShader(
         compositor.shader_cache,
         loadshader("postprocessing/fullscreen.vert"),
-        loadshader("scene_groups/restore_backdrop.frag")
+        loadshader("scene_groups/restore_backdrop.frag");
+        view = Dict("MASK_SAMPLES" => "$MASK_SAMPLES")
     )
     mask = LazyShader(
         compositor.shader_cache,
@@ -86,6 +104,7 @@ function composite_robjs!(compositor::SceneGroupCompositor)
     )
     restore_data = Dict{Symbol, Any}(
         :backdrop_color => nothing, :backdrop_objectid => nothing,
+        :clip_mask => only(only(compositor.masks).buffers),
         :alpha => 1.0f0, :restore_objectid => false, :clip_kind => CLIP_NONE,
         :clip_frame => Mat3f(I), :clip_shape => Vec4f(0), :clip_params => Vec4f(0),
         :indices => 3, :gl_primitive => GL_TRIANGLES,
@@ -108,9 +127,11 @@ end
 
 # These match restore_backdrop.frag
 const CLIP_NONE = Int32(0)
-const CLIP_ALL = Int32(1)
-const CLIP_RECT = Int32(2)
-const CLIP_SECTOR = Int32(3)
+const CLIP_RECT = Int32(1)
+const CLIP_SECTOR = Int32(2)
+const CLIP_MASK = Int32(3)
+
+const MASK_SAMPLES = 4
 
 const FULL_CIRCLE_HALF_ANGLE = Float32(pi) + 1.0f0
 
@@ -197,7 +218,6 @@ function close_group!(compositor::SceneGroupCompositor, framebuffer)
     restore[:backdrop_objectid] = backdrop.objectid
     restore[:alpha] = group.scene.alpha[]
 
-    set_draw_buffers(framebuffer)
     glViewport(0, 0, size(framebuffer)...)
     glScissor(group.area...)
     glDisable(GL_DEPTH_TEST)
@@ -207,13 +227,14 @@ function close_group!(compositor::SceneGroupCompositor, framebuffer)
     region = Makie.clip_region(group.scene)
     if Makie.clips_to_bounds(group.scene)
         restore[:clip_kind] = CLIP_NONE
-        restore_backdrop!(restore)
     elseif is_analytic_clip(region)
         set_clip_uniforms!(restore, group, region)
-        restore_backdrop!(restore)
     else
-        restore_around_mask!(restore, mask, group, region)
+        restore[:clip_kind] = CLIP_MASK
+        render_mask!(only(compositor.masks), mask, group, region, size(framebuffer))
     end
+    set_draw_buffers(framebuffer)
+    restore_backdrop!(restore)
 
     glDepthMask(GL_TRUE)
     pop!(compositor.open_groups)
@@ -238,28 +259,19 @@ function restore_backdrop!(robj::RenderObject)
     return
 end
 
-function restore_around_mask!(restore, mask, group::SceneGroup, region)
+function render_mask!(framebuffer, robj, group::SceneGroup, region, framebuffer_size)
     corners = Makie.clip_triangles(region)
     area_widths = widths(viewport(group.scene)[])
-    GLAbstraction.update!(mask.buffers[:position], map(p -> Point2f(2 .* p ./ area_widths .- 1), corners))
-    mask.indices = length(corners)
-    mask[:scene_frame] = Makie.scene_frame_matrix(group.scene)
 
-    glEnable(GL_STENCIL_TEST)
-    glClearStencil(0)
-    glClear(GL_STENCIL_BUFFER_BIT)
-    glStencilFunc(GL_ALWAYS, 1, 0xff)
-    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE)
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
-    isempty(corners) || render(mask)
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+    resize!(framebuffer, framebuffer_size)
+    set_draw_buffers(framebuffer)
+    glClearBufferfv(GL_COLOR, 0, Ref((0.0f0, 0.0f0, 0.0f0, 0.0f0)))
+    isempty(corners) && return
 
-    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP)
-    for (stencil_value, clip_kind) in ((0, CLIP_ALL), (1, CLIP_NONE))
-        glStencilFunc(GL_EQUAL, stencil_value, 0xff)
-        restore[:clip_kind] = clip_kind
-        restore_backdrop!(restore)
-    end
-    glDisable(GL_STENCIL_TEST)
+    GLAbstraction.update!(robj.buffers[:position], map(p -> Point2f(2 .* p ./ area_widths .- 1), corners))
+    robj.indices = length(corners)
+    robj[:scene_frame] = Makie.scene_frame_matrix(group.scene)
+    glDisablei(GL_BLEND, 0)
+    render(robj)
     return
 end

@@ -345,12 +345,6 @@ function run_stage(screen, framebuffer, glscene, stage::ClearStage, parent)
     # Only clear color buffers if the scene is set to clear
     scene = glscene.scene
     if scene.clear[]
-        if isnothing(scene.clip[])
-            # unclipped content can leave the viewport, the background does not
-            visible_viewport = intersect(Makie.effective_clip(scene), Makie.viewport_bounds_in_figure_px(scene))
-            all(>(0), widths(visible_viewport)) || return
-            glScissor(pixel_rect(visible_viewport, screen.px_per_unit[])...)
-        end
         # clear color buffer to backgroundcolor
         c = scene.backgroundcolor[]
         glClearBufferfv(GL_COLOR, 0, Ref((red(c), green(c), blue(c), alpha(c))))

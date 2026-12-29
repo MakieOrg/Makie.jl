@@ -33,7 +33,13 @@ function cumulative_frame_transform(scene::Scene)
     return transform
 end
 
-has_identity_frame(scene::Scene) = cumulative_frame_transform(scene) == Mat3f(I)
+function has_identity_frame(scene::Scene)
+    while scene.frame_transform[] == Mat3f(I)
+        isroot(scene) && return true
+        scene = parent(scene)
+    end
+    return false
+end
 
 function viewport_to_figure_px(viewport::Rect2)
     origin = minimum(viewport)
@@ -201,6 +207,7 @@ end
 Whether `effective_clip` describes the clip region of `scene` exactly.
 """
 function clips_to_bounds(scene::Scene)
+    scene.clip[] === automatic && return has_identity_frame(scene)
     region = clip_region(scene)
     return isnothing(region) || (region isa Rect2 && region == rounded_out(region) && has_identity_frame(scene))
 end

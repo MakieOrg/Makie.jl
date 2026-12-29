@@ -128,7 +128,24 @@ end
         img = render(root)
         @test pixel(img, 50, 50) == Makie.RGBf(0, 0, 1)
         @test pixel(img, 80, 50) == Makie.RGBf(1, 0, 0)
-        @test pixel(img, 10, 50) == Makie.RGBf(1, 1, 1)
+        @test pixel(img, 10, 50) == Makie.RGBf(0, 0, 1)
+    end
+
+    @testset "unclipped background" begin
+        root = white_root()
+        pane = Scene(root; camera = campixel!, viewport = Rect2i(0, 0, 50, 100))
+        rotation = Makie.frame_rotation(pi / 4, Point2f(50, 50))
+        Scene(pane; viewport = Rect2i(20, 20, 5, 5), clear = true, backgroundcolor = :blue, clip = nothing, frame_transform = rotation)
+        img = render(root)
+        @test all(==(Makie.RGBf(0, 0, 1)), [pixel(img, x, y) for x in (1, 25, 50), y in (1, 50, 100)])
+        @test pixel(img, 51, 50) == Makie.RGBf(1, 1, 1)
+    end
+
+    @testset "smooth polygon clip edges" begin
+        root = white_root()
+        triangle = Point2f[(0, 0), (100, 0), (0, 100)]
+        Scene(root; clear = true, backgroundcolor = :black, clip = triangle)
+        @test isapprox(pixel(render(root), 50, 51), Makie.RGBf(0.5, 0.5, 0.5); atol = 0.1)
     end
 
     @testset "PolarAxis surroundings" begin
