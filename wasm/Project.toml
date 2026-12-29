@@ -12,3 +12,6 @@ WhiskHost = "552f67b8-82bb-458d-9da7-509f644d7092"
 ComputePipeline = {path = "../ComputePipeline"}
 Makie = {path = "../Makie"}
 WhiskHost = {url = "https://github.com/jkrumbiegel/Whisk.jl", rev = "jk/wasm-trim", subdir = "lib/WhiskHost"}
+
+[preferences.Makie]
+precompile_workload = false
