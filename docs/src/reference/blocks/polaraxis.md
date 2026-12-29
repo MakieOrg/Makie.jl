@@ -245,13 +245,10 @@ used by `Axis`.
 
 ### Plotting outside a PolarAxis
 
-Currently there are two poly plots outside the area of the `PolarAxis`
-which clip the content to the relevant area. If you want to draw outside the
-clip limiting the polar axis but still within it's scene area, you need
-to translate those plots to a z range between `9000` and `10_000` or disable
-clipping via the `clip` attribute.
+Plots are clipped to the circle sector shown by the `PolarAxis`.
+If you want to draw outside of it but still within the scene area, you need to disable clipping via the `clip` attribute.
 
-For reference, the z values used by `PolarAxis` are `po.griddepth = 8999` for grid lines, 9000 for the clip polygons, 9001 for spines and 9002 for tick labels.
+For reference, the z values used by `PolarAxis` are `po.griddepth = 8999` for grid lines, 9001 for spines and 9002 for tick labels.
 
 ### Radial Offset
 

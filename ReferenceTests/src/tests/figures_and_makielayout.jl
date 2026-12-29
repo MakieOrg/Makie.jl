@@ -1074,3 +1074,53 @@ end
     )
     f
 end
+
+@reference_test "Transformed and transparent blocks" begin
+    rotated_by(angle) = bbox -> Makie.frame_rotation(angle, Makie.center(bbox))
+    f = Figure(size = (900, 700))
+
+    ax = Axis(f[1, 1], title = "Rotated Axis", backgroundcolor = :gray95)
+    lines!(ax, 0 .. 10, sin, linewidth = 4)
+    scatter!(ax, 0:10, sin.(0:10), color = :red)
+    Makie.frame_transform!(rotated_by(pi / 10), ax)
+
+    ax = Axis(f[1, 2], title = "alpha = 0.4")
+    lines!(ax, 0 .. 10, cos, linewidth = 20, color = :black)
+    scatter!(ax, 0:10, cos.(0:10), color = :red, markersize = 30)
+    Makie.alpha!(ax, 0.4)
+
+    ax = PolarAxis(f[2, 1], title = "Clipped PolarAxis", thetalimits = (0, 1.5pi), rlimits = (2, 10))
+    scatter!(ax, range(0, 1.5pi, 60), range(1, 12, 60), color = 1:60, markersize = 25)
+
+    ax = Axis3(f[2, 2], title = "Rotated Axis3")
+    surface!(ax, range(-3, 3, 50), range(-3, 3, 50), (x, y) -> exp(-x^2 - y^2))
+    Makie.frame_transform!(rotated_by(-pi / 12), ax)
+    f
+end
+
+@reference_test "Scene clip shapes and groups" begin
+    scene = Scene(size = (600, 400), camera = campixel!, backgroundcolor = :white, clear = true)
+    scatter!(scene, [Point2f(x, y) for x in 0:20:600 for y in 0:20:400], color = :gray, markersize = 6)
+
+    star = [100 .+ r .* Point2f(cos(a), sin(a)) for (r, a) in zip(repeat([95, 40], 5), range(0, 2pi, 11))]
+    for (i, clip) in enumerate([Circle(Point2f(90, 90), 80.0f0), star, Rect2f(20.5, 20.5, 150, 120)])
+        child = Scene(
+            scene; viewport = Rect2i(200i - 200, 180, 200, 200), camera = cam3d!,
+            clear = true, backgroundcolor = :lightblue, clip
+        )
+        surface!(child, range(-2, 2, 50), range(-2, 2, 50), (x, y) -> sin(2x) * cos(2y))
+        center!(child)
+    end
+
+    pane = Scene(
+        scene; viewport = Rect2i(20, 20, 560, 140), camera = campixel!,
+        clear = true, backgroundcolor = :gray90, alpha = 0.7
+    )
+    content = Scene(
+        pane; camera = campixel!, clip = nothing,
+        frame_transform = Makie.frame_translation(Vec2f(-100.3, 30.6))
+    )
+    text!(content, [Point2f(120i, 60) for i in 0:7], text = ["item $i" for i in 0:7], fontsize = 24)
+    lines!(content, [Point2f(20i, 30 + 20 * (i % 2)) for i in 0:45], linestyle = :dash, linewidth = 3)
+    scene
+end

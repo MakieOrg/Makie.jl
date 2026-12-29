@@ -774,23 +774,14 @@ end
         @test isempty(proxy(root).compositor.backdrops)
     end
 
-    @testset "alpha" begin
+    @testset "one backdrop per nesting depth" begin
         root = white_root()
-        group = Scene(root; camera = campixel!, alpha = 0.5)
-        solid!(group, full, :black)
-        front = solid!(group, Rect2f(0, 0, 50, 100), :red)
-        nested = Scene(group; camera = campixel!, alpha = 0.5)
-        solid!(nested, Rect2f(0, 0, 100, 50), RGBf(0, 0, 1))
-        img = render(root)
-        @test looks_like(pixel(img, 25, 75), RGBf(1, 0.5, 0.5))
-        @test looks_like(pixel(img, 75, 75), RGBf(0.5, 0.5, 0.5))
-        @test looks_like(pixel(img, 75, 25), RGBf(0.5, 0.5, 0.75))
-        @test pick(root, Point2f(25, 75))[1] === front
+        for _ in 1:2
+            group = Scene(root; camera = campixel!, alpha = 0.5)
+            solid!(Scene(group; camera = campixel!, alpha = 0.5), full, :black)
+        end
+        render(root)
         @test length(proxy(root).compositor.backdrops) == 2
-
-        group.alpha[] = 1
-        nested.alpha[] = 1
-        @test looks_like(pixel(render(root), 75, 25), RGBf(0, 0, 1))
     end
 
     @testset "alpha with OIT" begin
@@ -800,65 +791,18 @@ end
         @test looks_like(pixel(render(root), 50, 50), RGBf(0.75, 0.75, 0.75))
     end
 
-    @testset "clip shapes" begin
-        triangle = Point2f[(0, 0), (100, 0), (0, 100)]
-        lower_left = Makie.AnnularSector(Point2f(100, 100), (0, 130), (pi, 3pi / 2))
-        for clip in (triangle, Circle(Point2f(0, 0), 70.0f0), Rect2f(0, 0, 60.5, 60.5), lower_left)
-            root = white_root()
-            behind = solid!(root, full, :green)
-            clipped = Scene(root; camera = campixel!, clear = true, backgroundcolor = :black, clip)
-            inside = solid!(Scene(clipped; camera = campixel!), full, :red)
-            outside_px = clip === lower_left ? (3, 3) : (90, 90)
-            img = render(root)
-            @test pixel(img, 40, 40) == RGBf(1, 0, 0)
-            @test pixel(img, outside_px...) == RGBf(Makie.to_color(:green))
-            @test pick(root, Point2f(40, 40))[1] === inside
-            @test pick(root, Point2f(outside_px))[1] === behind
-        end
-    end
-
-    @testset "clip edges don't show hidden layers" begin
+    @testset "picking" begin
         root = white_root()
-        clipped = Scene(root; camera = campixel!, clip = Rect2f(0, 0, 50.5, 100))
-        solid!(clipped, full, :black)
-        solid!(clipped, full, :red)
-        @test looks_like(pixel(render(root), 51, 50), RGBf(1, 0.5, 0.5))
-    end
-
-    @testset "frame transforms" begin
-        root = white_root()
-        rotate_quarter = Makie.frame_rotation(pi / 2, Point2f(50, 50))
-        rotated = Scene(root; camera = campixel!, viewport = Rect2i(50, 50, 50, 50), frame_transform = rotate_quarter)
-        plot = solid!(rotated, full, :red)
-        img = render(root)
-        @test pixel(img, 25, 75) == RGBf(1, 0, 0)
-        @test pixel(img, 75, 75) == RGBf(1, 1, 1)
-        @test pick(root, Point2f(25, 75))[1] === plot
-
-        rotated.frame_transform[] = Makie.frame_translation(Vec2f(-50, -50))
-        img = render(root)
-        @test pixel(img, 25, 25) == RGBf(1, 0, 0)
-        @test pixel(img, 25, 75) == RGBf(1, 1, 1)
-    end
-
-    @testset "unclipped scenes" begin
-        root = white_root()
-        scene = Scene(root; camera = campixel!, viewport = Rect2i(40, 40, 20, 20), clear = true, backgroundcolor = :blue, clip = nothing)
-        solid!(scene, Rect2f(30, 0, 20, 20), :red)
-        img = render(root)
-        @test pixel(img, 50, 50) == RGBf(0, 0, 1)
-        @test pixel(img, 80, 50) == RGBf(1, 0, 0)
-        @test pixel(img, 10, 50) == RGBf(1, 1, 1)
-    end
-
-    @testset "PolarAxis surroundings" begin
-        f = Figure(size = (200, 200), figure_padding = 0)
-        ax = PolarAxis(f[1, 1], backgroundcolor = :black)
-        hidedecorations!(ax)
-        corner = minimum(ax.scene.viewport[]) .+ 3
-        @test pixel(render(f.scene), corner...) == RGBf(0, 0, 0)
-        ax.clipcolor = :red
-        @test pixel(render(f.scene), corner...) == RGBf(1, 0, 0)
+        behind = solid!(root, full, :green)
+        clipped = Scene(root; camera = campixel!, clip = Circle(Point2f(0, 0), 70.0f0))
+        inside = solid!(Scene(clipped; camera = campixel!, alpha = 0.5), full, :red)
+        rotate_half = Makie.frame_rotation(pi, Point2f(50, 50))
+        rotated = Scene(root; camera = campixel!, viewport = Rect2i(0, 0, 20, 20), frame_transform = rotate_half)
+        moved = solid!(rotated, full, :blue)
+        render(root)
+        @test pick(root, Point2f(40, 40))[1] === inside
+        @test pick(root, Point2f(60, 60))[1] === behind
+        @test pick(root, Point2f(90, 90))[1] === moved
     end
 
     @testset "resizing" begin

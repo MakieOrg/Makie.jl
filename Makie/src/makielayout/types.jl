@@ -2501,11 +2501,11 @@ end
 
         "The background color of the axis."
         backgroundcolor = inherit(scene, :backgroundcolor, :white)
-        "The density at which curved lines are sampled. (grid lines, spine lines, clip)"
+        "The density at which curved lines are sampled. (grid lines, spine lines)"
         sample_density::Int = 90
-        "Controls whether to activate the nonlinear clip feature. Note that this should not be used when the background is ultimately transparent."
+        "Controls whether plots are clipped to the circle sector shown by the axis."
         clip::Bool = true
-        "Sets the color of the clip polygon. Mainly for debug purposes."
+        "Sets the color of the area around the circle sector if `clip = true`. Defaults to `backgroundcolor`."
         clipcolor = automatic
 
         # Limits & transformation settings
