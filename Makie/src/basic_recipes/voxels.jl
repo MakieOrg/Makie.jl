@@ -272,10 +272,13 @@ function pack_voxel_uv_transform(uv_transform::Matrix{Mat{2, 3, Float32, 6}})
     return output
 end
 
-function uvmap_to_uv_transform(uvmap::Array)
-    return map(uvmap) do (l, r, b, t)
+# deprecation handling
+convert_attribute(::Nothing, ::key"uvmap", ::key"voxels") = nothing
+function convert_attribute(uvmap::Array{<:VecTypes{4}}, ::key"uvmap", ::key"voxels")
+    uvt = map(uvmap) do (l, r, b, t)
         return (Point2f(l, b), Vec2f(r - l, t - b))
     end
+    return convert_attribute(uvt, Key{:uv_transform}())
 end
 
 # for CairoMakie

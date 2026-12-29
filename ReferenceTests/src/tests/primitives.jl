@@ -792,7 +792,7 @@ end
 
     fig = Figure(; size = (800, 400))
     a1 = LScene(fig[1, 1]; show_axis = false)
-    p1 = voxels!(a1, voxels_3d; uvmap = flat_uv_map, color = texture)
+    @test_logs (:warn, "uvmap has been deprecated in favor of uv_transform.") voxels!(a1, voxels_3d; uvmap = flat_uv_map, color = texture)
 
     # Use red for x, green for y, blue for z
     sided_uv_map = Matrix{Vec4f}(undef, 1, 6)
@@ -801,7 +801,7 @@ end
 
     sided_voxels = reshape(UInt8[1], 1, 1, 1)
     a2 = LScene(fig[1, 2]; show_axis = false)
-    p2 = voxels!(a2, sided_voxels; uvmap = sided_uv_map, color = texture)
+    @test_logs (:warn, "uvmap has been deprecated in favor of uv_transform.") voxels!(a2, sided_voxels; uvmap = sided_uv_map, color = texture)
 
     fig
 end

@@ -14,7 +14,7 @@ using LinearAlgebra
             @test pattern.colors[1] == Makie.to_color(:red)
         end
 
-        pattern = Pattern(
+        pattern = @test_logs (:warn, r"LinePattern\(background_color = \.\.\.\) has been deprecated") (:warn, r"LinePattern\(shift = \.\.\.\) has been deprecated") Pattern(
             width = 5.0f0, tilesize = (20, 20), shift = Vec2f(0),
             linecolor = :blue, background_color = :red
         )

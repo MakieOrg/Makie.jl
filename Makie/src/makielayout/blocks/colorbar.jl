@@ -130,7 +130,7 @@ end
 function _extract_colormap(plot::Union{Contourf, Tricontourf})
     map!(inverse_transform, plot, :colorscale, :inverse_colorscale)
     if isnothing(plot.inverse_colorscale[])
-        @warn "Colorbar for $(plotsym(typeof(plot))) with `colorscale = $(plot.colorscale[])` can not compute pre-colorscale color values because `Makie.inverse_transform($(plot.colorscale[]))` is missing. Showing transformed values in ticks instead."
+        @warn "Colorbar for $(plotsym(typeof(plot))) with `colorscale = $(plot.colorscale[])` can not compute pre-colorscale color values because `Makie.inverse_transform($(plot.colorscale[]))` is missing. Showing transformed values in ticks instead." exception = (ErrorException(), Base.backtrace())
     end
     map!(apply_scale, plot, [:inverse_colorscale, :computed_levels], :cb_levels)
     map!(apply_scale, plot, [:inverse_colorscale, :computed_colorrange], :cb_limits)
@@ -149,7 +149,7 @@ end
 function _extract_colormap(plot::Tricontour)
     map!(inverse_transform, plot, :colorscale, :inverse_colorscale)
     if isnothing(plot.inverse_colorscale[])
-        @warn "Colorbar for $(plotsym(typeof(plot))) with `colorscale = $(plot.colorscale[])` can not compute pre-colorscale color values because `Makie.inverse_transform($(plot.colorscale[]))` is missing. Showing transformed values in ticks instead."
+        @warn "Colorbar for $(plotsym(typeof(plot))) with `colorscale = $(plot.colorscale[])` can not compute pre-colorscale color values because `Makie.inverse_transform($(plot.colorscale[]))` is missing. Showing transformed values in ticks instead." exception = (ErrorException(), Base.backtrace())
     end
     map!(apply_scale, plot, [:inverse_colorscale, :computed_levels], :cb_levels)
     map!(apply_scale, plot, [:inverse_colorscale, :computed_colorrange], :cb_colorrange)
@@ -210,7 +210,7 @@ end
 handle_colormapping_deprecation(cm::Dict, @nospecialize(plot)) = cm
 function handle_colormapping_deprecation(cm::ColorMapping, @nospecialize(plot))
     Base.depwarn(
-        "`extract_colormap(plot::$(typeof(plot)))` should no longer return a `Makie.ColorMapping`." *
+        "`extract_colormap(plot::$(typeof(plot)))` should no longer return a `Makie.ColorMapping`. " *
             "Instead it should return a `Dict{Symbol, Any}()` containing colormap related attributes. " *
             "See `?Makie.extract_colormap`", :extract_colormap
     )
@@ -346,7 +346,11 @@ function initialize_block!(cb::Colorbar; kwargs...)
             # colorscale is processed later
             low = process_color_value(dc, identity, first(colorrange), first(autorange))
             high = process_color_value(dc, identity, last(colorrange), last(autorange))
-            low > high && @error("Colorbar failed to generated ordered colorrange. Generated ($low, $high) from $colorrange.")
+            if low > high
+                e = ErrorException("The colorrange must be sorted, but $low > $high.")
+                bt = Base.backtrace()
+                @error "Colorbar failed to generated ordered colorrange. Falling back to ($low, $low)." exception = (e, bt)
+            end
             return Vec2d(low, max(low, high))
         end
     end

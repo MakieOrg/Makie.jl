@@ -8,17 +8,17 @@ function initialize_block!(sp::Spinner)
     register_computation!(
         sp, [:tick, :running, :frame_interval], [:frame_idx]
     ) do (tick, running, frame_interval), changed, cached
-        frame_idx = isnothing(cached) ? 0.0 : cached[1]
+        frame_idx = cached[1]
         if running[]
             accum[] += tick.delta_time
             if accum[] >= frame_interval
                 accum[] = 0.0
-                return (frame_idx + 1,)
+                frame_idx += 1
             end
         else
             accum[] = 0.0
-            return skip_update
         end
+        return (frame_idx,)
     end
     ComputePipeline.unsafe_init!(sp.attributes, :frame_idx, 1)
 

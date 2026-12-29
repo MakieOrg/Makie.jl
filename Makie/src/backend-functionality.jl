@@ -234,18 +234,8 @@ end
 
 function add_computation!(attr, scene, ::Val{:voxel_uv_transform})
     # TODO: Should this verify that color is a texture?
-    return map!(attr, [:uvmap, :uv_transform], :packed_uv_transform) do uvmap, uvt
-        if !isnothing(uvt)
-            return pack_voxel_uv_transform(uvt)
-        elseif !isnothing(uvmap)
-            @warn "Voxel uvmap has been deprecated in favor of the more general `uv_transform`. Use `map(lrbt -> (Point2f(lrbt[1], lrbt[3]), Vec2f(lrbt[2] - lrbt[1], lrbt[4] - lrbt[3])), uvmap)`."
-            raw_uvt = uvmap_to_uv_transform(uvmap)
-            converted_uvt = convert_attribute(raw_uvt, key"uv_transform"())
-            return pack_voxel_uv_transform(converted_uvt)
-        else
-            return nothing
-        end
-    end
+    map!(pack_voxel_uv_transform, attr, :uv_transform, :packed_uv_transform)
+    return
 end
 
 # Note: This assumes to be called with data from ComputePipeline, i.e.

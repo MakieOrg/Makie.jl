@@ -242,6 +242,7 @@ function resolve_arrows_deprecation(mutating, args, kwargs)
             kwargs[new] = pop!(kwargs, k)
         elseif k === :linewidth
             radius = is3d ? (:shaftradius) : (:shaftwidth)
+            @warn "linewidth has been deprecated in favor of $radius."
             obs = convert(Observable{Any}, pop!(kwargs, :linewidth))
             kwargs[radius] = map(x -> 0.5 * first(x), obs)
         elseif k === :arrowsize

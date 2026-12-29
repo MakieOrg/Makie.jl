@@ -592,10 +592,16 @@ end
     # Prevent the hover event Channel getting closed
     e.window_open[] = true
     # blocking = true forces immediately resolution of DataInspector updates
-    di = Makie.DataInspector(
-        scene, offset = 5.0, fontsize = 12, outline_linewidth = 1,
-        textpadding = (2, 2, 2, 2),
-        blocking = true, no_tick_discard = true
+    di = @test_logs(
+        (:warn, "DataInspector tooltip attributes moved to nested attributes. Set them with `attr.tooltip.offset = ...` and initialize them with `tooltip = Attributes(offset = ...)`"),
+        (:warn, "DataInspector tooltip attributes moved to nested attributes. Set them with `attr.tooltip.textpadding = ...` and initialize them with `tooltip = Attributes(textpadding = ...)`"),
+        (:warn, "DataInspector tooltip attributes moved to nested attributes. Set them with `attr.tooltip.fontsize = ...` and initialize them with `tooltip = Attributes(fontsize = ...)`"),
+        (:warn, "DataInspector tooltip attributes moved to nested attributes. Set them with `attr.tooltip.outline_linewidth = ...` and initialize them with `tooltip = Attributes(outline_linewidth = ...)`"),
+        Makie.DataInspector(
+            scene, offset = 5.0, fontsize = 12, outline_linewidth = 1,
+            textpadding = (2, 2, 2, 2),
+            blocking = true, no_tick_discard = true
+        )
     )
     # force indicator plots to be created for WGLMakie
     Makie.get_indicator_plot(di, Lines)

@@ -729,9 +729,9 @@ function _add_deprecated_attribute!(attr, state, old::Tuple, new::Tuple, default
 
         if isnothing(docs)
             docstring = if old === new
-                "$old has been deprecated without a replacement."
+                "$oldstr has been deprecated without a replacement."
             else
-                "$old has been deprecated in favor of $new."
+                "$oldstr has been deprecated in favor of $newstr."
             end
         else
             docstring = docs

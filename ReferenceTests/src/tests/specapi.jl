@@ -24,7 +24,7 @@ end
         ]
     )
     sync_step!(st)
-    pl[1] = begin
+    @test_logs (:warn, r"`limits` has been removed") pl[1] = begin
         ax = S.Axis(; plots = [S.Scatter(1:4)])
         ax2 = S.Axis3(; title = "Title 0", plots = [S.Scatter(1:4; color = 1:4, markersize = 20)])
         c = S.Colorbar(; limits = (0, 1), colormap = :heat)
@@ -32,7 +32,7 @@ end
     end
     sync_step!(st)
 
-    pl[1] = begin
+    @test_logs (:warn, r"`limits` has been removed") pl[1] = begin
         p1 = S.Scatter(1:4; markersize = 50)
         ax = S.Axis(; plots = [p1], title = "Title 1")
         p2 = S.Scatter(2:4; color = 1:3, markersize = 30)
@@ -249,7 +249,7 @@ end
         ]
     )
     sync_step!(st)
-    b2[1] = begin
+    @test_logs (:warn, r"`limits` has been removed") b2[1] = begin
         ax = S.Axis(; plots = [S.Scatter(1:4)])
         ax2 = S.Axis3(; title = "Title 0", plots = [S.Scatter(1:4; color = 1:4, markersize = 20)])
         c = S.Colorbar(; limits = (0, 1), colormap = :heat)
@@ -257,7 +257,7 @@ end
     end
     sync_step!(st)
 
-    b1[1] = begin
+    @test_logs (:warn, r"`limits` has been removed") b1[1] = begin
         p1 = S.Scatter(1:4; markersize = 50)
         ax = S.Axis(; plots = [p1], title = "Title 1")
         p2 = S.Scatter(2:4; color = 1:3, markersize = 30)

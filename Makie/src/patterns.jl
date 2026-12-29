@@ -89,11 +89,15 @@ function LinePattern(;
         background_color = nothing, shift = nothing
     )
     if !isnothing(background_color)
-        @warn "LinePattern(background_color = ...) has been deprecated in favor of LinePattern(backgroundcolor = ...)"
+        bt = Base.backtrace()
+        e = ErrorException("")
+        @warn "LinePattern(background_color = ...) has been deprecated in favor of LinePattern(backgroundcolor = ...)" exception = (e, bt)
         backgroundcolor = background_color
     end
     if !isnothing(shift)
-        @warn "LinePattern(shift = ...) has been deprecated in favor of LinePattern(origin = ...)"
+        bt = Base.backtrace()
+        e = ErrorException("")
+        @warn "LinePattern(shift = ...) has been deprecated in favor of LinePattern(origin = ...)" exception = (e, bt)
         origin = shift
     end
 

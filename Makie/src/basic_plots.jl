@@ -861,10 +861,6 @@ changes in patch releases.
     "A function that controls which values in the input data are mapped to invisible (air) voxels."
     is_air = x -> isnothing(x) || ismissing(x) || isnan(x)
     """
-    Deprecated - use uv_transform
-    """
-    uvmap = nothing
-    """
     To use texture mapping `uv_transform` needs to be defined and `color` needs to be an image.
     The `uv_transform` can be given as a `Vector` where each index maps to a `UInt8` voxel id (skipping 0),
     or as a `Matrix` where the second index maps to a side following the order `(-x, -y, -z, +x, +y, +z)`.
@@ -895,6 +891,7 @@ changes in patch releases.
     i.e. an image for texture mapping.
     """
     color = nothing
+    @deprecate uvmap uv_transform
 end
 
 

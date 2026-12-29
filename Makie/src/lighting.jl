@@ -350,7 +350,7 @@ function add_resolved_shading!(plot::Union{Mesh, MeshScatter}, scene)
             s_shading
         end
         if mode != NoShading && isnothing(normals)
-            @warn "Found $(plotsym(typeof(plot))) using `shading = $p_shading` that is missing the normals required for shading. Switching to `NoShading/false`."
+            @info "Found $(plotsym(typeof(plot))) using `shading = $p_shading` that is missing the normals required for shading. Switching to `NoShading/false`."
             mode = NoShading
         end
         return mode, mode != NoShading
