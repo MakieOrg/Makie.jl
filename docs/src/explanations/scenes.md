@@ -64,7 +64,7 @@ In nested scenes, a child's transform is applied on top of its parent's, clip re
 Mouse interactions follow the transformed scene and ignore the parts that are clipped away.
 In WGLMakie, HTML widgets do not follow `frame_transform` and `alpha`.
 
-### Blocks
+### Fading and Transforming Blocks
 
 Every block has an `alpha` attribute, which fades it including its decorations.
 `Makie.frame_transform!(f, block)` transforms a whole block, where `f` computes the transform from the block's bounding box and is called again whenever the layout changes.
