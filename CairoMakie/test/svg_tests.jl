@@ -25,9 +25,8 @@ end
     @test svg_isnt_rasterized(
         begin
             f = Figure()
-            ax = Axis(f[1, 1])
+            ax = Axis(f[1, 1], alpha = 0.5)
             lines!(ax, 1:3)
-            Makie.alpha!(ax, 0.5)
             Makie.frame_transform!(bbox -> Makie.frame_rotation(0.3, Makie.center(bbox)), ax)
             f
         end
