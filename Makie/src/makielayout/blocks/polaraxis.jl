@@ -33,8 +33,9 @@ function initialize_block!(po::PolarAxis; palette = nothing)
     map!(to_color, po.scene, po.scene.backgroundcolor, po.backgroundcolor)
 
     po.overlay = Scene(
-        po.scene, scenearea, clear = false, backgroundcolor = :transparent,
+        po.blockscene, scenearea, clear = false, backgroundcolor = :transparent,
         transformation = Transformation(po.scene, transform_func = identity),
+        clip = nothing,
     )
 
     if !isnothing(palette)
@@ -585,17 +586,13 @@ function _default_rtickangle(rtickangle, direction, thetalims, rmirror)
     end
 end
 
-# generates large square with circle sector cutout
-function _polar_clip_polygon(
-        thetamin, thetamax, steps = 120, outer = 1.0e4,
-        exterior = Point2f[(-outer, -outer), (-outer, outer), (outer, outer), (outer, -outer), (-outer, -outer)]
-    )
-    # make sure we have 2+ points per arc
-    interior = map(theta -> polar2cartesian(1.0, theta), LinRange(thetamin, thetamax, steps))
-    (abs(thetamax - thetamin) ≈ 2pi) || push!(interior, Point2f(0))
-    return [Polygon(exterior, [interior])]
+function polar_clip_shape(rlims, thetalims, r0, dir, theta_0, projectionview, viewport_widths)
+    to_px(p) = Point2f(((projectionview * Vec4f(p[1], p[2], 0, 1))[Vec(1, 2)] .+ 1) ./ 2 .* viewport_widths)
+    center = to_px(Point2f(0))
+    rmax_px = norm(to_px(Point2f(1, 0)) - center)
+    rmin_px = rmax_px * (rlims[1] - r0) / (rlims[2] - r0)
+    return AnnularSector(center, (rmin_px, rmax_px), dir .* (thetalims .+ theta_0))
 end
-
 
 function _tick_angle(theta_0, dir, ps, mirror)
     return dir * (last.(ps) .+ (theta_0 + ifelse(mirror, -pi, 0)))
@@ -810,57 +807,25 @@ function draw_axis!(po::PolarAxis)
 
     # Clipping
 
-    # create large square with r=1 circle sector cutout
-    # only regenerate if circle sector angle changes
-    thetadiff = map(lims -> abs(lims[2] - lims[1]), po.blockscene, po.target_thetalims, ignore_equal_values = true)
-    outer_clip = map(po.blockscene, thetadiff, po.sample_density) do diff, sample_density
-        return _polar_clip_polygon(0, diff, sample_density)
+    surrounding_color = map(po.blockscene, po.clipcolor, po.backgroundcolor) do cc, bgc
+        return to_color(cc === automatic ? bgc : cc)
     end
-    outer_clip_plot = poly!(
-        po.overlay,
-        outer_clip,
-        color = clipcolor,
-        visible = po.clip,
-        fxaa = false,
-        transformation = Transformation(), # no polar transform for this
-        shading = NoShading
+    surrounding_plot = poly!(
+        po.blockscene, po.scene.viewport,
+        color = surrounding_color, visible = po.clip, fxaa = false, shading = NoShading, inspectable = false
     )
-
-    # inner clip is a (filled) circle sector which also needs to regenerate with
-    # changes in thetadiff
-    inner_clip = map(po.blockscene, thetadiff, po.sample_density) do diff, sample_density
-        pad = diff / sample_density
-        if diff > 2pi - 2pad
-            ps = polar2cartesian.(1.0, LinRange(0, 2pi, sample_density))
-        else
-            ps = polar2cartesian.(1.0, LinRange(-pad, diff + pad, sample_density))
-            push!(ps, Point2f(0))
-        end
-        return Polygon(ps)
-    end
-    inner_clip_plot = poly!(
-        po.overlay,
-        inner_clip,
-        color = clipcolor,
-        visible = po.clip,
-        fxaa = false,
-        transformation = Transformation(),
-        shading = NoShading
-    )
-
-    # handle placement with transform
-    onany(po.blockscene, po.target_thetalims, po.direction, po.target_theta_0) do thetalims, dir, theta_0
-        thetamin, thetamax = dir .* (thetalims .+ theta_0)
-        angle = dir > 0 ? thetamin : thetamax
-        rotate!.((outer_clip_plot, inner_clip_plot), (Vec3f(0, 0, 1),), angle)
-    end
-
-    onany(po.blockscene, po.target_rlims, po.target_r0) do lims, r0
-        s = (lims[1] - r0) / (lims[2] - r0)
-        scale!(inner_clip_plot, Vec3f(s, s, 1))
-    end
+    translate!(surrounding_plot, 0, 0, -100)
 
     notify(po.target_r0)
+
+    onany(
+        po.blockscene, po.clip, po.target_rlims, po.target_thetalims, po.target_r0,
+        po.direction, po.target_theta_0,
+        po.overlay.camera.projectionview, po.overlay.viewport; update = true
+    ) do clip, rlims, thetalims, r0, dir, theta_0, pv, area
+        po.scene.clip[] = clip ? polar_clip_shape(rlims, thetalims, r0, dir, theta_0, pv, widths(area)) : automatic
+        return
+    end
 
     # spine traces circle sector - inner circle
     spine_points = map(
@@ -971,7 +936,6 @@ function draw_axis!(po::PolarAxis)
     # updates and z order
     notify(po.target_thetalims)
 
-    translate!.((outer_clip_plot, inner_clip_plot), 0, 0, 9000)
     translate!(spineplot, 0, 0, 9001)
     translate!.((rticklabelplot, thetaticklabelplot, rtickplot, thetatickplot, rminortickplot, thetaminortickplot), 0, 0, 9002)
     on(po.blockscene, po.gridz, update = true) do depth

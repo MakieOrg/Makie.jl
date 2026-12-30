@@ -228,8 +228,8 @@ end
 add_alpha(color, alpha) = add_alpha(Colors.color(color), Colors.alpha(color), alpha)
 add_alpha(rgb, a::T, alpha) where {T} = RGBA(rgb, a * T(alpha))
 
-function register_colormapping_without_color!(attr::ComputeGraph)
-    map!(attr, [:colormap, :alpha], [:alpha_colormap, :raw_colormap, :color_mapping, :color_mapping_type]) do icm, a
+function register_colormapping_without_color!(attr::ComputeGraph, alphaname = :alpha)
+    map!(attr, [:colormap, alphaname], [:alpha_colormap, :raw_colormap, :color_mapping, :color_mapping_type]) do icm, a
         # Raw colormap from ColorGradient, which isn't scaled. We need to preserve this for later steps
         # This only differs from alpha_colormap in that it doesn't resample PlotUtils.ColorGradient...
         raw_colormap = _to_colormap(icm)::Vector{RGBAf}
@@ -1051,7 +1051,9 @@ function add_attributes!(::Type{P}, graph, parent, kwargs) where {P <: Plot}
     if uses_convert_attribute(P)
         init_graph!(key -> AttributeConvert(key, name), graph, attr, true, kwargs, parent)
     else
-        init_graph!(key -> compute_identity, graph, attr, false, kwargs, parent)
+        # `alpha` may be a `LayerAlpha`, which child plots should not see
+        callback(key) = key === :alpha ? AttributeConvert(key, name) : compute_identity
+        init_graph!(callback, graph, attr, false, kwargs, parent)
     end
 
     if !haskey(graph, :model)

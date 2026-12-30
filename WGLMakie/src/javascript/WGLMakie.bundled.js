@@ -22629,6 +22629,610 @@ class OrbitControls extends qt {
         this.update();
     }
 }
+const IDENTITY = new Gt();
+const ROOT_PLACEMENT = {
+    frame: IDENTITY,
+    clip: null
+};
+const FULL_CIRCLE_HALF_ANGLE = Math.PI + 1;
+const CLIP_KINDS = {
+    none: 0,
+    rect: 1,
+    sector: 2,
+    mask: 3
+};
+function matrix3(...columns) {
+    return new Gt().fromArray(columns);
+}
+const translation = (x1, y1)=>matrix3(1, 0, 0, 0, 1, 0, x1, y1, 1);
+const scaling = (x1, y1)=>matrix3(x1, 0, 0, 0, y1, 0, 0, 0, 1);
+function transform_point(matrix, x1, y1) {
+    const point = new T(x1, y1).applyMatrix3(matrix);
+    return [
+        point.x,
+        point.y
+    ];
+}
+function intersect_rects(a, b) {
+    if (!a || !b) return a || b;
+    const left = Math.max(a[0], b[0]);
+    const bottom = Math.max(a[1], b[1]);
+    const right = Math.min(a[0] + a[2], b[0] + b[2]);
+    const top = Math.min(a[1] + a[3], b[1] + b[3]);
+    return [
+        left,
+        bottom,
+        right - left,
+        top - bottom
+    ];
+}
+function contains_rect(outer, inner) {
+    return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[0] + inner[2] <= outer[0] + outer[2] && inner[1] + inner[3] <= outer[1] + outer[3];
+}
+function is_empty_rect(rect) {
+    return rect[2] <= 0 || rect[3] <= 0;
+}
+function figure_area(scene) {
+    const { _width , _height  } = scene.screen.renderer;
+    return [
+        0,
+        0,
+        _width,
+        _height
+    ];
+}
+function bounds_in_figure(frame, area, [x1, y1, w, h], padding) {
+    const corners = [
+        [
+            x1,
+            y1
+        ],
+        [
+            x1 + w,
+            y1
+        ],
+        [
+            x1,
+            y1 + h
+        ],
+        [
+            x1 + w,
+            y1 + h
+        ]
+    ].map(([cx, cy])=>transform_point(frame, area[0] + cx, area[1] + cy));
+    const xs = corners.map((c)=>c[0]);
+    const ys = corners.map((c)=>c[1]);
+    const left = Math.floor(Math.min(...xs)) - padding;
+    const bottom = Math.floor(Math.min(...ys)) - padding;
+    const right = Math.ceil(Math.max(...xs)) + padding;
+    const top = Math.ceil(Math.max(...ys)) + padding;
+    return [
+        left,
+        bottom,
+        right - left,
+        top - bottom
+    ];
+}
+function resolve_clip(clip, area) {
+    if (clip.kind === "viewport") {
+        return {
+            kind: "rect",
+            bounds: [
+                0,
+                0,
+                area[2],
+                area[3]
+            ]
+        };
+    }
+    return clip;
+}
+function place_scene(scene, parent) {
+    const area = scene.viewport.value;
+    const own_frame = matrix3(...scene.frame_transform.value);
+    const frame = parent.frame.clone().multiply(own_frame);
+    const has_identity_frame = frame.equals(IDENTITY);
+    const region = resolve_clip(scene.clip.value, area);
+    let clip = parent.clip || figure_area(scene);
+    if (region.kind !== "none") {
+        const padding = has_identity_frame && region.kind === "rect" ? 0 : 1;
+        clip = intersect_rects(bounds_in_figure(frame, area, region.bounds, padding), clip);
+    }
+    const clips_exactly = region.kind === "none" || region.kind === "rect" && has_identity_frame && region.bounds.every(Number.isInteger);
+    const transformed = !(has_identity_frame && contains_rect(area, clip));
+    return {
+        area,
+        frame,
+        clip,
+        region,
+        clips_exactly,
+        transformed
+    };
+}
+function parent_placement(scene) {
+    const parent = scene.parent_scene;
+    return parent ? place_scene(parent, parent_placement(parent)) : ROOT_PLACEMENT;
+}
+function has_visible_ancestors(scene) {
+    const parent = scene.parent_scene;
+    return !parent || parent.visible.value && has_visible_ancestors(parent);
+}
+function in_triangle(p, a, b, c) {
+    const side = (u, v)=>(v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0]);
+    const sides = [
+        side(a, b),
+        side(b, c),
+        side(c, a)
+    ];
+    return sides.every((s)=>s >= 0) || sides.every((s)=>s <= 0);
+}
+const IN_REGION = {
+    none: ()=>true,
+    rect: ([x1, y1], { bounds  })=>x1 >= bounds[0] && x1 < bounds[0] + bounds[2] && y1 >= bounds[1] && y1 < bounds[1] + bounds[3],
+    sector: ([x1, y1], { center , radii , center_angle , half_angle  })=>{
+        const [dx, dy] = [
+            x1 - center[0],
+            y1 - center[1]
+        ];
+        const r = Math.hypot(dx, dy);
+        const offset = Math.atan2(dy, dx) - center_angle;
+        const angle = Math.abs(Math.atan2(Math.sin(offset), Math.cos(offset)));
+        return radii[0] <= r && r <= radii[1] && angle <= half_angle;
+    },
+    mask: (p, { triangles  })=>{
+        for(let i = 0; i < triangles.length; i += 6){
+            const corner = (j)=>[
+                    triangles[i + 2 * j],
+                    triangles[i + 2 * j + 1]
+                ];
+            if (in_triangle(p, corner(0), corner(1), corner(2))) return true;
+        }
+        return false;
+    }
+};
+function figure_px_to_scene_px(scene, x1, y1) {
+    const { frame  } = place_scene(scene, parent_placement(scene));
+    return transform_point(frame.clone().invert(), x1, y1);
+}
+function is_inside_scene(scene, x1, y1) {
+    const { region , area  } = place_scene(scene, parent_placement(scene));
+    const [sx, sy] = figure_px_to_scene_px(scene, x1, y1);
+    const p = [
+        sx - area[0],
+        sy - area[1]
+    ];
+    const parent = scene.parent_scene;
+    return IN_REGION[region.kind](p, region) && (!parent || is_inside_scene(parent, x1, y1));
+}
+function figure_px_to_ndc([, , width, height]) {
+    return translation(-1, -1).multiply(scaling(2 / width, 2 / height));
+}
+function viewport_ndc_to_figure_px([x1, y1, w, h]) {
+    return translation(x1 + w / 2, y1 + h / 2).multiply(scaling(w / 2, h / 2));
+}
+function affine2d_to_clipspace(m) {
+    const [a, b, , c, d, , e, f] = m.elements;
+    return new D().fromArray([
+        a,
+        b,
+        0,
+        0,
+        c,
+        d,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        e,
+        f,
+        0,
+        1
+    ]);
+}
+function set_frame_uniforms(scene, { area , frame , transformed  }) {
+    if (!transformed) {
+        scene.scene_frame.value.identity();
+        scene.device_to_figure_px.value.identity();
+        return;
+    }
+    const { px_per_unit  } = scene.screen;
+    const to_ndc = figure_px_to_ndc(figure_area(scene)).multiply(frame).multiply(viewport_ndc_to_figure_px(area));
+    scene.scene_frame.value.copy(affine2d_to_clipspace(to_ndc));
+    scene.device_to_figure_px.value.copy(scaling(px_per_unit, px_per_unit).multiply(frame.clone().invert()).multiply(scaling(1 / px_per_unit, 1 / px_per_unit)));
+}
+function set_scissor(screen, rect) {
+    screen.renderer.setScissor(...rect.map((x1)=>x1 * screen.px_per_unit));
+    screen.renderer.setScissorTest(true);
+}
+function set_viewport(screen, rect) {
+    screen.renderer.setViewport(...rect.map((x1)=>x1 * screen.px_per_unit));
+}
+function set_clear_color(scene, picking) {
+    const { renderer  } = scene.screen;
+    if (picking) {
+        renderer.setClearColor(new P(0), 0.0);
+    } else {
+        renderer.setClearColor(scene.backgroundcolor.value, scene.backgroundcolor_alpha.value);
+    }
+}
+function render_placed_scene(scene, placement, picking) {
+    const { screen  } = scene;
+    const { renderer , camera  } = screen;
+    set_frame_uniforms(scene, placement);
+    set_viewport(screen, placement.transformed ? figure_area(scene) : placement.area);
+    set_clear_color(scene, picking);
+    renderer.autoClear = false;
+    set_scissor(screen, placement.clip);
+    renderer.clear(scene.clearscene.value, true, false);
+    if (!picking && scene.children.some((mesh)=>mesh.visible && mesh.alpha_layers?.length)) {
+        render_plots_in_layers(scene, placement);
+    } else {
+        renderer.render(scene, camera);
+    }
+}
+function render_plots_in_layers(scene, placement) {
+    const { screen  } = scene;
+    const { renderer , camera , compositor  } = screen;
+    const visible_meshes = scene.children.filter((mesh)=>mesh.visible);
+    const by_render_order = [
+        ...visible_meshes
+    ].sort((a, b)=>a.renderOrder - b.renderOrder);
+    const render_only = (meshes)=>{
+        if (meshes.length === 0) return;
+        meshes.forEach((mesh)=>mesh.visible = true);
+        renderer.render(scene, camera);
+        meshes.forEach((mesh)=>mesh.visible = false);
+    };
+    const render_layers = (meshes, depth)=>{
+        const layer_of = (mesh)=>mesh.alpha_layers?.[depth];
+        const last_in_layer = new Map(meshes.map((mesh)=>[
+                layer_of(mesh)?.id,
+                mesh
+            ]));
+        let pending = [];
+        for (const mesh of meshes){
+            const layer = layer_of(mesh);
+            if (!layer) {
+                pending.push(mesh);
+            } else if (last_in_layer.get(layer.id) === mesh) {
+                render_only(pending);
+                pending = [];
+                const members = meshes.filter((other)=>layer_of(other)?.id === layer.id);
+                const group = layer.alpha < 1 ? compositor.open_layer(scene, placement, layer.alpha) : undefined;
+                render_layers(members, depth + 1);
+                if (group) {
+                    compositor.close_group(group);
+                    set_viewport(screen, placement.transformed ? figure_area(scene) : placement.area);
+                }
+            }
+        }
+        render_only(pending);
+    };
+    visible_meshes.forEach((mesh)=>mesh.visible = false);
+    try {
+        render_layers(by_render_order, 0);
+    } finally{
+        visible_meshes.forEach((mesh)=>mesh.visible = true);
+    }
+}
+const FULLSCREEN_VERTEX_SHADER = `
+precision highp float;
+in vec3 position;
+void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+const CLOSE_GROUP_FRAGMENT_SHADER = `
+precision highp float;
+precision highp int;
+#define PI 3.141592653589793
+#define CLIP_NONE ${CLIP_KINDS.none}
+#define CLIP_RECT ${CLIP_KINDS.rect}
+#define CLIP_MASK ${CLIP_KINDS.mask}
+
+uniform sampler2D backdrop;
+uniform sampler2D mask;
+uniform float alpha;
+uniform bool picking;
+uniform bool fade_group;
+uniform ivec2 backdrop_origin;
+
+// clip_frame maps gl_FragCoord to viewport-relative pixels of the clipped scene
+// clip_shape: rect -> (center, half widths), sector -> (center, rmin, rmax)
+// clip_params: (sector center angle, sector half angle, device px per local px)
+uniform int clip_kind;
+uniform mat3 clip_frame;
+uniform vec4 clip_shape;
+uniform vec3 clip_params;
+
+out vec4 fragment_color;
+
+float rect_sdf(vec2 p) {
+    vec2 d = abs(p - clip_shape.xy) - clip_shape.zw;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float annular_sector_sdf(vec2 p) {
+    vec2 q = p - clip_shape.xy;
+    float r = length(q);
+    float d = max(clip_shape.z - r, r - clip_shape.w);
+    float half_angle = clip_params.y;
+    if (half_angle < PI) {
+        float a = clip_params.x - 0.5 * PI;
+        float ca = cos(a), sa = sin(a);
+        q = vec2(ca * q.x + sa * q.y, -sa * q.x + ca * q.y);
+        q.x = abs(q.x);
+        vec2 c = vec2(sin(half_angle), cos(half_angle));
+        float m = length(q - c * clamp(dot(q, c), 0.0, clip_shape.w));
+        d = max(d, m * sign(c.y * q.x - c.x * q.y));
+    }
+    return d;
+}
+
+float clip_coverage() {
+    if (clip_kind == CLIP_NONE) return 1.0;
+    if (clip_kind == CLIP_MASK) return texelFetch(mask, ivec2(gl_FragCoord.xy), 0).r;
+    vec2 p = (clip_frame * vec3(gl_FragCoord.xy, 1.0)).xy;
+    float d = clip_kind == CLIP_RECT ? rect_sdf(p) : annular_sector_sdf(p);
+    return clamp(0.5 - d * clip_params.z, 0.0, 1.0);
+}
+
+void main() {
+    float coverage = clip_coverage();
+    float opacity = picking ? step(0.5, coverage) : alpha * coverage;
+    if (opacity >= 1.0) discard;
+    if (fade_group) {
+        fragment_color = vec4(opacity);
+        return;
+    }
+    vec4 backdrop_color = texelFetch(backdrop, ivec2(gl_FragCoord.xy) - backdrop_origin, 0);
+    fragment_color = picking ? backdrop_color : (1.0 - opacity) * backdrop_color;
+}`;
+const MASK_VERTEX_SHADER = `
+precision highp float;
+uniform mat3 local_px_to_ndc;
+in vec2 position;
+void main() {
+    gl_Position = vec4((local_px_to_ndc * vec3(position, 1.0)).xy, 0.0, 1.0);
+}`;
+const MASK_FRAGMENT_SHADER = `
+precision highp float;
+out vec4 fragment_color;
+void main() {
+    fragment_color = vec4(1.0);
+}`;
+function overlay_mesh(positions, item_size, uniforms, vertexShader, fragmentShader) {
+    const geometry = new L();
+    geometry.setAttribute("position", new Z(positions, item_size));
+    const material = new so({
+        uniforms,
+        vertexShader,
+        fragmentShader,
+        glslVersion: Af,
+        blending: Ul,
+        side: Yd,
+        depthTest: false,
+        depthWrite: false
+    });
+    const mesh = new Ct(geometry, material);
+    mesh.frustumCulled = false;
+    const scene = new _r();
+    scene.add(mesh);
+    return {
+        scene,
+        mesh,
+        uniforms
+    };
+}
+function create_close_pass() {
+    const uniforms = {
+        backdrop: new Wh(null),
+        mask: new Wh(null),
+        alpha: new Wh(1),
+        picking: new Wh(false),
+        fade_group: new Wh(false),
+        backdrop_origin: new Wh(new T()),
+        clip_kind: new Wh(CLIP_KINDS.none),
+        clip_frame: new Wh(new Gt()),
+        clip_shape: new Wh(new ot()),
+        clip_params: new Wh(new w())
+    };
+    const triangle = new Float32Array([
+        -1,
+        -1,
+        0,
+        3,
+        -1,
+        0,
+        -1,
+        3,
+        0
+    ]);
+    return overlay_mesh(triangle, 3, uniforms, FULLSCREEN_VERTEX_SHADER, CLOSE_GROUP_FRAGMENT_SHADER);
+}
+function create_mask_pass() {
+    const uniforms = {
+        local_px_to_ndc: new Wh(new Gt())
+    };
+    return overlay_mesh(new Float32Array(6), 2, uniforms, MASK_VERTEX_SHADER, MASK_FRAGMENT_SHADER);
+}
+function clip_uniforms(region) {
+    if (region.kind === "rect") {
+        const [x1, y1, w, h] = region.bounds;
+        return {
+            shape: [
+                x1 + w / 2,
+                y1 + h / 2,
+                w / 2,
+                h / 2
+            ],
+            center_angle: 0,
+            half_angle: 0
+        };
+    }
+    const full_circle = region.half_angle >= Math.PI - 1e-4;
+    return {
+        shape: [
+            ...region.center,
+            ...region.radii
+        ],
+        center_angle: region.center_angle,
+        half_angle: full_circle ? FULL_CIRCLE_HALF_ANGLE : region.half_angle
+    };
+}
+class SceneGroupCompositor {
+    constructor(screen){
+        this.screen = screen;
+        this.textures = new Map();
+        this.mask_target = undefined;
+        this.close_pass = undefined;
+        this.mask_pass = undefined;
+        this.depth = 0;
+    }
+    is_reusable(texture, width, height) {
+        const { canvas  } = this.screen;
+        const image = texture?.image;
+        const is_large_enough = image?.width >= width && image?.height >= height;
+        return is_large_enough && image.width <= canvas.width && image.height <= canvas.height;
+    }
+    device_area(rect) {
+        const { canvas , px_per_unit  } = this.screen;
+        const [x1, y1, w, h] = rect.map((v)=>v * px_per_unit);
+        const left = Math.max(0, Math.floor(x1));
+        const bottom = Math.max(0, Math.floor(y1));
+        const right = Math.min(canvas.width, Math.ceil(x1 + w));
+        const top = Math.min(canvas.height, Math.ceil(y1 + h));
+        return [
+            left,
+            bottom,
+            Math.max(1, right - left),
+            Math.max(1, top - bottom)
+        ];
+    }
+    copy_image([x1, y1, width, height], picking) {
+        const { renderer  } = this.screen;
+        const key = `${this.depth} ${picking ? "picking" : "color"}`;
+        let texture = this.textures.get(key);
+        if (!this.is_reusable(texture, width, height)) {
+            texture?.dispose();
+            texture = new nh(width, height);
+            texture.type = picking ? pi : Sl;
+            this.textures.set(key, texture);
+        }
+        renderer.state.activeTexture(renderer.getContext().TEXTURE0);
+        renderer.copyFramebufferToTexture(texture, new T(x1, y1));
+        return texture;
+    }
+    needs_group(scene, placement, picking) {
+        return !placement.clips_exactly || !picking && scene.alpha.value < 1;
+    }
+    open_layer(scene, placement, alpha) {
+        const layer_placement = {
+            ...placement,
+            clips_exactly: true
+        };
+        return {
+            ...this.open_group(scene, layer_placement, false),
+            alpha
+        };
+    }
+    open_group(scene, placement, picking) {
+        const area = this.device_area(placement.clip);
+        const backdrop = this.copy_image(area, picking);
+        this.depth += 1;
+        return {
+            scene,
+            placement,
+            picking,
+            backdrop,
+            origin: area.slice(0, 2),
+            alpha: scene.alpha.value
+        };
+    }
+    close_group({ scene , placement , picking , backdrop , origin , alpha  }) {
+        this.depth -= 1;
+        this.close_pass ??= create_close_pass();
+        const { renderer , px_per_unit  } = this.screen;
+        const { uniforms  } = this.close_pass;
+        const region = placement.clips_exactly ? {
+            kind: "none"
+        } : placement.region;
+        uniforms.backdrop.value = backdrop;
+        uniforms.backdrop_origin.value.fromArray(origin);
+        uniforms.mask.value = region.kind === "mask" ? this.render_mask(scene, placement) : backdrop;
+        uniforms.alpha.value = alpha;
+        uniforms.picking.value = picking;
+        uniforms.clip_kind.value = CLIP_KINDS[region.kind];
+        if (region.kind === "rect" || region.kind === "sector") {
+            const { frame , area  } = placement;
+            const { shape , center_angle , half_angle  } = clip_uniforms(region);
+            const device_px_per_local_px = px_per_unit * Math.sqrt(Math.abs(frame.determinant()));
+            uniforms.clip_shape.value.fromArray(shape);
+            uniforms.clip_params.value.set(center_angle, half_angle, device_px_per_local_px);
+            uniforms.clip_frame.value.copy(translation(-area[0], -area[1]).multiply(frame.clone().invert()).multiply(scaling(1 / px_per_unit, 1 / px_per_unit)));
+        }
+        set_viewport(this.screen, figure_area(scene));
+        set_scissor(this.screen, placement.clip);
+        renderer.autoClear = false;
+        if (picking) {
+            this.draw_close_pass(false, Ul);
+        } else {
+            this.draw_close_pass(true, Kd, np, sa);
+            this.draw_close_pass(false, Kd, rp, rp);
+        }
+    }
+    draw_close_pass(fade_group, blending, blendSrc = rp, blendDst = np) {
+        const { renderer , camera  } = this.screen;
+        const { scene , mesh , uniforms  } = this.close_pass;
+        uniforms.fade_group.value = fade_group;
+        Object.assign(mesh.material, {
+            blending,
+            blendSrc,
+            blendDst
+        });
+        mesh.material.uniformsNeedUpdate = true;
+        renderer.render(scene, camera);
+    }
+    render_mask(scene, { frame , area , region  }) {
+        this.mask_pass ??= create_mask_pass();
+        const { renderer , camera , canvas  } = this.screen;
+        const { mesh , uniforms  } = this.mask_pass;
+        if (this.mask_target?.width != canvas.width || this.mask_target?.height != canvas.height) {
+            this.mask_target?.dispose();
+            this.mask_target = new Hi(canvas.width, canvas.height, {
+                samples: 4,
+                depthBuffer: false,
+                minFilter: Ut,
+                magFilter: Ut
+            });
+        }
+        mesh.geometry.dispose();
+        mesh.geometry = new L();
+        mesh.geometry.setAttribute("position", new Z(region.triangles, 2));
+        uniforms.local_px_to_ndc.value.copy(figure_px_to_ndc(figure_area(scene)).multiply(frame).multiply(translation(area[0], area[1])));
+        const target = renderer.getRenderTarget();
+        renderer.setRenderTarget(this.mask_target);
+        renderer.setClearColor(new P(0), 0.0);
+        renderer.clear(true, false, false);
+        renderer.autoClear = false;
+        renderer.render(this.mask_pass.scene, camera);
+        renderer.setRenderTarget(target);
+        return this.mask_target.texture;
+    }
+    dispose() {
+        this.textures.forEach((texture)=>texture.dispose());
+        this.textures.clear();
+        this.mask_target?.dispose();
+        for (const pass of [
+            this.close_pass,
+            this.mask_pass
+        ]){
+            pass?.mesh.geometry.dispose();
+            pass?.mesh.material.dispose();
+        }
+    }
+}
 function events2unitless(screen, event) {
     const { canvas , winscale , renderer  } = screen;
     const rect = canvas.getBoundingClientRect();
@@ -22644,8 +23248,7 @@ function Identity4x4() {
 }
 function in_scene(scene, mouse_event) {
     const [x1, y1] = events2unitless(scene.screen, mouse_event);
-    const [sx, sy, sw, sh] = scene.viewport.value;
-    return x1 >= sx && x1 < sx + sw && y1 >= sy && y1 < sy + sh;
+    return is_inside_scene(scene, x1, y1);
 }
 function attach_3d_camera(canvas, makie_camera, cam3d, light_dir, scene) {
     if (cam3d === undefined) {
@@ -22902,6 +23505,8 @@ function connect_plot(scene, plot) {
     uniforms.light_direction = scene.light_direction;
     uniforms.ambient = scene.ambient;
     uniforms.light_color = scene.light_color;
+    uniforms.scene_frame = scene.scene_frame;
+    uniforms.device_to_figure_px = scene.device_to_figure_px;
 }
 function filter_by_key(dict, keys, default_value = false) {
     const result = {};
@@ -23047,6 +23652,11 @@ function deserialize_scene(data, screen, parent_scene = null) {
     scene.backgroundcolor_alpha = data.backgroundcolor_alpha;
     scene.clearscene = data.clearscene;
     scene.visible = data.visible;
+    scene.frame_transform = data.frame_transform;
+    scene.clip = data.clip;
+    scene.alpha = data.alpha;
+    scene.scene_frame = new mod.Uniform(new mod.Matrix4());
+    scene.device_to_figure_px = new mod.Uniform(new mod.Matrix3());
     const camera = new MakieCamera();
     camera.screen = screen;
     scene.wgl_camera = camera;
@@ -23069,7 +23679,10 @@ function deserialize_scene(data, screen, parent_scene = null) {
         data.backgroundcolor,
         data.backgroundcolor_alpha,
         data.clearscene,
-        data.visible
+        data.visible,
+        data.frame_transform,
+        data.clip,
+        data.alpha
     ]){
         on(observable);
     }
@@ -23164,6 +23777,7 @@ class Plot {
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
         this.mesh.renderOrder = this.plot_data.gl_zindex;
+        this.mesh.alpha_layers = this.plot_data.alpha_layers;
         this.mesh.plot_object = this;
         this.mesh.visible = this.plot_data.visible;
     }
@@ -23209,6 +23823,8 @@ class Plot {
                 this.mesh.visible = value;
             } else if (key === "gl_zindex") {
                 this.mesh.renderOrder = value;
+            } else if (key === "alpha_layers") {
+                this.mesh.alpha_layers = value;
             } else {
                 console.warn(`Unknown key ${key} in Plot: ${this.name}`);
             }
@@ -23470,7 +24086,7 @@ function lines_vertex_shader(uniforms, attributes, is_linesegments) {
                 f_alpha_weight = min(1.0, width / AA_RADIUS);
 
                 // clip space position
-                gl_Position = vec4(2.0 * point.xy / (px_per_unit * resolution) - 1.0, point.z, 1.0);
+                gl_Position = scene_frame * vec4(2.0 * point.xy / (px_per_unit * resolution) - 1.0, point.z, 1.0);
             }
         `;
     } else {
@@ -23950,7 +24566,7 @@ function lines_vertex_shader(uniforms, attributes, is_linesegments) {
                 f_alpha_weight = min(1.0, width / AA_RADIUS);
 
                 // clip space position
-                gl_Position = vec4(2.0 * point.xy / (px_per_unit * resolution) - 1.0, point.z, 1.0);
+                gl_Position = scene_frame * vec4(2.0 * point.xy / (px_per_unit * resolution) - 1.0, point.z, 1.0);
             }
         `;
     }
@@ -23995,6 +24611,7 @@ function lines_fragment_shader(uniforms, attributes) {
     flat in vec4 f_miter_vecs;
 
     uniform uint object_id;
+    uniform mat3 device_to_figure_px;
     ${uniform_decl}
 
     out vec4 fragment_color;
@@ -24108,6 +24725,7 @@ function lines_fragment_shader(uniforms, attributes) {
 
 
     void main(){
+        vec2 figure_px = (device_to_figure_px * vec3(gl_FragCoord.xy, 1.0)).xy;
         vec4 color;
 
         // f_quad_sdf.x is the distance from p1, negative in v1 direction.
@@ -24118,8 +24736,8 @@ function lines_fragment_shader(uniforms, attributes) {
 
     #ifndef DEBUG
         // discard fragments that are other side of the truncated joint
-        float discard_sdf1 = dot(gl_FragCoord.xy - f_linepoints.xy, f_miter_vecs.xy);
-        float discard_sdf2 = dot(gl_FragCoord.xy - f_linepoints.zw, f_miter_vecs.zw);
+        float discard_sdf1 = dot(figure_px - f_linepoints.xy, f_miter_vecs.xy);
+        float discard_sdf2 = dot(figure_px - f_linepoints.zw, f_miter_vecs.zw);
         if ((f_quad_sdf.x > 0.0 && discard_sdf1 > 0.0) ||
             (f_quad_sdf.y > 0.0 && discard_sdf2 >= 0.0))
             discard;
@@ -24207,8 +24825,8 @@ function lines_fragment_shader(uniforms, attributes) {
         color.rgb -= vec3(0.4) * step(0.0, sdf);
 
         // Mark discarded space in red/blue
-        float discard_sdf1 = dot(gl_FragCoord.xy - f_linepoints.xy, f_miter_vecs.xy);
-        float discard_sdf2 = dot(gl_FragCoord.xy - f_linepoints.zw, f_miter_vecs.zw);
+        float discard_sdf1 = dot(figure_px - f_linepoints.xy, f_miter_vecs.xy);
+        float discard_sdf2 = dot(figure_px - f_linepoints.zw, f_miter_vecs.zw);
         if (f_quad_sdf.x > 0.0 && discard_sdf1 > 0.0)
             color.r += 0.5;
         if (f_quad_sdf.y > 0.0 && discard_sdf2 >= 0.0)
@@ -24681,6 +25299,7 @@ function dispose_screen(screen, notify_close = true) {
             window_open: false
         });
     }
+    screen.compositor?.dispose();
     if (renderer) {
         const canvas = renderer.domElement;
         if (canvas.parentNode) {
@@ -24725,56 +25344,30 @@ function check_screen(screen) {
     }
     return true;
 }
-function intersect_viewports(area, clip) {
-    if (!area || !clip) return area || clip;
-    const [x1, y1, w, h] = area;
-    const [cx, cy, cw, ch] = clip;
-    const left = Math.max(x1, cx);
-    const bottom = Math.max(y1, cy);
-    return [
-        left,
-        bottom,
-        Math.min(x1 + w, cx + cw) - left,
-        Math.min(y1 + h, cy + ch) - bottom
-    ];
-}
 function render_scene(scene, picking = false) {
     if (!check_screen(scene.screen)) {
         return false;
     }
-    let clip = null;
-    for(let parent = scene.parent_scene; parent; parent = parent.parent_scene){
-        if (!parent.visible.value) return true;
-        clip = intersect_viewports(parent.viewport.value, clip);
+    if (!has_visible_ancestors(scene)) {
+        return true;
     }
-    return render_scene_tree(scene, picking, clip);
+    scene.screen.compositor.depth = 0;
+    return render_scene_tree(scene, picking, parent_placement(scene));
 }
-function render_scene_tree(scene, picking, parent_clip) {
+function render_scene_tree(scene, picking, parent) {
     if (!scene.visible.value) {
         return true;
     }
-    const area = scene.viewport.value;
-    const clip = intersect_viewports(area, parent_clip);
-    if (clip && (clip[2] <= 0 || clip[3] <= 0)) {
+    const placement = place_scene(scene, parent);
+    if (is_empty_rect(placement.area) || is_empty_rect(placement.clip)) {
         return true;
     }
-    if (area) {
-        const { renderer , camera , px_per_unit  } = scene.screen;
-        renderer.autoClear = scene.clearscene.value;
-        renderer.setViewport(...area.map((x1)=>x1 * px_per_unit));
-        renderer.setScissor(...clip.map((x1)=>x1 * px_per_unit));
-        renderer.setScissorTest(true);
-        if (picking) {
-            renderer.setClearAlpha(0);
-            renderer.setClearColor(new mod.Color(0), 0.0);
-        } else {
-            const alpha = scene.backgroundcolor_alpha.value;
-            renderer.setClearColor(scene.backgroundcolor.value, alpha);
-        }
-        if (!scene.clearscene.value) renderer.clearDepth();
-        renderer.render(scene, camera);
-    }
-    return scene.scene_children.every((child)=>render_scene_tree(child, picking, clip));
+    const { compositor  } = scene.screen;
+    const group = compositor.needs_group(scene, placement, picking) ? compositor.open_group(scene, placement, picking) : undefined;
+    render_placed_scene(scene, placement, picking);
+    const all_rendered = scene.scene_children.every((child)=>render_scene_tree(child, picking, placement));
+    if (group) compositor.close_group(group);
+    return all_rendered;
 }
 function start_renderloop(three_scene) {
     const screen = three_scene.screen;
@@ -25251,6 +25844,7 @@ function create_scene(wrapper, canvas, canvas_width, scenes, comm, width, height
         requires_update: true,
         frame_count: 0
     };
+    screen.compositor = new SceneGroupCompositor(screen);
     canvas.wglmakie_screen = screen;
     add_canvas_events(screen, comm, resize_to);
     set_render_size(screen, width, height);

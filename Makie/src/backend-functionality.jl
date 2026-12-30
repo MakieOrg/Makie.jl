@@ -352,6 +352,7 @@ end
 function add_computation!(plot::PrimitivePlotTypes, ::Val{:gl_zindex})
     add_depth_estimate!(parent_scene(plot), plot)
     register_has_transparent_color!(plot.attributes)
+    add_computation!(plot, Val(:alpha_layers))
 
     plot_group = if plot isa Volume # manual depth compose, last
         :volume
@@ -364,9 +365,9 @@ function add_computation!(plot::PrimitivePlotTypes, ::Val{:gl_zindex})
 
     map!(
         plot,
-        [:in3Dscene, :has_transparent_color, :fxaa, :plot_group, :depth_estimate, :zorder_shift],
+        [:in3Dscene, :has_transparent_color, :alpha_layers, :fxaa, :plot_group, :depth_estimate, :zorder_shift],
         :gl_zindex
-    ) do in3D, transparent, fxaa, plot_group, depth, shift
+    ) do in3D, transparent, alpha_layers, fxaa, plot_group, depth, shift
         # clamp depth so we guarantee the -1 .. 1 range
         # don't clamp depth_estimate so the true value is easy to access
         # add shift afterwards so shift can overpower groups defined for W/GLMakie
@@ -374,7 +375,7 @@ function add_computation!(plot::PrimitivePlotTypes, ::Val{:gl_zindex})
 
         if in3D
             # Render order:
-            if transparent || plot_group === :volume
+            if transparent || !isempty(alpha_layers) || plot_group === :volume
                 # Transparent plots should render after opaque ones, back to front.
                 # Volume is always considered transparent.
                 # Volume may need other things to write to the depth buffer first

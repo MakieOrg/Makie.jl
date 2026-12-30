@@ -136,7 +136,7 @@ function initialize_block!(ax::Axis; palette = nothing)
         backgroundcolor = ax.backgroundcolor, zindex = -1
     )
     # Decorations use the window-absolute pixel space of the block scene
-    decoration_scene = Scene(ax.blockscene)
+    decoration_scene = Scene(ax.blockscene, clip = nothing)
     campixel!(decoration_scene; absolute = true)
     ax.decoration_scene = decoration_scene
 

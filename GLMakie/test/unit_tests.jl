@@ -754,3 +754,62 @@ end
         end
     end
 end
+
+@testset "Scene groups" begin
+    pixel(img, x, y) = RGBf(img[size(img, 1) - y + 1, x])
+    render(scene) = colorbuffer(scene; px_per_unit = 1)
+    looks_like(a, b) = isapprox(a, b; atol = 3 / 255)
+    proxy(scene) = only(
+        stage for stage in Makie.getscreen(scene, GLMakie).render_context.render_plan.stages
+            if stage isa GLMakie.SceneProxyStage
+    )
+    white_root() = Scene(; size = (100, 100), camera = campixel!, clear = true, backgroundcolor = :white)
+    full = Rect2f(0, 0, 100, 100)
+    solid!(scene, rect, color; kw...) = mesh!(scene, rect; color, shading = NoShading, kw...)
+
+    @testset "scenes without groups allocate nothing" begin
+        root = white_root()
+        solid!(Scene(root; camera = campixel!, viewport = Rect2i(20, 20, 50, 50)), full, :red)
+        render(root)
+        @test isempty(proxy(root).compositor.backdrops)
+    end
+
+    @testset "one backdrop per nesting depth" begin
+        root = white_root()
+        for _ in 1:2
+            group = Scene(root; camera = campixel!, alpha = 0.5)
+            solid!(Scene(group; camera = campixel!, alpha = 0.5), full, :black)
+        end
+        render(root)
+        @test length(proxy(root).compositor.backdrops) == 2
+    end
+
+    @testset "alpha with OIT" begin
+        root = white_root()
+        group = Scene(root; camera = campixel!, alpha = 0.5, oit = true)
+        solid!(group, full, (:black, 0.5); transparency = true)
+        @test looks_like(pixel(render(root), 50, 50), RGBf(0.75, 0.75, 0.75))
+    end
+
+    @testset "picking" begin
+        root = white_root()
+        behind = solid!(root, full, :green)
+        clipped = Scene(root; camera = campixel!, clip = Circle(Point2f(0, 0), 70.0f0))
+        inside = solid!(Scene(clipped; camera = campixel!, alpha = 0.5), full, :red)
+        rotate_half = Makie.frame_rotation(pi, Point2f(50, 50))
+        rotated = Scene(root; camera = campixel!, viewport = Rect2i(0, 0, 20, 20), frame_transform = rotate_half)
+        moved = solid!(rotated, full, :blue)
+        render(root)
+        @test pick(root, Point2f(40, 40))[1] === inside
+        @test pick(root, Point2f(60, 60))[1] === behind
+        @test pick(root, Point2f(90, 90))[1] === moved
+    end
+
+    @testset "resizing" begin
+        root = white_root()
+        solid!(Scene(root; camera = campixel!, alpha = 0.5), Rect2f(0, 0, 300, 300), :black)
+        render(root)
+        resize!(root, 200, 200)
+        @test looks_like(pixel(render(root), 150, 150), RGBf(0.5, 0.5, 0.5))
+    end
+end

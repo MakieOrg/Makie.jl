@@ -297,7 +297,7 @@ function initialize_block!(cb::Colorbar; kwargs...)
 
     # Run the normal color(map) processing. This either uses the inputs given
     # to `Colorbar()` explicitly, or the inputs extracted from a plot.
-    register_colormapping_without_color!(cb.attributes)
+    register_colormapping_without_color!(cb.attributes, :colormap_alpha)
 
     # Auto dim conversion
     cdc = cb.dim_conversion[]

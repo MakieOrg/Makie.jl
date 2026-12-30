@@ -144,6 +144,7 @@ export @L_str, @colorant_str
 export ConversionTrait, NoConversion, PointBased, GridBased, VertexGrid, CellGrid, ImageLike, VolumeLike
 export plotkey, attributes, used_attributes
 export Linestyle
+export LayerAlpha
 assetpath(files...) = normpath(joinpath(artifact"MakieAssets", files...))
 loadasset(files...) = FileIO.load(assetpath(files...))
 
@@ -207,6 +208,7 @@ include("dim-converts/dates-integration.jl")
 include("dim-converts/argument_dims.jl")
 
 include("scenes.jl")
+include("scene_frames.jl")
 include("float32-scaling.jl")
 
 include("interfaces.jl")
@@ -416,6 +418,7 @@ include("ffmpeg-util.jl")
 include("recording.jl")
 include("event-recorder.jl")
 include("backend-functionality.jl")
+include("layer_alpha.jl")
 
 # bezier paths
 export BezierPath, MoveTo, LineTo, CurveTo, EllipticalArc, ClosePath
@@ -597,6 +600,7 @@ export content
 export resize_to_layout!
 
 include("makielayout/MakieLayout.jl")
+include("makielayout/block_frames.jl")
 include("figureplotting.jl")
 include("basic_recipes/series.jl")
 include("basic_recipes/glyphs.jl")

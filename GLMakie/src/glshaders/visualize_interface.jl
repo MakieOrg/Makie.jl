@@ -135,7 +135,7 @@ initialize_renderobject!(screen, stage, robj, plot) = nothing
 renders_in_stage(robj, ::GLRenderStage) = false
 function renders_in_stage(plot::Plot, stage::RenderPlots)
     ssao = to_value(get(plot.attributes, :ssao, false))::Bool
-    transparency = to_value(get(plot.attributes, :transparency, false))::Bool
+    transparency = to_value(get(plot.attributes, :transparency, false))::Bool && isempty(Makie.alpha_layers(plot))
 
     return compare(ssao, stage.ssao) && compare(transparency, stage.transparency)
 end

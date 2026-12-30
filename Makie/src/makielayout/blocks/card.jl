@@ -321,7 +321,7 @@ function initialize_block!(card::Card)
         (ev.button === Mouse.left && ev.action === Mouse.press) || return Consume(false)
         card.visible[] || return Consume(false)
         is_mouse_target(blockscene) || return Consume(false)
-        pos = Point2f(events(blockscene).mouseposition[])
+        pos = Point2f(layout_mouseposition(blockscene))
         pos in card.headerrect[] || return Consume(false)
         # The accessory cell belongs to whatever the user put there — a press
         # over it is that widget's, not the card's. An EMPTY layout reports the

@@ -2,6 +2,7 @@ precision highp float;
 precision highp int;
 
 uniform mat4 projection;
+uniform mat4 scene_frame;
 uniform mat4 view;
 uniform int uniform_num_clip_planes;
 uniform vec4 uniform_clip_planes[8];
@@ -168,6 +169,7 @@ void main(){
     vec4 quad_vertex = (trans * vec4(2.0 * padded_bbox_size * get_position(), 0.0, 0.0));
     gl_Position = vclip + quad_vertex;
     gl_Position.z += gl_Position.w * get_depth_shift();
+    gl_Position = scene_frame * gl_Position;
 
     frag_instance_id = uint(gl_InstanceID);
 }

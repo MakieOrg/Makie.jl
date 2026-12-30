@@ -138,25 +138,34 @@ function run_stage(screen, fb, glscenes, ::ScreenClearStage, parent)
 end
 
 
-struct SceneProxyStage <: GLRenderStage end
+struct SceneProxyStage <: GLRenderStage
+    compositor::SceneGroupCompositor
+end
 
-construct(::Val{:SceneProxy}, screen, inputs, parent) = SceneProxyStage()
+construct(::Val{:SceneProxy}, screen, inputs, parent) = SceneProxyStage(SceneGroupCompositor(screen))
+destroy!(stage::SceneProxyStage, preserve) = destroy!(stage.compositor)
+on_resize(stage::SceneProxyStage, w, h) = resize!(stage.compositor, w, h)
 
-function run_stage(screen, framebuffer, glscenes, ::SceneProxyStage, parent, capture)
+function run_stage(screen, framebuffer, glscenes, stage::SceneProxyStage, parent, capture)
     require_context(screen.glscreen)
 
     glEnable(GL_SCISSOR_TEST)
+    compositor = stage.compositor
+    empty!(compositor.open_groups)
 
     # render each scene with its own render graph back to front
     for (idx, glscene) in enumerate(glscenes)
         scene = glscene.scene
+        close_finished_groups!(compositor, framebuffer, scene)
         # A hidden ancestor hides the whole subtree, whatever the scene's own `visible`
-        if !Makie.scene_visible(scene) || (!scene.clear[] && isempty(scene.plots))
-            continue
-        end
+        Makie.scene_visible(scene) || continue
+        # An empty scene still clips and fades its descendants
+        Makie.needs_group(scene) && open_group!(compositor, framebuffer, scene, screen.px_per_unit[])
+        !scene.clear[] && isempty(scene.plots) && continue
 
         render_scene(screen, glscene, glscene.render_plan, idx, capture)
     end
+    close_all_groups!(compositor, framebuffer)
 
     glDisable(GL_SCISSOR_TEST)
 
@@ -166,6 +175,30 @@ end
 pixel_rect(area::Rect2, ppu) = (round.(Int, ppu .* minimum(area))..., round.(Int, ppu .* widths(area))...)
 
 scene_pixel_viewport(scene, ppu) = pixel_rect(viewport(scene)[], ppu)
+
+"""
+    SceneRaster(scene, ppu, framebuffer_size)
+
+How the clip space of `scene` maps to the framebuffer. Usually the scene has its
+own GL viewport and `frame` is the identity. If its content is transformed or may
+leave the viewport, the GL viewport covers the framebuffer and `frame` places the
+scene in it.
+"""
+struct SceneRaster
+    viewport::NTuple{4, Int}
+    frame::Mat4f
+    device_to_figure_px::Mat3f
+    transformed::Bool
+end
+
+function SceneRaster(scene::Scene, ppu, framebuffer_size)
+    if Makie.stays_in_viewport(scene)
+        return SceneRaster(scene_pixel_viewport(scene, ppu), Mat4f(I), Mat3f(I), false)
+    end
+    frame = Makie.scene_frame_matrix(scene)
+    device_to_figure_px = Makie.frame_scaling(ppu) * inv(Makie.cumulative_frame_transform(scene)) * Makie.frame_scaling(1 / ppu)
+    return SceneRaster((0, 0, framebuffer_size...), frame, Mat3f(device_to_figure_px), true)
+end
 
 function render_scene(screen, glscene::GLScene, render_plan::GLRenderPlan, scene_idx, capture)
     # This is the per-scene part of the render pipeline. It's rendering is
@@ -178,7 +211,7 @@ function render_scene(screen, glscene::GLScene, render_plan::GLRenderPlan, scene
     # yet is the empty `Rect2i()` sentinel, which doesn't round to pixels.
     clip = pixel_rect(Makie.effective_clip(glscene.scene), ppu)
     (clip[3] <= 0 || clip[4] <= 0) && return
-    area = scene_pixel_viewport(glscene.scene, ppu)
+    area = SceneRaster(glscene.scene, ppu, framebuffer_size(screen)).viewport
 
     for (stage_idx, (stage, framebuffer, parent)) in enumerate(render_plan)
         # scene related setup can happen once here.
@@ -377,6 +410,13 @@ function contains_robj_variant(glscene, name::Symbol)
     return any(robj -> haskey(robj.variants, name), glscene.renderobjects)
 end
 
+has_alpha_layers(glscene) = any(robj -> !isempty(robj.alpha_layers), glscene.renderobjects)
+
+function scene_group_compositor(screen)
+    stages = screen.render_context.render_plan.stages
+    return stages[findfirst(stage -> stage isa SceneProxyStage, stages)].compositor
+end
+
 function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
     contains_robj_variant(glscene, stage.variant) || return
 
@@ -386,6 +426,7 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
 
         # This is clearing specific to how we render plots, not scene related clearing
         ppu = screen.px_per_unit[]
+        raster = SceneRaster(glscene.scene, ppu, size(framebuffer))
         if !isempty(stage.clear)
             for (idx, color) in stage.clear
                 idx <= framebuffer.counter || break
@@ -395,15 +436,28 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
 
         is_oit = stage.variant === :oit_render
         oit_scale = is_oit ? Float32(to_value(parent.attributes[:transparency_weight_scale])) : 0.0f0
-        for elem in glscene.renderobjects
-            elem.visible || continue
+        function draw(elem)
+            elem.visible || return
             instructions = get(elem.variants, stage.variant, nothing)
-            instructions === nothing && continue
+            instructions === nothing && return
             elem[:px_per_unit] = ppu
+            elem[:scene_frame] = raster.frame
+            elem[:device_to_figure_px] = raster.device_to_figure_px
             is_oit && (elem[:oit_scale] = oit_scale)
 
             stage.prerender(elem[:overdraw]::UInt8)
             render(elem, instructions)
+            return
+        end
+
+        if has_alpha_layers(glscene)
+            compositor = scene_group_compositor(screen)
+            robjs = filter(elem -> elem.visible && haskey(elem.variants, stage.variant), glscene.renderobjects)
+            Makie.draw_in_layers(draw, robjs, elem -> elem.alpha_layers) do draw_layer, alpha
+                draw_faded(draw_layer, compositor, framebuffer, glscene.scene, raster.viewport, ppu, alpha)
+            end
+        else
+            foreach(draw, glscene.renderobjects)
         end
     catch e
         @error "Error while rendering!" exception = e
@@ -474,6 +528,7 @@ function construct(::Val{:SSAO1}, screen, inputs, parent)
     inputs[:bias] = 0.025f0
     inputs[:radius] = 0.5f0
     inputs[:scene_viewport] = Vec4f(0, 0, 1, 1)
+    inputs[:ndc_to_uv] = Mat2f(I)
     robj = PostProcessRenderObject(screen, inputs, shader)
 
     return RenderPass{:SSAO1}(robj)
@@ -501,6 +556,12 @@ function construct(::Val{:SSAO2}, screen, inputs, parent)
     return RenderPass{:SSAO2}(robj)
 end
 
+# (x, y, w, h) of the area containing this scene's positions and normals, in texture coordinates
+function ssao_sample_bounds(scene, raster::SceneRaster, ppu, wh)
+    area = raster.transformed ? pixel_rect(Makie.effective_clip(scene), ppu) : raster.viewport
+    return Vec4f(area) ./ Vec4f(wh..., wh...)
+end
+
 function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO1}, parent)
     # Skip SSAO if nothing renders to SSAO buffers in RenderPlots. Note that
     # without this, the clearing in RenderPlots needs to run
@@ -515,7 +576,10 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO1}, pare
     data[:radius] = Float32(to_value(parent.attributes[:radius]))
     wh = size(framebuffer)
     data[:noise_scale] = Vec2f(0.25f0 .* wh)
-    data[:scene_viewport] = Vec4f(scene_pixel_viewport(scene, screen.px_per_unit[])) ./ Vec4f(wh..., wh...)
+    ppu = screen.px_per_unit[]
+    raster = SceneRaster(scene, ppu, wh)
+    data[:scene_viewport] = ssao_sample_bounds(scene, raster, ppu, wh)
+    data[:ndc_to_uv] = Mat2f(0.5f0 .* raster.frame[Vec(1, 2), Vec(1, 2)] .* Vec2f(raster.viewport[3:4] ./ wh))
     glViewport(0, 0, wh...)
     GLAbstraction.render(stage.robj)
 
@@ -530,7 +594,8 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPass{:SSAO2}, pare
     wh = size(framebuffer)
     data[:blur_range] = Int32(to_value(parent.attributes[:blur]))
     data[:inv_texel_size] = rcpframe(wh)
-    data[:scene_viewport] = Vec4f(scene_pixel_viewport(scene, screen.px_per_unit[])) ./ Vec4f(wh..., wh...)
+    ppu = screen.px_per_unit[]
+    data[:scene_viewport] = ssao_sample_bounds(scene, SceneRaster(scene, ppu, wh), ppu, wh)
     glViewport(0, 0, wh...)
     GLAbstraction.render(stage.robj)
 

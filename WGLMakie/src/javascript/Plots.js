@@ -60,6 +60,8 @@ function connect_plot(scene, plot) {
     uniforms.light_direction = scene.light_direction;
     uniforms.ambient = scene.ambient;
     uniforms.light_color = scene.light_color;
+    uniforms.scene_frame = scene.scene_frame;
+    uniforms.device_to_figure_px = scene.device_to_figure_px;
 }
 
 
@@ -122,6 +124,7 @@ export class Plot {
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
         this.mesh.renderOrder = this.plot_data.gl_zindex;
+        this.mesh.alpha_layers = this.plot_data.alpha_layers;
         this.mesh.plot_object = this;
         this.mesh.visible = this.plot_data.visible;
     }
@@ -174,6 +177,8 @@ export class Plot {
                 this.mesh.visible = value;
             } else if (key === "gl_zindex") {
                 this.mesh.renderOrder = value;
+            } else if (key === "alpha_layers") {
+                this.mesh.alpha_layers = value;
             } else {
                 console.warn(`Unknown key ${key} in Plot: ${this.name}`);
             }

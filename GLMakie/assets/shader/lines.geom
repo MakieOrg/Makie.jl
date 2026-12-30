@@ -44,6 +44,7 @@ uniform float pattern_length;
 uniform vec2 resolution;
 uniform vec2 scene_origin;
 uniform float px_per_unit;
+uniform mat4 scene_frame;
 
 uniform int linecap;
 uniform int joinstyle;
@@ -79,7 +80,7 @@ struct LineVertex {
 };
 
 void emit_vertex(LineVertex vertex) {
-    gl_Position    = vec4(2.0 * vertex.position.xy / (px_per_unit * resolution) - 1.0, vertex.position.z, 1.0);
+    gl_Position    = scene_frame * vec4(2.0 * vertex.position.xy / (px_per_unit * resolution) - 1.0, vertex.position.z, 1.0);
     f_quad_sdf    = vertex.quad_sdf;
     f_truncation   = vertex.truncation;
     f_linestart    = vertex.linestart;

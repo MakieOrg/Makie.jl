@@ -8,7 +8,7 @@ function attribute_groups(::Type{Colorbar})
     grid = filter(k -> startswith(k, "grid"), str_keys)
     minortick = filter(k -> startswith(k, "minortick"), str_keys)
     spine = filter(k -> contains(k, "spine"), str_keys)
-    manual = [:colormap, :colorrange, :value, :highclip, :lowclip, :scale, :alpha, :dim_conversion, :limits, :values]
+    manual = [:colormap, :colorrange, :value, :highclip, :lowclip, :scale, :colormap_alpha, :dim_conversion, :limits, :values]
 
     push!(
         groups,

@@ -2,6 +2,7 @@ precision highp float;
 precision highp int;
 
 uniform mat4 projection;
+uniform mat4 scene_frame;
 uniform mat4 view;
 uniform vec3 eyeposition;
 uniform int uniform_num_clip_planes;
@@ -119,6 +120,7 @@ void main(){
     // screen space coordinates of the position
     gl_Position = projection * view * position_world;
     gl_Position.z += gl_Position.w * get_depth_shift();
+    gl_Position = scene_frame * gl_Position;
     frag_instance_id = uint(gl_InstanceID);
     o_triangle_index = 0;
 }

@@ -24,6 +24,24 @@ using InteractiveUtils: subtypes
     @test true
 end
 
+@testset "Block alpha" begin
+    fig = Figure()
+    ax = Axis(fig[1, 1], alpha = 0.25)
+    @test ax.blockscene.alpha[] === 0.25f0
+    ax.alpha = 0.75
+    @test ax.blockscene.alpha[] === 0.75f0
+
+    colors = [RGBAf(1, 0, 0, 1), RGBAf(0, 0, 1, 1)]
+    cb = Colorbar(fig[1, 2], colormap = colors, alpha = 0.5, colormap_alpha = 0.25)
+    @test cb.blockscene.alpha[] === 0.5f0
+    @test cb.alpha_colormap[] == [RGBAf(1, 0, 0, 0.25), RGBAf(0, 0, 1, 0.25)]
+
+    legend = Legend(fig[1, 3], [LineElement(), LineElement(alpha = 0.75)], ["a", "b"], alpha = 0.5, elementalpha = 0.25)
+    @test legend.blockscene.alpha[] === 0.5f0
+    entries = legend.entrygroups[][1][2]
+    @test [to_value(entry.elements[1].alpha) for entry in entries] == [0.25, 0.75]
+end
+
 @testset "Searchable Menu" begin
     fig = Figure()
     m = Menu(fig[1, 1], options = ["Apple", "Apricot", "Banana"], searchable = true)

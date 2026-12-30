@@ -1,4 +1,4 @@
-function draw_atomic(::Scene, screen::Screen, plot::PT) where {PT <: Union{Lines, LineSegments}}
+function draw_atomic(scene::Scene, screen::Screen, plot::PT) where {PT <: Union{Lines, LineSegments}}
     ctx = screen.context
     attr = plot.attributes
     add_constant!(attr, :is_lines_plot, plot isa Lines)
@@ -8,6 +8,7 @@ function draw_atomic(::Scene, screen::Screen, plot::PT) where {PT <: Union{Lines
     end
 
     Makie.compute_colors!(attr)
+    set_drawable_ndc_area!(attr, scene)
     add_projected_line_points!(attr)
     extract_attributes!(
         plot.attributes, [
@@ -69,6 +70,18 @@ function draw_lineplot(ctx, attributes)
 end
 
 
+function set_drawable_ndc_area!(attr, scene::Scene)
+    mini, maxi = extrema(drawable_area(scene))
+    to_ndc(p) = Vec2f(2 .* p ./ widths(viewport(scene)[]) .- 1)
+    area = (to_ndc(mini), to_ndc(maxi))
+    if haskey(attr, :drawable_ndc_area)
+        attr.drawable_ndc_area = area
+    else
+        Makie.add_input!(attr, :drawable_ndc_area, area)
+    end
+    return
+end
+
 function add_projected_line_points!(attr)
     inputs = [:positions_transformed_f32c, :model_f32c, :projectionview]
     map!(attr, inputs, :clipspace_points) do points, model_f32c, projectionview
@@ -78,14 +91,14 @@ function add_projected_line_points!(attr)
         end
     end
     Makie.add_computation!(attr, Val(:uniform_clip_planes), :clip)
-    inputs = [:clipspace_points, :computed_color, :uniform_linewidth, :is_lines_plot, :uniform_clip_planes, :resolution]
+    inputs = [:clipspace_points, :computed_color, :uniform_linewidth, :is_lines_plot, :uniform_clip_planes, :resolution, :drawable_ndc_area]
     outputs = [:clipped_points, :clipped_colors, :clipped_linewidths]
-    return map!(attr, inputs, outputs) do clip_points, colors, linewidths, is_lines_plot, clip_planes, res
-        return clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planes, res)
+    return map!(attr, inputs, outputs) do clip_points, colors, linewidths, is_lines_plot, clip_planes, res, ndc_area
+        return clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planes, res, ndc_area)
     end
 end
 
-function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planesv4f, res)
+function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_planesv4f, res, ndc_area)
     # If colors are defined per point they need to be interpolated like positions
     # at clip planes
     per_point_colors = colors isa AbstractArray
@@ -96,13 +109,14 @@ function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_p
         return Plane3f(plane[Vec(1, 2, 3)], plane[4])
     end
 
+    mini, maxi = ndc_area
     # Fix lines with points far outside the clipped region not drawing at all
-    # TODO this can probably be done more efficiently by checking -1 ≤ x, y ≤ 1
+    # TODO this can probably be done more efficiently by checking mini ≤ x, y ≤ maxi
     #      directly and calculating intersections directly (1D)
     push!(
         clip_planes,
-        Plane3f(Vec3f(-1, 0, 0), -1.0f0), Plane3f(Vec3f(+1, 0, 0), -1.0f0),
-        Plane3f(Vec3f(0, -1, 0), -1.0f0), Plane3f(Vec3f(0, +1, 0), -1.0f0)
+        Plane3f(Vec3f(-1, 0, 0), -maxi[1]), Plane3f(Vec3f(+1, 0, 0), mini[1]),
+        Plane3f(Vec3f(0, -1, 0), -maxi[2]), Plane3f(Vec3f(0, +1, 0), mini[2])
     )
 
     # outputs
@@ -344,13 +358,13 @@ function draw_multi_segments(ctx, positions, colors, linewidths, dash)
         # this happens if one color was given for each segment
         if c1 == c2
             Cairo.set_source_rgba(ctx, red(c1), green(c1), blue(c1), alpha(c1))
-            Cairo.stroke(ctx)
+            Cairo.stroke_transformed(ctx)
         else
             pat = Cairo.pattern_create_linear(positions[i]..., positions[i + 1]...)
             Cairo.pattern_add_color_stop_rgba(pat, 0, red(c1), green(c1), blue(c1), alpha(c1))
             Cairo.pattern_add_color_stop_rgba(pat, 1, red(c2), green(c2), blue(c2), alpha(c2))
             Cairo.set_source(ctx, pat)
-            Cairo.stroke(ctx)
+            Cairo.stroke_transformed(ctx)
             Cairo.destroy(pat)
         end
     end
@@ -391,7 +405,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                 Cairo.set_line_width(ctx, this_linewidth)
                 !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
                 Cairo.set_source_rgba(ctx, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
-                Cairo.stroke(ctx)
+                Cairo.stroke_transformed(ctx)
             else
                 # but this is not prev_continued, so do nothing
             end
@@ -420,7 +434,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                         Cairo.set_line_width(ctx, this_linewidth)
                         !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
                         Cairo.set_source_rgba(ctx, red(this_color), green(this_color), blue(this_color), alpha(this_color))
-                        Cairo.stroke(ctx)
+                        Cairo.stroke_transformed(ctx)
                     end
                 else
                     # but this is nan, so do nothing
@@ -432,7 +446,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                 Cairo.set_line_width(ctx, prev_linewidth)
                 !isnothing(dash) && Cairo.set_dash(ctx, dash .* prev_linewidth)
                 Cairo.set_source_rgba(ctx, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
-                Cairo.stroke(ctx)
+                Cairo.stroke_transformed(ctx)
 
                 if !this_nan
                     this_linewidth != prev_linewidth && error("Encountered two different linewidth values $prev_linewidth and $this_linewidth in `lines` at index $(i - 1). Different linewidths in one line are only permitted in CairoMakie when separated by a NaN point.")
@@ -448,7 +462,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                     Cairo.pattern_add_color_stop_rgba(pat, 0, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
                     Cairo.pattern_add_color_stop_rgba(pat, 1, red(this_color), green(this_color), blue(this_color), alpha(this_color))
                     Cairo.set_source(ctx, pat)
-                    Cairo.stroke(ctx)
+                    Cairo.stroke_transformed(ctx)
                     Cairo.destroy(pat)
 
                     Cairo.move_to(ctx, this_position...)
@@ -495,7 +509,7 @@ function draw_single_lines(ctx, positions)
                     if p ≈ start
                         Cairo.close_path(ctx)
                     end
-                    Cairo.stroke(ctx)
+                    Cairo.stroke_transformed(ctx)
                 end
             end
         end
@@ -517,7 +531,7 @@ function draw_single_segments(ctx, positions)
         else
             Cairo.move_to(ctx, p1...)
             Cairo.line_to(ctx, p2...)
-            Cairo.stroke(ctx)
+            Cairo.stroke_transformed(ctx)
         end
     end
     # force clearing of path in case of skipped NaN
@@ -539,7 +553,7 @@ function draw_bezierpath_lines(ctx, bezierpath::BezierPath, scene, color, space,
     end
     Cairo.set_source_rgba(ctx, rgbatuple(color)...)
     Cairo.set_line_width(ctx, linewidth)
-    Cairo.stroke(ctx)
+    Cairo.stroke_transformed(ctx)
     return
 end
 

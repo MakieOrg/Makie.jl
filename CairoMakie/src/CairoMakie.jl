@@ -28,6 +28,7 @@ end
 include("cairo-extension.jl")
 include("screen.jl")
 include("display.jl")
+include("scene_groups.jl")
 include("plot-primitives.jl")
 include("utils.jl")
 include("lines.jl")

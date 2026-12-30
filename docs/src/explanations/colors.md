@@ -18,6 +18,21 @@ If values exceed the `colorrange` at the low or high end, by default the start o
 
 You can use `alpha` keyword in most Makie Plots.
 
+With a number, each element of a plot becomes transparent, so overlapping elements show through each other.
+To fade the finished plot as a whole, use `alpha = LayerAlpha(0.5)`.
+This also works for recipes that consist of multiple plots:
+
+```@figure
+points = [Point2f(x, sin(x)) for x in range(0, 10, 25)]
+
+f = Figure()
+for (i, alpha) in enumerate((0.5, LayerAlpha(0.5)))
+    ax = Axis(f[i, 1], title = "alpha = $alpha")
+    scatterlines!(ax, points; alpha, linewidth = 10, markersize = 30, markercolor = :orange)
+end
+f
+```
+
 Alternatively, one can make partially transparent colors or colormaps by passing a tuple `(color, alpha)` to the color/colormap attribute.
 
 ## Textures, Patterns and MatCaps

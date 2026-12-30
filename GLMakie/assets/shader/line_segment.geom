@@ -10,6 +10,7 @@ layout(triangle_strip, max_vertices = 4) out;
 
 uniform vec2 resolution;
 uniform float px_per_unit;
+uniform mat4 scene_frame;
 uniform float pattern_length;
 {{pattern_type}} pattern;
 uniform int linecap;
@@ -169,7 +170,7 @@ void main(void)
             // Get offset in y direction & compute vertex position
             float n_offset = (2 * y - 1) * (halfwidth + AA_THICKNESS);
             vec3 position = vec3[2](p1, p2)[x] + v_offset * v1 + n_offset * vec3(n1, 0);
-            gl_Position = vec4(2.0 * position.xy / (px_per_unit * resolution) - 1.0, position.z, 1.0);
+            gl_Position = scene_frame * vec4(2.0 * position.xy / (px_per_unit * resolution) - 1.0, position.z, 1.0);
 
             // Generate SDF's
 

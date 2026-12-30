@@ -17,6 +17,8 @@ serialize_three(val::RGBA) = Float32[red(val), green(val), blue(val), alpha(val)
 serialize_three(val::Mat4f) = collect(vec(val))
 serialize_three(val::Mat3) = collect(vec(val))
 
+serialize_three(layers::Vector{Makie.AlphaLayer}) = [Dict(:id => string(layer.id), :alpha => layer.alpha) for layer in layers]
+
 function serialize_three(array::AbstractArray)
     return serialize_three(flatten_buffer(array))
 end
@@ -191,6 +193,34 @@ function reinterpret_faces(@nospecialize(plot), faces::Buffer)
     return reinterpret_faces(plot, ShaderAbstractions.data(faces))
 end
 
+# The viewport size is known on the JS side, so `automatic` is resolved there
+serialize_clip(::Automatic) = Dict{Symbol, Any}(:kind => "viewport")
+serialize_clip(::Nothing) = Dict{Symbol, Any}(:kind => "none")
+serialize_clip(clip) = serialize_clip_region(Makie.to_clip_region(clip, Vec2f(0)))
+
+function flat_clip_bounds(region)
+    bounds = Makie.clip_bounds(region)
+    return Float32[minimum(bounds)..., widths(bounds)...]
+end
+
+function serialize_clip_region(rect::Rect2)
+    return Dict{Symbol, Any}(:kind => "rect", :bounds => flat_clip_bounds(rect))
+end
+
+function serialize_clip_region(sector::Makie.AnnularSector)
+    θmin, θmax = extrema(sector.angles)
+    return Dict{Symbol, Any}(
+        :kind => "sector", :bounds => flat_clip_bounds(sector),
+        :center => Float32[sector.center...], :radii => Float32[sector.radii...],
+        :center_angle => (θmin + θmax) / 2, :half_angle => (θmax - θmin) / 2
+    )
+end
+
+function serialize_clip_region(shape)
+    triangles = collect(reinterpret(Float32, Makie.clip_triangles(shape)))
+    return Dict{Symbol, Any}(:kind => "mask", :bounds => flat_clip_bounds(shape), :triangles => triangles)
+end
+
 function serialize_scene(session::Session, scene::Scene, ::Nothing = nothing)
 
     hexcolor(c) = "#" * hex(Colors.color(to_color(c)))
@@ -223,6 +253,9 @@ function serialize_scene(session::Session, scene::Scene, ::Nothing = nothing)
         :backgroundcolor => lift(hexcolor, scene, scene.backgroundcolor; ignore_equal_values = true),
         :backgroundcolor_alpha => lift(Colors.alpha, scene, scene.backgroundcolor; ignore_equal_values = true),
         :clearscene => scene.clear,
+        :frame_transform => lift(M -> collect(Float32, vec(M)), scene, scene.frame_transform; ignore_equal_values = true),
+        :clip => lift(serialize_clip, scene, scene.clip),
+        :alpha => scene.alpha,
         :camera => serialize_camera(scene),
         :light_direction => light_dir,
         :camera_relative_light => cam_rel,

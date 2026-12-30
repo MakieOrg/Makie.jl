@@ -254,3 +254,8 @@ Scene(root, viewport = Rect2i(175, 25, 100, 150), backgroundcolor = :navy, zinde
 
 root
 ```
+
+### Scene groups
+
+Scenes with a `frame_transform`, `clip` or `alpha` keep their place in the render order.
+See [Transforming, Clipping and Fading Scenes](@ref) for details.

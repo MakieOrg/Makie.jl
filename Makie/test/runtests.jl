@@ -110,6 +110,7 @@ end
         include("SceneLike/makielayout.jl")
         include("SceneLike/card.jl")
         include("SceneLike/scrollarea.jl")
+        include("SceneLike/transformed_input.jl")
         include("SceneLike/rebuild_content.jl")
         include("SceneLike/Colorbar.jl")
         include("SceneLike/PolarAxis.jl")

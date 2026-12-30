@@ -9,7 +9,7 @@ find_topmost_cover(scene::Scene, mp) = find_topmost_cover(scene, Vec(mp))
 
 function find_topmost_cover(scene::Scene, mp::Vec)
     scene.visible[] || return nothing
-    mp in scene.viewport[] || return nothing
+    figure_px_to_scene_px(scene, mp) in scene.viewport[] || return nothing
     for child in Iterators.reverse(scene.children)
         cover = find_topmost_cover(child, mp)
         isnothing(cover) || return cover
@@ -49,15 +49,18 @@ end
     is_mouseinside(scene; clip = true) -> Bool
 
 Return whether the mouse is inside the scene's viewport after clipping it to its
-ancestors. Pass `clip = false` to check the scene's full viewport. Use
+ancestors. The viewport doesn't limit scenes with `clip = nothing`, only the clips
+of their ancestors do. Pass `clip = false` to check the scene's full viewport. Use
 [`is_mouse_target`](@ref) to also test whether the scene can handle mouse input.
 """
 is_mouseinside(x; clip::Bool = true) = is_mouseinside(get_scene(x); clip)
 function is_mouseinside(scene::Scene; clip::Bool = true)
     position = Vec(events(scene).mouseposition[])
-    clip || return position in viewport(scene)[]
+    in_viewport = figure_px_to_scene_px(scene, position) in viewport(scene)[]
+    clip || return in_viewport
+    in_viewport || isnothing(scene.clip[]) || return false
     rect = effective_clip(scene)
-    return all(>(0), widths(rect)) && position in rect
+    return all(>(0), widths(rect)) && position in rect && is_inside_clip_regions(scene, position)
 end
 
 """

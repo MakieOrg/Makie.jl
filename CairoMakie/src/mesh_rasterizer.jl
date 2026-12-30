@@ -547,7 +547,7 @@ function draw_mesh_rasterized(scene::Scene, screen::Screen, plot::ComputeGraph; 
         depths[i] = ndc[3] + depth_shift
     end
 
-    # rasterize only the projected bounding box of the mesh, clamped to the viewport
+    # rasterize only the projected bounding box of the mesh, clamped to the visible area
     xlo = ylo = Inf32
     xhi = yhi = -Inf32
     for i in 1:n
@@ -561,10 +561,14 @@ function draw_mesh_rasterized(scene::Scene, screen::Screen, plot::ComputeGraph; 
     isfinite(xlo) && isfinite(ylo) || return
     # one downsampled pixel of padding keeps a transparent ring around the mesh, so
     # EXTEND_PAD and Cairo's filtering fade the silhouette out instead of smearing it
-    x0 = clamp(floor(Int, xlo) - ss, 0, ceil(Int, viewport_w))
-    y0 = clamp(floor(Int, ylo) - ss, 0, ceil(Int, viewport_h))
-    x1 = clamp(ceil(Int, xhi) + ss, 0, ceil(Int, viewport_w))
-    y1 = clamp(ceil(Int, yhi) + ss, 0, ceil(Int, viewport_h))
+    area = drawable_area(scene)
+    (left, bottom), (right, top) = extrema(area)
+    xmin, xmax = floor(Int, px_scale * left), ceil(Int, px_scale * right)
+    ymin, ymax = floor(Int, viewport_h - px_scale * top), ceil(Int, viewport_h - px_scale * bottom)
+    x0 = clamp(floor(Int, xlo) - ss, xmin, xmax)
+    y0 = clamp(floor(Int, ylo) - ss, ymin, ymax)
+    x1 = clamp(ceil(Int, xhi) + ss, xmin, xmax)
+    y1 = clamp(ceil(Int, yhi) + ss, ymin, ymax)
     W = cld(x1 - x0, ss) * ss
     H = cld(y1 - y0, ss) * ss
     (W <= 0 || H <= 0) && return

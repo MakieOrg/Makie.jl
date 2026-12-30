@@ -47,7 +47,7 @@ function attributenames(::Type{LegendEntry})
         :patchsize, :patchstrokecolor, :patchstrokewidth, :patchcolor,
         :linepoints, :linewidth, :linecolor, :linestyle, :linecap, :joinstyle, :linecolorrange, :linecolormap,
         :markerpoints, :markersize, :markerstrokewidth, :markercolor, :markerstrokecolor, :markercolorrange, :markercolormap,
-        :polypoints, :polystrokewidth, :polycolor, :polystrokecolor, :polycolorrange, :polycolormap, :alpha,
+        :polypoints, :polystrokewidth, :polycolor, :polystrokecolor, :polycolorrange, :polycolormap,
     )
 end
 
@@ -71,4 +71,8 @@ function extractattributes(attributes::ComputeGraph, typ::Type)
     return extracted
 end
 
-extractattributes(leg::Legend, typ::Type) = extractattributes(leg.attributes, typ)
+function extractattributes(leg::Legend, typ::Type)
+    extracted = extractattributes(leg.attributes, typ)
+    extracted[:alpha] = ComputePipeline.get_observable!(leg.elementalpha)
+    return extracted
+end

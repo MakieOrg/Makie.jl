@@ -35,7 +35,9 @@ function cairo_draw(screen::Screen, root_scene::Scene)
 
     root_height = widths(viewport(Makie.root(root_scene))[])[2]
 
-    cairo_draw_rec(screen, root_scene, should_rasterize, root_height)
+    draw_in_ancestor_frames(screen.context, root_scene, root_height) do
+        cairo_draw_rec(screen, root_scene, should_rasterize, root_height)
+    end
 
     return
 end
@@ -45,9 +47,17 @@ function cairo_draw_rec(screen::Screen, scene::Scene, should_rasterize::Bool, ro
     # its whole subtree while each child keeps its own `visible` state.
     scene.visible[] || return
 
-    Cairo.save(screen.context)
-    clip_to_scene(screen, scene, root_height)
+    draw_in_scene_frame(screen.context, scene, root_height) do
+        draw_scene_plots(screen, scene, should_rasterize, root_height)
+        for child in scene.children
+            cairo_draw_rec(screen, child, should_rasterize, root_height)
+        end
+    end
 
+    return
+end
+
+function draw_scene_plots(screen::Screen, scene::Scene, should_rasterize::Bool, root_height)
     if scene.clear[]
         draw_background(screen, scene, root_height)
     end
@@ -64,11 +74,11 @@ function cairo_draw_rec(screen::Screen, scene::Scene, should_rasterize::Bool, ro
     Cairo.save(screen.context)
     prepare_for_scene(screen, scene, root_height)
 
-    for p in plots
-        check_parent_plots(p) do plot
-            to_value(get(plot, :visible, true))
-        end || continue
+    filter!(plots) do p
+        return check_parent_plots(plot -> to_value(get(plot, :visible, true)), p)
+    end
 
+    function draw(p)
         Cairo.save(screen.context)
 
         # When a plot is too large to save with a reasonable file size on a vector backend,
@@ -86,13 +96,17 @@ function cairo_draw_rec(screen::Screen, scene::Scene, should_rasterize::Bool, ro
             draw_plot(scene, screen, p)
         end
         Cairo.restore(screen.context)
+        return
+    end
+
+    if any(Makie.has_alpha_layers, plots)
+        Makie.draw_in_layers(draw, plots, Makie.alpha_layers) do draw_layer, alpha
+            draw_faded(draw_layer, screen.context, alpha)
+        end
+    else
+        foreach(draw, plots)
     end
     Cairo.restore(screen.context) # prepare_for_scene
-    Cairo.restore(screen.context) # scene
-
-    for child in scene.children
-        cairo_draw_rec(screen, child, should_rasterize, root_height)
-    end
 
     return
 end
@@ -128,18 +142,6 @@ function check_parent_plots(f, scene::Scene)
     return true
 end
 
-# Clips to the part of the scene's viewport inside all ancestor viewports, so
-# content moved outside an enclosing scene (e.g. a scrolled ScrollArea) is cut off.
-function clip_to_scene(screen::Screen, scene::Scene, root_area_height)
-    clip_area = Makie.effective_clip(scene)
-    clip_x, clip_y = origin(clip_area)
-    clip_w, clip_h = widths(clip_area)
-    # Cairo's y goes down, Makie's goes up
-    Cairo.rectangle(screen.context, clip_x, root_area_height - clip_y - clip_h, clip_w, clip_h)
-    Cairo.clip(screen.context)
-    return
-end
-
 function prepare_for_scene(screen::Screen, scene::Scene, root_area_height)
     # get the root area to correct for its size when translating
     scene_area = viewport(scene)[]
@@ -163,10 +165,10 @@ function draw_background(screen::Screen, scene::Scene, root_h)
     if scene.clear[]
         bg = scene.backgroundcolor[]
         Cairo.set_source_rgba(cr, red(bg), green(bg), blue(bg), alpha(bg))
-        r = viewport(scene)[]
+        area = drawable_area(scene)
         # Makie has (0,0) at bottom left, Cairo at top left. Makie extends up,
         # Cairo down. Negative height breaks other backgrounds
-        x, y = origin(r); w, h = widths(r)
+        x, y = minimum(viewport(scene)[]) .+ minimum(area); w, h = widths(area)
         Cairo.rectangle(cr, x, root_h - y - h, w, h) # background
         fill(cr)
     end
@@ -183,8 +185,14 @@ function draw_plot(scene::Scene, screen::Screen, primitive::Plot)
         end
         if !isempty(primitive.plots)
             zvals = cairo_zindex.(primitive.plots)
-            for idx in sortperm(zvals)
-                draw_plot(scene, screen, primitive.plots[idx])
+            children = primitive.plots[sortperm(zvals)]
+            draw_child(child) = draw_plot(scene, screen, child)
+            if any(Makie.has_own_alpha_layer, children)
+                Makie.draw_in_layers(draw_child, children, Makie.own_alpha_layers) do draw_layer, alpha
+                    draw_faded(draw_layer, screen.context, alpha)
+                end
+            else
+                foreach(draw_child, children)
             end
         end
     end

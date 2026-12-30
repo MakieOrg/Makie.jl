@@ -284,3 +284,46 @@ end
     p.background_visible = false
     @test p.plots[1].visible[] === false
 end
+
+@testset "LayerAlpha" begin
+    @test_throws "must be between 0 and 1" LayerAlpha(1.5)
+
+    layers(plot) = [layer.alpha for layer in Makie.alpha_layers(plot)]
+    computed_layers(plot) = (Makie.add_computation!(plot, Val(:alpha_layers)); [layer.alpha for layer in plot.alpha_layers[]])
+
+    scene = Scene()
+    faded = scatterlines!(scene, 1:3; alpha = LayerAlpha(0.5))
+    @test faded.alpha[] == 1
+    for child in faded.plots
+        @test child.alpha[] == 1
+        @test layers(child) == computed_layers(child) == [0.5]
+    end
+    @test [Makie.total_alpha!(child)[] for child in faded.plots] == [0.5, 0.5]
+
+    faded.alpha = LayerAlpha(0.25)
+    @test Makie.total_alpha!(faded.plots[1])[] == 0.25
+    @test layers(faded.plots[1]) == computed_layers(faded.plots[1]) == [0.25]
+    faded.alpha = 0.75
+    @test layers(faded.plots[1]) == computed_layers(faded.plots[1]) == Float32[]
+    @test faded.plots[1].alpha[] == 0.75
+    @test Makie.total_alpha!(faded.plots[1])[] == 0.75
+
+    alpha = Observable{Any}(0.5)
+    observed = lines!(scene, 1:3; alpha)
+    @test computed_layers(observed) == Float32[]
+    alpha[] = LayerAlpha(0.5)
+    @test computed_layers(observed) == [0.5]
+
+    list = plotlist!(scene, [Makie.PlotSpec(:Lines, 1:3; alpha = LayerAlpha(0.5))])
+    @test computed_layers(list.plots[1]) == [0.5]
+
+    drawn = []
+    items = [(:a, []), (:b, [1, 2]), (:c, [1]), (:d, []), (:e, [1, 2]), (:f, [3])]
+    layers_of(item) = [Makie.AlphaLayer(id, id / 10) for id in item[2]]
+    Makie.draw_in_layers(item -> push!(drawn, item[1]), items, layers_of) do draw_layer, alpha
+        push!(drawn, alpha)
+        draw_layer()
+        push!(drawn, :end)
+    end
+    @test drawn == [:a, :d, 0.1f0, :c, 0.2f0, :b, :e, :end, :end, 0.3f0, :f, :end]
+end

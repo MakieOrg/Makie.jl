@@ -28,6 +28,8 @@ flat in ivec2 f_capmode;
 flat in vec4 f_linepoints;
 flat in vec4 f_miter_vecs;
 
+uniform mat3 device_to_figure_px;
+
 {{pattern_type}} pattern;
 uniform float pattern_length;
 uniform bool fxaa;
@@ -139,6 +141,7 @@ void write2framebuffer(vec4 color, uvec2 id);
 // max(sdf1, sdf2) is the intersection of sdf1 and sdf2
 
 void main(){
+    vec2 figure_px = (device_to_figure_px * vec3(gl_FragCoord.xy, 1.0)).xy;
     vec4 color;
 
     // f_quad_sdf.x is the negative distance from p1 in v1 direction
@@ -151,8 +154,8 @@ void main(){
 // #ifndef DEBUG
 if (!debug) {
     // discard fragments that are other side of the truncated joint
-    float discard_sdf1 = dot(gl_FragCoord.xy - f_linepoints.xy, f_miter_vecs.xy);
-    float discard_sdf2 = dot(gl_FragCoord.xy - f_linepoints.zw, f_miter_vecs.zw);
+    float discard_sdf1 = dot(figure_px - f_linepoints.xy, f_miter_vecs.xy);
+    float discard_sdf2 = dot(figure_px - f_linepoints.zw, f_miter_vecs.zw);
     if ((f_quad_sdf.x > 0.0 && discard_sdf1 > 0.0) ||
         (f_quad_sdf.y > 0.0 && discard_sdf2 >= 0.0))
         discard;
@@ -243,8 +246,8 @@ if (!debug) {
     color.rgb -= vec3(0.4) * step(0.0, sdf);
 
     // Mark discarded space in red/blue
-    float discard_sdf1 = dot(gl_FragCoord.xy - f_linepoints.xy, f_miter_vecs.xy);
-    float discard_sdf2 = dot(gl_FragCoord.xy - f_linepoints.zw, f_miter_vecs.zw);
+    float discard_sdf1 = dot(figure_px - f_linepoints.xy, f_miter_vecs.xy);
+    float discard_sdf2 = dot(figure_px - f_linepoints.zw, f_miter_vecs.zw);
     if (f_quad_sdf.x > 0.0 && discard_sdf1 > 0.0)
         color.r += 0.5;
     if (f_quad_sdf.y > 0.0 && discard_sdf2 >= 0.0)

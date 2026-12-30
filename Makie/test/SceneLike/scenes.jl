@@ -240,3 +240,56 @@ end
     @test scene.value === nothing
     @test plot.value === nothing
 end
+
+@testset "Scene frame transforms and clips" begin
+    root = Scene(size = (400, 400))
+    pane = Scene(root; viewport = Rect2i(100, 100, 200, 200), frame_transform = Makie.frame_translation(Vec2f(50, 0)))
+    child = Scene(pane; viewport = Rect2i(100, 100, 100, 100))
+    unclipped = Scene(pane; viewport = Rect2i(100, 100, 100, 100), clip = nothing)
+    circle = Scene(root; viewport = Rect2i(0, 0, 100, 100), clip = Circle(Point2f(50, 50), 40.0f0))
+    polygon = Scene(root; viewport = Rect2i(0, 0, 100, 100), clip = Point2f[(0, 0), (80, 0), (0, 80)])
+
+    @testset "effective_clip" begin
+        @test Makie.effective_clip(pane) == Rect2i(149, 99, 202, 202)
+        @test Makie.effective_clip(child) == Rect2i(149, 99, 102, 102)
+        @test Makie.effective_clip(unclipped) == Makie.effective_clip(pane)
+        @test Makie.effective_clip(circle) == Rect2i(9, 9, 82, 82)
+    end
+
+    @testset "needs_group" begin
+        @test !Makie.needs_group(root)
+        @test !Makie.needs_group(unclipped)
+        @test Makie.needs_group(pane)
+        @test Makie.needs_group(circle)
+        @test Makie.needs_group(Scene(root; alpha = 0.5))
+        @test !Makie.needs_group(Scene(root; clip = Rect2f(10, 10, 20, 20)))
+        @test Makie.needs_group(Scene(root; clip = Rect2f(10.5, 10, 20, 20)))
+    end
+
+    @testset "mouse" begin
+        events(root).mouseposition[] = (160.0, 110.0)
+        @test Makie.mouseposition_px(child) ≈ Point2f(10, 10)
+        @test is_mouseinside(child)
+        events(root).mouseposition[] = (110.0, 110.0)
+        @test !is_mouseinside(child)
+        events(root).mouseposition[] = (300.0, 250.0)
+        @test is_mouseinside(unclipped)
+        @test !is_mouseinside(unclipped; clip = false)
+        events(root).mouseposition[] = (120.0, 150.0)
+        @test !is_mouseinside(unclipped)
+
+        events(root).mouseposition[] = (50.0, 50.0)
+        @test is_mouseinside(circle)
+        @test !is_mouseinside(polygon)
+        events(root).mouseposition[] = (15.0, 15.0)
+        @test !is_mouseinside(circle)
+        @test is_mouseinside(polygon)
+    end
+
+    @testset "attributes follow observables" begin
+        alpha = Observable(0.25)
+        scene = Scene(root; alpha)
+        alpha[] = 0.75
+        @test scene.alpha[] === 0.75f0
+    end
+end

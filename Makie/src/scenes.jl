@@ -114,6 +114,19 @@ mutable struct Scene <: AbstractScene
     """
     captures_mouse::Bool
 
+    "2D affine transform in figure pixels (with `0 0 1` as the last row), applied to this scene and its descendants on top of the parent's `frame_transform`."
+    frame_transform::Observable{Mat3f}
+
+    """
+    Region this scene and its descendants are clipped to: `automatic` (the viewport),
+    `nothing` (no clipping beyond the ancestors) or a shape in viewport-relative
+    pixels (`Rect2`, `Circle`, `AnnularSector` or a polygon).
+    """
+    clip::Observable{Any}
+
+    "Opacity of this scene and its descendants as a group."
+    alpha::Observable{Float32}
+
     function Scene(
             parent::Union{Nothing, Scene},
             events::Events,
@@ -157,7 +170,10 @@ mutable struct Scene <: AbstractScene
             DimConversions(),
             false,
             nothing,
-            false
+            false,
+            Observable(Mat3f(I)),
+            Observable{Any}(automatic),
+            Observable(1.0f0)
         )
         add_input!(scene.compute, :is3D, is3D(camera_controls))
         add_camera_computation!(scene.compute, scene)
@@ -292,6 +308,9 @@ function Scene(;
         lights = automatic,
         theme = Theme(),
         lifetime = Observables.ObservableLifetime(),
+        frame_transform = Mat3f(I),
+        clip = automatic,
+        alpha = 1.0f0,
         theme_kw...
     )
 
@@ -346,7 +365,7 @@ function Scene(;
 
     # if we have an opaque background, automatically set clear to true!
     if clear isa Automatic
-        clear = Observable(alpha(bg[]) == 1 ? true : false)
+        clear = Observable(ColorTypes.alpha(bg[]) == 1 ? true : false)
     else
         clear = convert(Observable{Bool}, clear)
     end
@@ -372,6 +391,10 @@ function Scene(;
         lifetime = lifetime
     )
     camera isa Function && camera(scene)
+
+    connect_frame_attribute!(scene, scene.frame_transform, frame_transform)
+    connect_frame_attribute!(scene, scene.clip, clip)
+    connect_frame_attribute!(scene, scene.alpha, alpha)
 
     if wasnothing
         on(events.window_area, priority = typemax(Int)) do w_area
@@ -485,7 +508,9 @@ end
 """
     effective_clip(scene::Scene)::Rect2i
 
-Intersection of `scene`'s own viewport with every ancestor's viewport.
+Intersection of `scene`'s own viewport with every ancestor's viewport. For scenes
+with a `clip` other than `automatic` or a `frame_transform`, the bounding box of
+the transformed clip region takes the place of the viewport.
 Backends use this as the scissor rectangle, so a scene is rendered only within
 the bounds shared by itself and all of its parents. Including the scene's own
 viewport keeps the scissor a subset of it (some drivers require `scissor ⊆
@@ -496,11 +521,11 @@ For the root scene this is just its own viewport, so the scissor matches the
 window.
 """
 function effective_clip(scene::Scene)
-    rect = viewport(scene)[]
+    rect = clip_bounds_in_figure_px(scene)
     s = scene
     while !isroot(s)
         s = parent(s)
-        rect = intersect(rect, viewport(s)[])
+        rect = intersect(rect, clip_bounds_in_figure_px(s))
     end
     # For disjoint rects `intersect` returns the empty-`Rect` sentinel: origin
     # `typemax(Int64)`, negative widths. Those widths turn `glScissor` into
@@ -574,7 +599,7 @@ function free(scene::Scene)
     # Errors should be handled at a lower level because otherwise
     # some of the cleanup will be incomplete.
     empty!(scene; reset_theme = false)
-    for field in [:backgroundcolor, :viewport, :visible]
+    for field in [:backgroundcolor, :viewport, :visible, :frame_transform, :clip, :alpha]
         Observables.clear(getfield(scene, field))
     end
     for screen in copy(scene.current_screens)
