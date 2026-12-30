@@ -76,6 +76,14 @@ function poly_convert(geometries::AbstractVector, transform_func = identity)
     return poly_convert.(geometries, (transform_func,))
 end
 
+function poly_convert(geometries::AbstractVector{<:GeometryPrimitive}, transform_func = identity)
+    return map(geometry -> poly_convert(geometry), geometries)
+end
+
+function poly_convert(geometry::GeometryPrimitive{N, T}, transform_func = identity) where {N, T}
+    return GeometryBasics.Mesh(decompose(Point{N, float_type(T)}, geometry), decompose(GLTriangleFace, geometry))
+end
+
 function poly_convert(geometry::AbstractGeometry{N, T}, transform_func = identity) where {N, T}
     return GeometryBasics.mesh(geometry; pointtype = Point{N, float_type(T)}, facetype = GLTriangleFace)
 end

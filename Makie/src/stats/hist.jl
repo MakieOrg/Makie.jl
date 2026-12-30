@@ -33,7 +33,7 @@ function convert_arguments(P::Type{Stairs}, h::StatsBase.Histogram{<:Any, 1})
 end
 
 function _hist_center_weights(values, edges, normalization, scale_to, wgts)
-    isempty(edges) && return Float64[], Float64[]
+    isempty(edges) && return float(eltype(edges))[], Float64[]
     w = wgts === automatic ? () : (StatsBase.weights(wgts),)
     h = StatsBase.fit(StatsBase.Histogram, values, w..., edges)
     h_norm = StatsBase.normalize(h; mode = normalization)
@@ -175,12 +175,16 @@ end
 argument_dim_kwargs(::Type{<:Hist}) = (:direction,)
 argument_dims(::Type{<:Hist}, vals; direction) = (ifelse(direction === :y, 1, 2),)
 
+_no_edges(::Type) = 1.0:0.0
+_no_edges(::Type{T}) where {T <: Real} = one(float(T)):zero(float(T))
+
 function pick_hist_edges(vals, bins)
     if bins isa Int
-        isempty(vals) && return 1.0:0.0
+        isempty(vals) && return _no_edges(eltype(vals))
         mi, ma = float.(extrema_nan(Iterators.flatten(vals)))
         if mi == ma
-            return (mi - 0.5):(ma + 0.5)
+            half = oftype(mi, 0.5)
+            return (mi - half):(ma + half)
         end
         # hist is right-open, so to include the upper data point, make the last bin a tiny bit bigger
         ma = nextfloat(ma)

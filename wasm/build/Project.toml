@@ -1,0 +1,5 @@
+[deps]
+Whisk = "5b8e3c11-c6c3-4a7d-9b5d-6f1d2c8e7a01"
+
+[sources]
+Whisk = {url = "https://github.com/jkrumbiegel/Whisk.jl", rev = "jk/wasm-trim"}

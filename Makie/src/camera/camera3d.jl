@@ -225,7 +225,7 @@ function Camera3D(scene::Scene; kwargs...)
 
     # Trigger updates on scene resize and settings change
     on(camera(scene), cam.fov) do _
-        if settings.projectiontype[] == Makie.Perspective
+        if settings.projectiontype[] === Makie.Perspective
             update_cam!(scene, cam)
         end
     end
@@ -235,7 +235,7 @@ function Camera3D(scene::Scene; kwargs...)
 
     # reset
     on(camera(scene), events(scene).keyboardbutton, events(scene).mousebutton, priority = 1) do ke, me
-        if cam.selected[] && ispressed(scene, controls[:reset][]) &&
+        if cam.selected[] && ispressed(scene, controls[:reset][])::Bool &&
                 (ke.action == Keyboard.press || me.action == Mouse.press)
             # center keeps the rotation of the camera so we reset that here
             # might make sense to keep user set lookat, upvector, eyeposition
@@ -295,34 +295,28 @@ function on_pulse(scene, cam::Camera3D, timestep)
         zoom_out_key, zoom_in_key, increase_fov_key, decrease_fov_key,
     )
 
-    if !ispressed(
-            scene, right_key | left_key | up_key | down_key | backward_key | forward_key |
-                tilt_up_key | tilt_down_key | pan_left_key | pan_right_key | roll_counterclockwise_key |
-                roll_clockwise_key | zoom_out_key | zoom_in_key | increase_fov_key | decrease_fov_key
-        )
-
-        return
-    end
-
     @extractvalue cam.settings (
         keyboard_translationspeed, keyboard_rotationspeed, keyboard_zoomspeed, projectiontype,
     )
+    translationspeed = Float64(keyboard_translationspeed)::Float64
+    rotationspeed = Float64(keyboard_rotationspeed)::Float64
+    zoomspeed = Float64(keyboard_zoomspeed)::Float64
 
     # translation
-    right = ispressed(scene, right_key)
-    left = ispressed(scene, left_key)
-    up = ispressed(scene, up_key)
-    down = ispressed(scene, down_key)
-    backward = ispressed(scene, backward_key)
-    forward = ispressed(scene, forward_key)
+    right = ispressed(scene, right_key)::Bool
+    left = ispressed(scene, left_key)::Bool
+    up = ispressed(scene, up_key)::Bool
+    down = ispressed(scene, down_key)::Bool
+    backward = ispressed(scene, backward_key)::Bool
+    forward = ispressed(scene, forward_key)::Bool
     translating = right || left || up || down || backward || forward
 
     if translating
         # translation in camera space x/y/z direction
-        if projectiontype == Perspective
+        if projectiontype === Perspective
             viewnorm = norm(cam.lookat[] - cam.eyeposition[])
             xynorm = 2 * viewnorm * tand(0.5 * cam.fov[])
-            translation = keyboard_translationspeed * timestep * Vec3d(
+            translation = translationspeed * timestep * Vec3d(
                 xynorm * (right - left),
                 xynorm * (up - down),
                 viewnorm * (backward - forward)
@@ -330,7 +324,7 @@ function on_pulse(scene, cam::Camera3D, timestep)
         else
             # translation in camera space x/y/z direction
             viewnorm = norm(cam.eyeposition[] - cam.lookat[])
-            translation = 2 * viewnorm * keyboard_translationspeed * timestep * Vec3d(
+            translation = 2 * viewnorm * translationspeed * timestep * Vec3d(
                 right - left, up - down, backward - forward
             )
         end
@@ -338,39 +332,39 @@ function on_pulse(scene, cam::Camera3D, timestep)
     end
 
     # rotation
-    up = ispressed(scene, tilt_up_key)
-    down = ispressed(scene, tilt_down_key)
-    left = ispressed(scene, pan_left_key)
-    right = ispressed(scene, pan_right_key)
-    counterclockwise = ispressed(scene, roll_counterclockwise_key)
-    clockwise = ispressed(scene, roll_clockwise_key)
+    up = ispressed(scene, tilt_up_key)::Bool
+    down = ispressed(scene, tilt_down_key)::Bool
+    left = ispressed(scene, pan_left_key)::Bool
+    right = ispressed(scene, pan_right_key)::Bool
+    counterclockwise = ispressed(scene, roll_counterclockwise_key)::Bool
+    clockwise = ispressed(scene, roll_clockwise_key)::Bool
     rotating = up || down || left || right || counterclockwise || clockwise
 
     if rotating
         # rotations around camera space x/y/z axes
-        angles = keyboard_rotationspeed * timestep *
+        angles = rotationspeed * timestep *
             Vec3d(up - down, left - right, counterclockwise - clockwise)
 
         _rotate_cam!(scene, cam, angles)
     end
 
     # zoom
-    zoom_out = ispressed(scene, zoom_out_key)
-    zoom_in = ispressed(scene, zoom_in_key)
+    zoom_out = ispressed(scene, zoom_out_key)::Bool
+    zoom_in = ispressed(scene, zoom_in_key)::Bool
     zooming = zoom_out || zoom_in
 
     if zooming
-        zoom_step = (1.0 + keyboard_zoomspeed * timestep)^(zoom_out - zoom_in)
+        zoom_step = (1.0 + zoomspeed * timestep)^(zoom_out - zoom_in)
         _zoom!(scene, cam, zoom_step, false, false)
     end
 
     # fov
-    fov_inc = ispressed(scene, increase_fov_key)
-    fov_dec = ispressed(scene, decrease_fov_key)
+    fov_inc = ispressed(scene, increase_fov_key)::Bool
+    fov_dec = ispressed(scene, decrease_fov_key)::Bool
     fov_adjustment = fov_inc || fov_dec
 
     if fov_adjustment
-        step = (1 + keyboard_zoomspeed * timestep)^(fov_inc - fov_dec)
+        step = (1 + zoomspeed * timestep)^(fov_inc - fov_dec)
         cam.fov[] = clamp(cam.fov[] * step, 0.1, 179.0)
     end
 
@@ -384,7 +378,7 @@ function on_pulse(scene, cam::Camera3D, timestep)
 end
 
 function _compute_diff(delta, projectiontype, cam, scene)
-    if projectiontype[] == Perspective
+    if projectiontype[] === Perspective
         # TODO wrong scaling? :(
         ynorm = 2 * norm(cam.lookat[] - cam.eyeposition[]) * tand(0.5 * cam.fov[])
         return ynorm / size(scene, 2) * delta
@@ -411,11 +405,11 @@ function add_mouse_controls!(scene, cam::Camera3D)
     on(camera(scene), e.mousebutton) do event
         # Drag start translation/rotation
         if event.action == Mouse.press && is_mouse_target(scene)
-            if ispressed(scene, translation_button[])
+            if ispressed(scene, translation_button[])::Bool
                 last_mousepos[] = mouseposition_px(scene)
                 dragging[] = (false, true)
                 return Consume(true)
-            elseif ispressed(scene, rotation_button[])
+            elseif ispressed(scene, rotation_button[])::Bool
                 last_mousepos[] = mouseposition_px(scene)
                 dragging[] = (true, false)
                 return Consume(true)
@@ -430,12 +424,12 @@ function add_mouse_controls!(scene, cam::Camera3D)
                 diff = _compute_diff(last_mousepos[] .- mousepos, projectiontype, cam, scene)
                 last_mousepos[] = mousepos
                 dragging[] = (false, false)
-                translate_cam!(scene, cam, mouse_translationspeed[] .* Vec3d(diff[1], diff[2], 0.0))
+                translate_cam!(scene, cam, Float64(mouse_translationspeed[])::Float64 * Vec3d(diff[1], diff[2], 0.0))
                 consume = true
             elseif dragging[][2]
                 mousepos = mouseposition_px(scene)
                 dragging[] = (false, false)
-                rot_scaling = mouse_rotationspeed[] * (e.window_dpi[] * 0.005)
+                rot_scaling = Float64(mouse_rotationspeed[])::Float64 * (e.window_dpi[] * 0.005)
                 mp = (last_mousepos[] .- mousepos) .* 0.01 .* rot_scaling
                 last_mousepos[] = mousepos
                 rotate_cam!(scene, cam, Vec3d(-mp[2], mp[1], 0.0), true)
@@ -443,9 +437,9 @@ function add_mouse_controls!(scene, cam::Camera3D)
             end
 
             # reposition
-            if ispressed(scene, reposition_button[], event.button) && is_mouse_target(scene)
+            if ispressed(scene, reposition_button[], event.button)::Bool && is_mouse_target(scene)
                 plt, _, p = ray_assisted_pick(scene)
-                p3d = to_ndim(Point3d, p, 0.0)
+                p3d = to_ndim(Point3d, p, 0.0)::Point3d
                 if !isnan(p3d) && is_data_space(plt) && parent_scene(plt) == scene
                     # if translation/rotation happens with on-click reposition,
                     # try uncommenting this
@@ -464,15 +458,15 @@ function add_mouse_controls!(scene, cam::Camera3D)
 
     # in drag
     on(camera(scene), e.mouseposition) do mp
-        if dragging[][2] && ispressed(scene, translation_button[])
+        if dragging[][2] && ispressed(scene, translation_button[])::Bool
             mousepos = screen_relative(scene, mp)
             diff = _compute_diff(last_mousepos[] .- mousepos, projectiontype, cam, scene)
             last_mousepos[] = mousepos
-            translate_cam!(scene, cam, mouse_translationspeed[] * Vec3d(diff[1], diff[2], 0.0))
+            translate_cam!(scene, cam, Float64(mouse_translationspeed[])::Float64 * Vec3d(diff[1], diff[2], 0.0))
             return Consume(true)
-        elseif dragging[][1] && ispressed(scene, rotation_button[])
+        elseif dragging[][1] && ispressed(scene, rotation_button[])::Bool
             mousepos = screen_relative(scene, mp)
-            rot_scaling = mouse_rotationspeed[] * (e.window_dpi[] * 0.005)
+            rot_scaling = Float64(mouse_rotationspeed[])::Float64 * (e.window_dpi[] * 0.005)
             mp = (last_mousepos[] .- mousepos) * 0.01 * rot_scaling
             last_mousepos[] = mousepos
             rotate_cam!(scene, cam, Vec3d(-mp[2], mp[1], 0.0), true)
@@ -483,9 +477,9 @@ function add_mouse_controls!(scene, cam::Camera3D)
 
     #zoom
     return on(camera(scene), e.scroll) do scroll
-        if is_mouse_target(scene) && ispressed(scene, scroll_mod[])
-            zoom_step = (1.0 + 0.1 * mouse_zoomspeed[])^-scroll[2]
-            zoom!(scene, cam, zoom_step, cad[], zoom_shift_lookat[])
+        if is_mouse_target(scene) && ispressed(scene, scroll_mod[])::Bool
+            zoom_step = (1.0 + 0.1 * Float64(mouse_zoomspeed[])::Float64)^-scroll[2]
+            zoom!(scene, cam, zoom_step, cad[]::Bool, zoom_shift_lookat[]::Bool)
             return Consume(true)
         end
         return Consume(false)
@@ -598,7 +592,7 @@ function _rotate_cam!(scene, cam::Camera3D, angles::VecTypes, from_mouse = false
     fix_x = ispressed(scene, fix_x_key)::Bool
     fix_y = ispressed(scene, fix_y_key)::Bool
     fix_z = ispressed(scene, fix_z_key)::Bool
-    cx, cy, cz = circular_rotation
+    cx, cy, cz = circular_rotation::NTuple{3, Bool}
 
     rotation = Quaternionf(0, 0, 0, 1)
     if !xor(fix_x, fix_y, fix_z)
@@ -674,7 +668,7 @@ function _zoom!(scene, cam::Camera3D, zoom_step, cad = false, zoom_shift_lookat 
         rel_pos = (2.0 .* mouseposition_px(scene) .- scene_width) ./ scene_width[2]
         shift = (1 - zoom_step) * (rel_pos[1] * u_x + rel_pos[2] * u_y)
 
-        if cam.settings.projectiontype[] == Makie.Orthographic
+        if cam.settings.projectiontype[] === Makie.Orthographic
             scale = norm(viewdir)
         else
             # With perspective projection depth scales shift, but there is no way
@@ -723,7 +717,7 @@ function update_cam!(scene::Scene, cam::Camera3D)
     end
 
     aspect = Float64((/)(widths(scene)...))
-    if cam.settings.projectiontype[] == Makie.Perspective
+    if cam.settings.projectiontype[] === Makie.Perspective
         proj = perspectiveprojection(fov, aspect, near, far)
     else
         h = norm(eyeposition - lookat); w = h * aspect
@@ -747,7 +741,7 @@ function update_cam!(scene::Scene, cam::Camera3D, area3d::Rect, recenter::Bool =
     cam.bounding_sphere[] = Sphere(Point3d(center), radius)
 
     old_dir = normalize(cam.eyeposition[] .- cam.lookat[])
-    if cam.settings.projectiontype[] == Makie.Perspective
+    if cam.settings.projectiontype[] === Makie.Perspective
         dist = radius / tand(0.5 * cam.fov[])
     else
         dist = radius

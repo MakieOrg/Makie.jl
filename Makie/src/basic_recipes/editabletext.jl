@@ -564,7 +564,7 @@ function plot!(plot::EditableText)
         # the time this lift fires the text observable is already up to date.
         # We read it directly (rather than listing it as a dep) to avoid a
         # second redundant fire per text change.
-        text = plot.text[]
+        text = plot.text[]::String
         trailing_newline = !isempty(text) && last(text) == '\n'
         return cursor_anchor_positions(
             origins, extents, scales, font,
@@ -635,10 +635,10 @@ function plot!(plot::EditableText)
     parent = parent_scene(plot)
     push!(
         plot.lifetime, on(events(parent).tick) do tick
-            cursor_visible_obs[] = if !plot.focused[]
+            cursor_visible_obs[] = if !(plot.focused[]::Bool)
                 false
             else
-                period = plot.blink_period[]
+                period = Float64(plot.blink_period[])::Float64
                 elapsed = tick.time - last_edit_time[]
                 isinf(period) || mod(elapsed, period) < period / 2
             end
@@ -724,11 +724,11 @@ function attach_editabletext_events!(
             if event.action == Mouse.press
                 inside = is_mouse_target(parent)
                 mpos = screen_relative(parent, events(parent).mouseposition[])
-                if plot.manage_focus[]
+                if plot.manage_focus[]::Bool
                     # Auto-focus on clicks within the text bbox; auto-defocus
                     # on clicks outside.
                     if !(inside && is_click_inside_text(text_plot, plot, mpos))
-                        if plot.focused[]
+                        if plot.focused[]::Bool
                             plot.focused[] = false
                         end
                         return Consume(false)
@@ -736,7 +736,7 @@ function attach_editabletext_events!(
                 else
                     # Parent owns focus. Only place a cursor if we're actually
                     # focused right now; otherwise leave the click for the parent.
-                    (inside && plot.focused[]) || return Consume(false)
+                    (inside && plot.focused[]::Bool) || return Consume(false)
                 end
 
                 offset = _mouse_to_offset(Point2f(mpos))
@@ -767,7 +767,7 @@ function attach_editabletext_events!(
                 else
                     EditCursor(offset)
                 end
-                cursors = ctrl_or_cmd ? vcat(plot.cursors[], [new_selection]) : EditCursor[new_selection]
+                cursors = ctrl_or_cmd ? vcat(plot.cursors[]::Vector{EditCursor}, [new_selection]) : EditCursor[new_selection]
                 plot.cursors[] = merge_cursors(cursors)
 
                 # On single click we set up a drag anchor so subsequent motion
@@ -779,7 +779,7 @@ function attach_editabletext_events!(
                 # parent owns focus (Textbox), we must not consume so other
                 # widgets at the same priority (e.g. another EditableText that
                 # wants to defocus itself) still see the press.
-                return plot.manage_focus[] ? Consume(true) : Consume(false)
+                return plot.manage_focus[]::Bool ? Consume(true) : Consume(false)
 
             elseif event.action == Mouse.release
                 drag_anchor[] = nothing
@@ -797,7 +797,7 @@ function attach_editabletext_events!(
             Mouse.left in events(parent).mousebuttonstate || return Consume(false)
             mpos = screen_relative(parent, events(parent).mouseposition[])
             head = _mouse_to_offset(mpos)
-            cursors = plot.cursors[]
+            cursors = plot.cursors[]::Vector{EditCursor}
             # Only rewrite the last cursor (the one created by the press) so prior
             # multi-cursors stay intact. Skip if its head hasn't moved — mouseposition
             # fires per pixel of motion so this saves a lot of redundant lift work.
@@ -812,10 +812,10 @@ function attach_editabletext_events!(
 
     # Both backend paste events and the keyboard shortcut insert in one edit.
     function paste_text!(content)
-        (plot.focused[] && receives_events(parent)) || return Consume(false)
+        (plot.focused[]::Bool && receives_events(parent)) || return Consume(false)
         filtered = String(filter(plot.input_filter[], collect(content)))
         isempty(filtered) && return Consume(true)
-        new_text, new_cursors = apply_edits(plot.text[], plot.cursors[], c -> _replace_op(c, filtered))
+        new_text, new_cursors = apply_edits(plot.text[]::String, plot.cursors[]::Vector{EditCursor}, c -> _replace_op(c, filtered))
         _commit_edit!(plot, new_text, new_cursors, parent, last_edit_time)
         return Consume(true)
     end
@@ -824,10 +824,10 @@ function attach_editabletext_events!(
     # Unicode character input — type a character.
     push!(
         plot.lifetime, on(events(parent).unicode_input, priority = 60) do char
-            (plot.focused[] && receives_events(parent)) || return Consume(false)
+            (plot.focused[]::Bool && receives_events(parent)) || return Consume(false)
             char == '\0' && return Consume(false)
-            plot.input_filter[](char) || return Consume(true)  # filtered out, but consume so other listeners don't double-handle
-            new_text, new_cursors = apply_edits(plot.text[], plot.cursors[], c -> _replace_op(c, string(char)))
+            plot.input_filter[](char)::Bool || return Consume(true)  # filtered out, but consume so other listeners don't double-handle
+            new_text, new_cursors = apply_edits(plot.text[]::String, plot.cursors[]::Vector{EditCursor}, c -> _replace_op(c, string(char)))
             _commit_edit!(plot, new_text, new_cursors, parent, last_edit_time)
             return Consume(true)
         end
@@ -836,7 +836,7 @@ function attach_editabletext_events!(
     # Keyboard.
     push!(
         plot.lifetime, on(events(parent).keyboardbutton, priority = 60) do event
-            (plot.focused[] && receives_events(parent)) || return Consume(false)
+            (plot.focused[]::Bool && receives_events(parent)) || return Consume(false)
             event.action == Keyboard.release && return Consume(false)
 
             key = event.key
@@ -847,8 +847,8 @@ function attach_editabletext_events!(
                 (Keyboard.left_control in kbstate) || (Keyboard.right_control in kbstate)
 
             chars = chars_obs[]
-            text = plot.text[]
-            cursors = plot.cursors[]
+            text = plot.text[]::String
+            cursors = plot.cursors[]::Vector{EditCursor}
 
             # Run an EditOp builder against `text` / `cursors`, push the result.
             commit_op!(op_for) = begin
@@ -892,13 +892,13 @@ function attach_editabletext_events!(
                 return Consume(true)
 
             elseif key == Keyboard.enter || key == Keyboard.kp_enter
-                multiline = plot.multiline[]
+                multiline = plot.multiline[]::Bool
                 do_newline = multiline ? !cmd : shift
                 do_submit = multiline ? cmd : !shift
                 do_newline && commit_op!((_, c) -> _replace_op(c, "\n"))
                 if do_submit
                     cb = plot.on_submit[]
-                    cb === nothing || cb(plot.text[])
+                    cb === nothing || cb(plot.text[]::String)
                 end
                 return Consume(true)
 

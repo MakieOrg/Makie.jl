@@ -57,7 +57,7 @@ function initialize_block!(c::Checkbox)
     mouseevents = addmouseevents!(scene, checkboxrect)
 
     onmouseleftclick(mouseevents) do _
-        newstatus = c.onchange[](c.checked[])
+        newstatus = c.onchange[](c.checked[])::Bool
         if newstatus != c.checked[]
             c.checked[] = newstatus
         end

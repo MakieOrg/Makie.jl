@@ -1,0 +1,62 @@
+name: WebAssembly
+on:
+  workflow_call:
+
+jobs:
+  build:
+    name: WebAssembly app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP: patterns
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13.5' # Whisk's runtime is built for exactly this version
+      - uses: julia-actions/cache@v3
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Increase swap space
+        run: |
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+      - name: Install dependencies
+        run: |
+          julia --project=wasm -e 'import Pkg; Pkg.instantiate()'
+          julia --project=wasm/build -e 'import Pkg; Pkg.instantiate()'
+          npm install --prefix wasm --no-save playwright
+          cd wasm && npx playwright install --with-deps chromium
+      - name: Build
+        timeout-minutes: 30
+        run: |
+          julia --project=wasm/build wasm/build.jl "wasm/apps/$APP.jl"
+          julia wasm/single.jl "wasm/dist/$APP" "makie-$APP.html"
+      - name: Upload the page
+        id: page
+        uses: actions/upload-artifact@v7
+        with:
+          path: makie-${{ env.APP }}.html
+          archive: false
+      - name: Link the page
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: >
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA"
+          -f state=success -f context="WebAssembly app"
+          -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/${{ steps.page.outputs.artifact-id }}"
+          -f description="Open the interactive Makie app"
+      - name: Record random interactions in Julia
+        timeout-minutes: 15
+        run: for seed in 1 2 3; do julia --project=wasm wasm/test/replay.jl "wasm/apps/$APP.jl" $seed; done
+      - name: Repeat the interactions in the module
+        run: for seed in 1 2 3; do node wasm/test/replay.mjs "$APP" $seed; done
+      - name: Test the page
+        run: |
+          node wasm/test/browser.mjs "$APP"
+          node wasm/test/single.mjs "makie-$APP.html"

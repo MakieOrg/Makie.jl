@@ -1746,6 +1746,26 @@ end
     @test counts() == before
 end
 
+@testset "Storing results compiles once for all callbacks and results" begin
+    specializations(f, sig) = count(Returns(true), Base.specializations(which(f, sig)))
+    counts() = (
+        specializations(ComputePipeline.TypedEdge, Tuple{Any, NamedTuple, Vector{Bool}, NamedTuple, Vector{ComputePipeline.Computed}}),
+        specializations(ComputePipeline.set_result!, Tuple{ComputePipeline.TypedEdge, Tuple}),
+    )
+    graph = ComputeGraph()
+    add_input!(graph, :x, 1)
+    register_computation!((inputs, changed, cached) -> (inputs.x,), graph, [:x], [:warm])
+    register_computation!((inputs, changed, cached) -> (inputs.x > 1, 1.0), graph, [:x], [:a1, :a2])
+    register_computation!((inputs, changed, cached) -> ("s", Val(2), inputs.x), graph, [:x], [:b1, :b2, :b3])
+    resolve_all() = (graph.warm[], graph.a1[], graph.b3[])
+    @test resolve_all() == (1, false, 1)
+    graph.x = 2
+    @test graph.warm[] == 2
+    before = counts()
+    @test resolve_all() == (2, true, 2)
+    @test counts() == before
+end
+
 struct CustomFirstResolve <: Function end
 (::CustomFirstResolve)(inputs, changed, cached) = (inputs.x + 1,)
 function ComputePipeline.dynamic_resolve!(::CustomFirstResolve, edge::ComputePipeline.ComputeEdge)
