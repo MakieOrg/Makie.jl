@@ -114,7 +114,7 @@ mutable struct Scene <: AbstractScene
     """
     captures_mouse::Bool
 
-    "2D affine transform in figure pixels, applied to this scene and its descendants on top of the parent's `frame_transform`."
+    "2D affine transform in figure pixels (with `0 0 1` as the last row), applied to this scene and its descendants on top of the parent's `frame_transform`."
     frame_transform::Observable{Mat3f}
 
     """
