@@ -272,6 +272,11 @@ end
         @test is_mouseinside(child)
         events(root).mouseposition[] = (110.0, 110.0)
         @test !is_mouseinside(child)
+        events(root).mouseposition[] = (300.0, 250.0)
+        @test is_mouseinside(unclipped)
+        @test !is_mouseinside(unclipped; clip = false)
+        events(root).mouseposition[] = (120.0, 150.0)
+        @test !is_mouseinside(unclipped)
 
         events(root).mouseposition[] = (50.0, 50.0)
         @test is_mouseinside(circle)
