@@ -9,6 +9,8 @@ using ReferenceTests
 import ElectronCall
 using Makie: N0f8, RGBA
 
+include("mesh_normals.jl")
+
 @testset "mimes" begin
     Makie.inline!(true)
     f, ax, pl = scatter(1:4)

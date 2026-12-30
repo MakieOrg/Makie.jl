@@ -609,7 +609,7 @@ function mesh_program(attr)
     uniforms = filter(!is_vertex, data)
     buffers = filter(is_vertex, data)
     if !isnothing(attr.normals)
-        buffers[:normals] = attr.normals
+        buffers[:normals] = eltype(attr.normals) === Vec3f ? attr.normals : Vec3f.(attr.normals)
     else
         uniforms[:normals] = Vec3f(0)
     end
