@@ -162,7 +162,7 @@ using Random: MersenneTwister
     empty!(eventlog)
 end
 
-@testset "Raw listeners and mouse targets share priority and registration order" begin
+@testset "Raw listeners run before or after the mouse targets depending on their priority" begin
     root = Scene(size = (100, 100))
     child = Scene(root)
     e = events(root)
@@ -180,7 +180,7 @@ end
         push!(trace, :target_up)
         return Consume(false)
     end
-    on(root, e.mousebutton; priority = 1) do _
+    on(root, e.mousebutton; priority = -1) do _
         push!(trace, :raw_last)
         return Consume(false)
     end
@@ -533,24 +533,25 @@ end
 
 # Whether `type` may follow what the target reported before, while `input` is
 # dispatched for a gesture of `gesture_button` that has `dragged` or not.
-function follows_protocol!(p::TargetProtocol, type, input, gesture_button, dragged, target)
+function follows_protocol!(p::TargetProtocol, type, input, gesture_button, dragged, target, covered)
     kind, button = split_event(type)
     scene = target.scene
     over = Makie.pointer_over(target)
+    reachable = over && !covered
     active = Makie.mousegesture_active(events(scene))
     releases = input == (:release, p.button)
     hovers = p.stage === :idle && first(input) in (:move, :release) && !active
     drags = input == (:move, Mouse.none) && active && Makie.receives_events(scene)
     allowed, stage, inside = if kind === :enter
-        hovers && !p.inside && over, :idle, true
+        hovers && !p.inside && reachable, :idle, true
     elseif kind === :over
-        hovers && p.inside && over, :idle, true
+        hovers && p.inside && reachable, :idle, true
     elseif kind === :out
-        !over && ((hovers && p.inside) || (releases && p.stage in (:pressed, :stopped))), :idle, false
+        !reachable && ((hovers && p.inside) || (releases && p.stage in (:pressed, :stopped))), :idle, false
     elseif kind === :downoutside
-        p.stage === :idle && input == (:press, gesture_button) && !over, :idle, p.inside
+        p.stage === :idle && input == (:press, gesture_button) && !reachable, :idle, p.inside
     elseif kind === :down
-        p.stage === :idle && input == (:press, button) && button == gesture_button && over, :pressed, true
+        p.stage === :idle && input == (:press, button) && button == gesture_button && reachable, :pressed, true
     elseif kind === :dragstart
         p.stage === :pressed && drags && dragged, :dragging, true
     elseif kind === :drag
@@ -609,9 +610,10 @@ end
             push!(seen, event.type)
             push!(traces[i], event.type)
             stage = protocol.stage
-            follows_protocol!(protocol, event.type, input[], gesture_button[], dragged[], target) ||
+            covered = i != 1 && targets[1].inside && targets[1].covers && Makie.pointer_over(targets[1])
+            follows_protocol!(protocol, event.type, input[], gesture_button[], dragged[], target, covered) ||
                 push!(violations, (target = i, stage, event = event.type, input = input[]))
-            # The first target sometimes keeps an event from the others
+            # The first target is on top and sometimes keeps an event from the others
             return Consume(i == 1 && target_consumes[] && rand(consume_rng) < 0.1)
         end
     end

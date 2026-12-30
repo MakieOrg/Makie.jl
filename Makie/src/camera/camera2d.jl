@@ -172,10 +172,10 @@ end
 
 function add_zoom!(scene::SceneLike, cam::Camera2D)
     e = events(scene)
-    return on(camera(scene), e.scroll) do x
+    return on(camera(scene), get_scene(scene).scroll) do x
         @extractvalue cam (zoomspeed, zoombutton, area)
         zoom = Float64(x[2])
-        if zoom != 0 && ispressed(scene, zoombutton) && is_mouse_target(scene)
+        if zoom != 0 && ispressed(scene, zoombutton)
             pa = viewport(scene)[]
             z = (1.0 - zoomspeed)^zoom
             mp = Vec2d(layout_mouseposition(get_scene(scene))) - minimum(pa)

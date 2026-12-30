@@ -107,22 +107,17 @@ function initialize_block!(sa::ScrollArea)
         return
     end
 
-    # Wheel scrolling runs below the default priority so an inner block (e.g.
-    # an Axis zoom-on-scroll handler at priority 0) gets the event first; the
-    # area only scrolls when nothing else consumed. Since the events are shared
-    # with the parent, it also checks `is_mouse_target(scene)` so stacked areas
-    # don't all scroll on every wheel event.
-    on(blockscene, events(scene).scroll; priority = -1) do (dx, dy)
+    on(blockscene, scene.scroll) do (dx, dy)
         sa.scrollable[] || return Consume(false)
-        is_mouse_target(scene) || return Consume(false)
         cs = sa.contentsize[]
         ca = scene.viewport[]
         vw, vh = Float32.(widths(ca))
         cw, ch = max(cs[1], vw), max(cs[2], vh)
         (cw <= vw && ch <= vh) && return Consume(false)
         step = Float32(sa.scroll_speed[])
-        sa.scroll[] = Vec2f(sa.scroll[][1] + step * dx, sa.scroll[][2] - step * dy)
-        return Consume(true)
+        previous = sa.scroll[]
+        sa.scroll[] = Vec2f(previous[1] + step * dx, previous[2] - step * dy)
+        return Consume(sa.scroll[] != previous)
     end
 
     # The bar being dragged, with the pointer's coordinate along it and the

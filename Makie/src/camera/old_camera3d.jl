@@ -176,8 +176,8 @@ function add_translation!(scene, cam, key, button, zoom_shift_lookat::Bool)
         return Consume(false)
     end
 
-    return on(camera(scene), scene.events.scroll) do scroll
-        if ispressed(scene, button[]) && is_mouse_target(scene)
+    return on(camera(scene), scene.scroll) do scroll
+        if ispressed(scene, button[])
             cam_res = Vec2d(widths(scene))
             mouse_pos_normalized = mouseposition_px(scene) ./ cam_res
             mouse_pos_normalized = 2 * mouse_pos_normalized .- 1.0

@@ -114,6 +114,14 @@ mutable struct Scene <: AbstractScene
     """
     captures_mouse::Bool
 
+    """
+    Wheel events for this scene. They reach the topmost and innermost scene under the
+    mouse first and continue to the scenes below it until a listener consumes them.
+    """
+    const scroll::Observable{NTuple{2, Float64}}
+    "The `MouseEventHandle`s of this scene, in the order in which they receive input."
+    const mouse_handles::Vector{Any}
+
     "2D affine transform in figure pixels (with `0 0 1` as the last row), applied to this scene and its descendants on top of the parent's `frame_transform`."
     frame_transform::Observable{Mat3f}
 
@@ -171,6 +179,8 @@ mutable struct Scene <: AbstractScene
             false,
             nothing,
             false,
+            Observable((0.0, 0.0)),
+            Any[],
             Observable(Mat3f(I)),
             Observable{Any}(automatic),
             Observable(1.0f0)
@@ -192,6 +202,9 @@ mutable struct Scene <: AbstractScene
             mousegesture_active(events) && notify(events.mousegesture)
             return
         end
+
+        owns_events = isnothing(parent) || parent.events !== events
+        owns_events && route_events!(scene)
 
         # Only finalize the root scene!
         # Children can not go out of scope without their parent being finalized
@@ -656,6 +669,7 @@ function Base.empty!(scene::Scene; reset_theme = true)
         Observables.clear(getfield(scene.transformation, fieldname))
     end
     empty!(scene.lifetime)
+    empty!(scene.mouse_handles)
 
     return nothing
 end

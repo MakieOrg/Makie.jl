@@ -73,3 +73,35 @@ reach it. Multiple scenes can be eligible, including a parent and its child.
 """
 is_mouse_target(x) = is_mouse_target(get_scene(x))
 is_mouse_target(scene::Scene) = is_mouseinside(scene; clip = true) && receives_events(scene)
+
+"""
+    route_events!(root::Scene)
+
+Pass mouse events to `root` and its descendants that share its `events`. The topmost and innermost scene under
+the mouse comes first, followed by the scenes below it until one of them consumes the
+event. Listeners of `events(root)` with a positive priority run before all scenes,
+others run after them if no scene consumed the event.
+"""
+function route_events!(root::Scene)
+    e = events(root)
+    on(event -> Consume(route_scroll!(root, event)), e.scroll)
+    on(event -> Consume(route_mousebutton!(root, event)), e.mousebutton)
+    on(_ -> Consume(route_mouseposition!(root)), e.mouseposition)
+    return
+end
+
+"The scenes of the tree in the order in which they receive input, which is the reverse of the render order."
+scenes_in_input_order(root::Scene) = append_in_input_order!(Scene[], root)
+
+function append_in_input_order!(scenes, scene::Scene)
+    for child in Iterators.reverse(scene.children)
+        child.events === scene.events && append_in_input_order!(scenes, child)
+    end
+    return push!(scenes, scene)
+end
+
+function route_scroll!(root::Scene, event)
+    return any(scenes_in_input_order(root)) do scene
+        !isempty(scene.scroll.listeners) && is_mouse_target(scene) && setindex!(scene.scroll, event)
+    end
+end

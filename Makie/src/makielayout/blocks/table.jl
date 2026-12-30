@@ -454,7 +454,6 @@ function initialize_block!(t::Table)
     # double clicks, so replayed and recorded events time them consistently.
     last_click_time = Ref(-Inf)
     last_click_cell = Ref((0, 0))
-    was_inside = Ref(false)
     # While the scrollbar thumb is dragged: the pointer's coordinate along the
     # bar and the scroll offset when the drag started.
     drag = Ref{Union{Nothing, Tuple{Float32, Float32}}}(nothing)
@@ -470,52 +469,31 @@ function initialize_block!(t::Table)
         set_scrollbar_active!(false)
         return
     end
-    on(scene, e.mousegesture) do _
-        receives_events(scene) || cancel_drag!()
+    function clear_hover!()
+        update!(attr; hovered_row = 0, hovered_cell = (0, 0))
+        set_scrollbar_active!(false)
         return
     end
 
-    function handle_pointer(butt)
+    # Handles hovering and presses. Returns whether the pointer is over the table.
+    function handle_pointer(type)
         mp = Point2f(layout_mouseposition(scene))
-        geometry = attr[:scrollbar_geometry][]
-
-        # A drag can leave the viewport while its scene still receives input.
-        if !isnothing(drag[])
-            if !receives_events(scene) || (butt === nothing && !ispressed(e, Mouse.left))
-                cancel_drag!()
-            elseif butt === nothing
-                scroll_rows!(dragged_position(geometry, drag[]..., mp))
-                return Consume(true)
-            elseif butt.button == Mouse.left && butt.action == Mouse.release
-                drag[] = nothing
-                set_scrollbar_active!(is_mouse_target(scene) && scrollbar_part(geometry, mp) !== :none)
-                return Consume(true)
-            else
-                return Consume(true)
-            end
-        end
-
-        if !is_inside_table(plot, mp) || !is_mouse_target(scene)
-            if was_inside[]
-                was_inside[] = false
-                update!(attr; hovered_row = 0, hovered_cell = (0, 0))
-                set_scrollbar_active!(false)
-            end
+        if !is_inside_table(plot, mp)
+            clear_hover!()
             return Consume(false)
         end
 
-        was_inside[] = true
         # The scrollbar lies over the rows' right edge and takes the pointer there.
+        geometry = attr[:scrollbar_geometry][]
         part = attr[:scrollbar_shown][] ? scrollbar_part(geometry, mp) : :none
         set_scrollbar_active!(part !== :none)
         if part !== :none
             update!(attr; hovered_row = 0, hovered_cell = (0, 0))
-            if butt !== nothing && butt.button == Mouse.left && butt.action == Mouse.press
+            if type === MouseEventTypes.leftdown
                 part === :thumb ? (drag[] = (along(geometry, mp), geometry.position)) :
                     scroll_rows!(paged_position(geometry, mp))
-                return Consume(true)
             end
-            return Consume(false)
+            return Consume(true)
         end
 
         bbox = attr[:bbox][]
@@ -529,8 +507,7 @@ function initialize_block!(t::Table)
             update!(attr; hovered_row = row isa Int ? row : 0, hovered_cell = (0, 0))
         end
 
-        butt === nothing && return Consume(false)
-        if butt.button == Mouse.left && butt.action == Mouse.press
+        if type === MouseEventTypes.leftdown
             if row == :header && col > 0 && t.sortable[]
                 # Sort by column
                 current_col = attr[:sort_column][]
@@ -572,7 +549,7 @@ function initialize_block!(t::Table)
             end
 
             # Handle right clicks
-        elseif butt.button == Mouse.right && butt.action == Mouse.press
+        elseif type === MouseEventTypes.rightdown
             if row isa Int && row > 0 && col > 0
                 actual_row = get_actual_row(plot, row)
                 t.cell_rightclick[] = (row = actual_row, column = col, value = get_cell_data(plot, actual_row, col))
@@ -580,22 +557,33 @@ function initialize_block!(t::Table)
             end
         end
 
-        return Consume(false)
+        return Consume(true)
     end
 
-    on(scene, e.mouseposition; priority = 63) do _
-        handle_pointer(nothing)
-    end
-    on(scene, e.mousebutton; priority = 63) do event
-        handle_pointer(event)
+    mouseevents = addmouseevents!(scene, t.layoutobservables.computedbbox)
+    on(scene, mouseevents.obs) do event
+        if event.type in (
+                MouseEventTypes.enter, MouseEventTypes.over,
+                MouseEventTypes.leftdown, MouseEventTypes.rightdown,
+            )
+            return handle_pointer(event.type)
+        elseif event.type === MouseEventTypes.leftdrag && !isnothing(drag[])
+            position = Point2f(layout_mouseposition(scene))
+            scroll_rows!(dragged_position(attr[:scrollbar_geometry][], drag[]..., position))
+            return Consume(true)
+        elseif event.type in (MouseEventTypes.leftup, MouseEventTypes.out, MouseEventTypes.cancel)
+            cancel_drag!()
+            event.type === MouseEventTypes.leftup && return handle_pointer(event.type)
+            clear_hover!()
+        end
+        return Consume(false)
     end
 
     # Touchpads scroll in small steps: they add up here, and the table moves by
     # whole rows. At either end the scroll is left to whatever lies beneath.
     wheel = Ref(0.0)
-    on(scene, e.scroll; priority = 62) do (_, y)
-        (is_mouse_target(scene) && is_inside_table(plot, Point2f(layout_mouseposition(scene)))) ||
-            return Consume(false)
+    on(scene, scene.scroll) do (_, y)
+        is_inside_table(plot, Point2f(layout_mouseposition(scene))) || return Consume(false)
         sign(wheel[]) == -sign(y) && (wheel[] = 0.0)
         wheel[] += t.scroll_speed[] * y
         rows = trunc(Int, wheel[])
