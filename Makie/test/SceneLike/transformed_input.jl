@@ -59,6 +59,16 @@
         @test length(tabs.tabs) == 2
     end
 
+    @testset "Menu" begin
+        parent = transformed_parent()
+        menu = Menu(parent; options = ["a", "b", "c"], bbox = Observable(Rect2f(100, 200, 200, 30)))
+        Makie.update_state_before_display!(menu)
+        click(parent, middle(menu.layoutobservables.computedbbox[]))
+        @test menu.is_open[]
+        click(parent, middle(menu.menuscene.viewport[]))
+        @test menu.selection[] == "b"
+    end
+
     @testset "Modal" begin
         parent = transformed_parent()
         modal = Modal(parent; title = "Modal")
