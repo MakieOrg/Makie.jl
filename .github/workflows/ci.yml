@@ -50,17 +50,11 @@ jobs:
   promote-refimages:
     name: Promote reference images
     needs: [reference-tests]
-    # Branches allowed to promote reference images into their own refimages-vX.Y
-    # release. Promotion runs on push, i.e. after a PR lands on the branch; the
-    # merge_group condition additionally covers branches that merge through a queue.
-    # Add a branch's ref below (and to `on.push.branches` if not already covered)
-    # to opt it in. The staging branch of a breaking release has an open PR to master,
-    # so it promotes from that PR's runs instead of needing separate push runs.
+    # Promotes after a PR lands on master (directly or through a merge queue), and from the
+    # staging branch's own PR to master, whose runs cover everything merged into that branch.
     if: >
-      ((github.event_name == 'push' || github.event_name == 'merge_group') &&
-      contains(fromJSON('[
-      "refs/heads/master"
-      ]'), github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.ref)) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/master') ||
       (github.event_name == 'pull_request' &&
       github.base_ref == 'master' &&
       github.head_ref == 'ff/breaking-0.25' &&
