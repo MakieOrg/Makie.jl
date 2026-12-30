@@ -7,7 +7,12 @@ const STYLES = [
     "TeX Gyre Heros Makie" => "Regular", "TeX Gyre Heros Makie Bold" => "Bold",
     "TeX Gyre Heros Makie Italic" => "Italic", "TeX Gyre Heros Makie Bold Italic" => "BoldItalic",
 ]
-default_fonts() = [name => joinpath(Makie.assetpath("fonts"), "TeXGyreHerosMakie-$style.otf") for (name, style) in STYLES]
+# For characters the other fonts do not have, as in Makie.
+const FALLBACK = "DejaVu Sans"
+default_fonts() = [
+    [name => Makie.assetpath("fonts", "TeXGyreHerosMakie-$style.otf") for (name, style) in STYLES];
+    FALLBACK => Makie.assetpath("fonts", "DejaVuSans.ttf")
+]
 
 same_font(a, b) = a !== nothing && a.family_name == b.family_name && a.style_name == b.style_name
 function font_file(name, font)
@@ -20,7 +25,7 @@ end
 
 "The fonts Makie loaded in this process by a name or path of the script's own."
 function own_fonts()
-    known = ["default"; first.(STYLES)]
+    known = ["default"; first.(STYLES); FALLBACK]
     found = [name => font_file(name, font) for (name, font) in Makie.FONT_CACHE if name ∉ known]
     return [name => file for (name, file) in found if file !== nothing]
 end
@@ -44,7 +49,7 @@ function load!()
         Makie.FONT_CACHE[name] = Makie.load_font(path)
     end
     regular = Makie.FONT_CACHE["default"] = Makie.FONT_CACHE["TeX Gyre Heros Makie"]
-    isempty(Makie.ALTERNATIVE_FONTS) && push!(Makie.ALTERNATIVE_FONTS, regular)
+    isempty(Makie.ALTERNATIVE_FONTS) && push!(Makie.ALTERNATIVE_FONTS, regular, Makie.FONT_CACHE[FALLBACK])
     return
 end
 

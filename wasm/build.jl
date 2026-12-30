@@ -29,7 +29,7 @@ for (name, path) in zip(NAMES, FONTS)
 end
 write(joinpath(DIST, "build.json"), "{\"fonts\": {", join(("$(repr(name)): $(repr(String(path)))" for (name, path) in zip(NAMES, FONTS)), ", "), "}}\n")
 for (name, path) in split.(readlines(ENV["APP_FONTS"]), '\t')
-    isempty(name) || startswith(name, "TeX Gyre Heros Makie") || println("[fonts] the app contains a copy of ", path, " (\"", name, "\"); its license has to allow that")
+    isempty(name) || startswith(name, "TeX Gyre Heros Makie") || name == "DejaVu Sans" || println("[fonts] the app contains a copy of ", path, " (\"", name, "\"); its license has to allow that")
 end
 megabytes(bytes) = round(bytes / 2^20; digits = 1)
 println("BUILT ", DIST, "  wasm ", megabytes(filesize(wasm)), " MB, gzip ", megabytes(filesize(joinpath(DIST, "main.wasm.gz"))), " MB, fonts ", megabytes(sum(filesize, joinpath.(DIST, NAMES))), " MB")

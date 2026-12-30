@@ -91,7 +91,7 @@ receive(messages) = for message in messages
 end
 
 function remove_everything!(fig)
-    for axis in filter(block -> block isa Explorable, fig.content), plot in filter(plot -> plot isa Plot, copy(axis.scene.plots))
+    for axis in blocks_of(Explorable), plot in filter(plot -> plot isa Plot, copy(axis.scene.plots))
         attempt(() -> delete!(axis, plot), "removing a plot")
     end
     picture()

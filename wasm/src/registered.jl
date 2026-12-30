@@ -113,7 +113,7 @@ end
 collect_listeners!() = foreach(entry -> collect_listener!(entry...), REGISTERED)
 function collect_figure!(fig)
     collect_listeners!()
-    foreach(collect_block!, fig.content)
+    foreach(collect_block!, all_blocks(fig))
     foreach(collect_setters!, graphs(fig))
     foreach(collect_attributes!, all_blocks(fig))
     for graph in graphs(fig), node in collect(values(graph.outputs))
@@ -136,8 +136,7 @@ function detach_script!(fig)
     for (f, observable) in REGISTERED
         is_from_script(f) && off(observable, f)
     end
-    for block in fig.content
-        block isa Union{Axis, Axis3} || continue
+    for block in blocks_of(Union{Axis, Axis3})
         filter!(entry -> !is_from_script(last(last(entry))), Makie.interactions(block))
     end
     return
