@@ -358,13 +358,13 @@ function draw_multi_segments(ctx, positions, colors, linewidths, dash)
         # this happens if one color was given for each segment
         if c1 == c2
             Cairo.set_source_rgba(ctx, red(c1), green(c1), blue(c1), alpha(c1))
-            Cairo.stroke(ctx)
+            Cairo.stroke_transformed(ctx)
         else
             pat = Cairo.pattern_create_linear(positions[i]..., positions[i + 1]...)
             Cairo.pattern_add_color_stop_rgba(pat, 0, red(c1), green(c1), blue(c1), alpha(c1))
             Cairo.pattern_add_color_stop_rgba(pat, 1, red(c2), green(c2), blue(c2), alpha(c2))
             Cairo.set_source(ctx, pat)
-            Cairo.stroke(ctx)
+            Cairo.stroke_transformed(ctx)
             Cairo.destroy(pat)
         end
     end
@@ -405,7 +405,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                 Cairo.set_line_width(ctx, this_linewidth)
                 !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
                 Cairo.set_source_rgba(ctx, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
-                Cairo.stroke(ctx)
+                Cairo.stroke_transformed(ctx)
             else
                 # but this is not prev_continued, so do nothing
             end
@@ -434,7 +434,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                         Cairo.set_line_width(ctx, this_linewidth)
                         !isnothing(dash) && Cairo.set_dash(ctx, dash .* this_linewidth)
                         Cairo.set_source_rgba(ctx, red(this_color), green(this_color), blue(this_color), alpha(this_color))
-                        Cairo.stroke(ctx)
+                        Cairo.stroke_transformed(ctx)
                     end
                 else
                     # but this is nan, so do nothing
@@ -446,7 +446,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                 Cairo.set_line_width(ctx, prev_linewidth)
                 !isnothing(dash) && Cairo.set_dash(ctx, dash .* prev_linewidth)
                 Cairo.set_source_rgba(ctx, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
-                Cairo.stroke(ctx)
+                Cairo.stroke_transformed(ctx)
 
                 if !this_nan
                     this_linewidth != prev_linewidth && error("Encountered two different linewidth values $prev_linewidth and $this_linewidth in `lines` at index $(i - 1). Different linewidths in one line are only permitted in CairoMakie when separated by a NaN point.")
@@ -462,7 +462,7 @@ function draw_multi_lines(ctx, positions, colors, linewidths, dash)
                     Cairo.pattern_add_color_stop_rgba(pat, 0, red(prev_color), green(prev_color), blue(prev_color), alpha(prev_color))
                     Cairo.pattern_add_color_stop_rgba(pat, 1, red(this_color), green(this_color), blue(this_color), alpha(this_color))
                     Cairo.set_source(ctx, pat)
-                    Cairo.stroke(ctx)
+                    Cairo.stroke_transformed(ctx)
                     Cairo.destroy(pat)
 
                     Cairo.move_to(ctx, this_position...)
@@ -509,7 +509,7 @@ function draw_single_lines(ctx, positions)
                     if p ≈ start
                         Cairo.close_path(ctx)
                     end
-                    Cairo.stroke(ctx)
+                    Cairo.stroke_transformed(ctx)
                 end
             end
         end
@@ -531,7 +531,7 @@ function draw_single_segments(ctx, positions)
         else
             Cairo.move_to(ctx, p1...)
             Cairo.line_to(ctx, p2...)
-            Cairo.stroke(ctx)
+            Cairo.stroke_transformed(ctx)
         end
     end
     # force clearing of path in case of skipped NaN
@@ -553,7 +553,7 @@ function draw_bezierpath_lines(ctx, bezierpath::BezierPath, scene, color, space,
     end
     Cairo.set_source_rgba(ctx, rgbatuple(color)...)
     Cairo.set_line_width(ctx, linewidth)
-    Cairo.stroke(ctx)
+    Cairo.stroke_transformed(ctx)
     return
 end
 

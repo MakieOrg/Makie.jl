@@ -108,6 +108,23 @@ end
         @test pixel(img, 25, 75) == Makie.RGBf(1, 1, 1)
     end
 
+    @testset "stroke widths follow frame transforms" begin
+        stretch = Makie.frame_scaling(Vec2f(1, 3), Point2f(50, 50))
+        root = white_root()
+        stretched = Scene(root; camera = campixel!, frame_transform = stretch)
+        lines!(stretched, [0, 100], [50, 50], color = :red, linewidth = 10)
+        img = render(root)
+        @test pixel(img, 50, 62) == Makie.RGBf(1, 0, 0)
+        @test pixel(img, 50, 68) == Makie.RGBf(1, 1, 1)
+
+        for marker in (Circle, Rect, :circle)
+            root = white_root()
+            stretched = Scene(root; camera = campixel!, frame_transform = stretch)
+            scatter!(stretched, 50, 50; marker, markersize = 20, color = :blue, strokecolor = :red, strokewidth = 10)
+            @test pixel(render(root), 50, 50 + 3 * 12) == Makie.RGBf(1, 0, 0)
+        end
+    end
+
     @testset "lines outside of the untransformed viewport" begin
         root = white_root()
         moved = Scene(

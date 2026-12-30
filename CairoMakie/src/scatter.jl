@@ -128,7 +128,7 @@ function flush_glyph_batch!(ctx, glyph_buffer, font, color, mat, strokewidth, st
         glyphs_path(ctx, glyph_buffer)
         Cairo.set_source_rgba(ctx, rgbatuple(strokecolor)...)
         Cairo.set_line_width(ctx, strokewidth)
-        Cairo.stroke(ctx)
+        Cairo.stroke_transformed(ctx)
         Cairo.restore(ctx)
     end
 
@@ -189,10 +189,10 @@ function draw_glyphs(ctx, attr::NamedTuple)
         Cairo.set_line_cap(ctx, Cairo.CAIRO_LINE_CAP_ROUND)
         for i in n_layers:-1:2
             Cairo.set_line_width(ctx, 2.0 * glowwidth * i / n_layers)
-            Cairo.stroke_preserve(ctx)
+            Cairo.stroke_transformed_preserve(ctx)
         end
         Cairo.set_line_width(ctx, 2.0 * glowwidth / n_layers)
-        Cairo.stroke(ctx)
+        Cairo.stroke_transformed(ctx)
         Cairo.restore(ctx)
     end
 
@@ -330,7 +330,7 @@ function draw_marker(ctx, marker::Char, font, pos, strokecolor, strokewidth, jl_
     # stroke
     Cairo.set_line_width(ctx, strokewidth)
     Cairo.set_source_rgba(ctx, rgbatuple(strokecolor)...)
-    Cairo.stroke(ctx)
+    Cairo.stroke_transformed(ctx)
 
     # if we use set_ft_font we should destroy the pointer it returns
     cairo_font_face_destroy(cairoface)
@@ -340,7 +340,8 @@ function draw_marker(ctx, marker::Char, font, pos, strokecolor, strokewidth, jl_
 end
 
 function draw_marker(ctx, ::Type{<:Circle}, pos, strokecolor, strokewidth, mat)
-    # There are already active transforms so we can't Cairo.set_matrix() here
+    # Strokes follow the transform of the scene but not that of the marker
+    scene_matrix = Cairo.get_matrix(ctx)
     Cairo.translate(ctx, pos[1], pos[2])
     cairo_transform(ctx, mat)
     Cairo.arc(ctx, 0, 0, 0.5, 0, 2 * pi)
@@ -348,12 +349,14 @@ function draw_marker(ctx, ::Type{<:Circle}, pos, strokecolor, strokewidth, mat)
     Cairo.set_line_width(ctx, Float64(strokewidth))
     sc = to_color(strokecolor)
     Cairo.set_source_rgba(ctx, rgbatuple(sc)...)
-    Cairo.stroke(ctx)
+    Cairo.set_matrix(ctx, scene_matrix)
+    Cairo.stroke_transformed(ctx)
     return
 end
 
 function draw_marker(ctx, ::Union{Makie.FastPixel, <:Type{<:Rect}}, pos, strokecolor, strokewidth, mat)
-    # There are already active transforms so we can't Cairo.set_matrix() here
+    # Strokes follow the transform of the scene but not that of the marker
+    scene_matrix = Cairo.get_matrix(ctx)
     Cairo.translate(ctx, pos[1], pos[2])
     cairo_transform(ctx, mat)
     Cairo.rectangle(ctx, -0.5, -0.5, 1, 1)
@@ -361,13 +364,15 @@ function draw_marker(ctx, ::Union{Makie.FastPixel, <:Type{<:Rect}}, pos, strokec
     Cairo.set_line_width(ctx, Float64(strokewidth))
     sc = to_color(strokecolor)
     Cairo.set_source_rgba(ctx, rgbatuple(sc)...)
-    Cairo.stroke(ctx)
+    Cairo.set_matrix(ctx, scene_matrix)
+    Cairo.stroke_transformed(ctx)
     return
 end
 
 function draw_marker(ctx, beziermarker::BezierPath, pos, strokecolor, strokewidth, mat)
     Cairo.save(ctx)
-    # There are already active transforms so we can't Cairo.set_matrix() here
+    # Strokes follow the transform of the scene but not that of the marker
+    scene_matrix = Cairo.get_matrix(ctx)
     Cairo.translate(ctx, pos[1], pos[2])
     cairo_transform(ctx, mat)
     Cairo.scale(ctx, 1, -1) # maybe to transition BezierPath y to Cairo y?
@@ -376,7 +381,8 @@ function draw_marker(ctx, beziermarker::BezierPath, pos, strokecolor, strokewidt
     sc = to_color(strokecolor)
     Cairo.set_source_rgba(ctx, rgbatuple(sc)...)
     Cairo.set_line_width(ctx, Float64(strokewidth))
-    Cairo.stroke(ctx)
+    Cairo.set_matrix(ctx, scene_matrix)
+    Cairo.stroke_transformed(ctx)
     Cairo.restore(ctx)
     return
 end
