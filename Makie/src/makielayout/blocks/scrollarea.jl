@@ -34,6 +34,10 @@ function initialize_block!(sa::ScrollArea)
         color = sa.backgroundcolor, visible = is_visible
     )
 
+    # Scrolling only moves this scene, so that the blocks in it don't have to be
+    # laid out again. `scene` stays in place and clips it.
+    content = Scene(scene; camera = campixel!, clip = nothing, clear = false)
+
     sa.scroll = Observable(Vec2f(0, 0); ignore_equal_values = true)
     sa.contentsize = Observable(Vec2f(0, 0); ignore_equal_values = true)
 
@@ -44,7 +48,7 @@ function initialize_block!(sa::ScrollArea)
     # content DOES overflow, the alignment makes no difference, so this only ever
     # affects the short case, where centring was never the intent.
     layout = GridLayout(; bbox = layout_bbox, valign = :top, halign = :left)
-    layout.parent = scene
+    layout.parent = content
     sa.layout = layout
 
     on(blockscene, sa.contentpadding; update = true) do pad
@@ -95,9 +99,8 @@ function initialize_block!(sa::ScrollArea)
             sa.scroll[] = Vec2f(sx, sy)
             return
         end
-        top_edge = top(ca) + sy
-        left_edge = left(ca) - sx
-        layout_bbox[] = Rect2f(Point2f(left_edge, top_edge - ch), Vec2f(cw, ch))
+        content.frame_transform[] = frame_translation(Vec2f(-sx, sy))
+        layout_bbox[] = Rect2f(Point2f(left(ca), top(ca) - ch), Vec2f(cw, ch))
         update_scrollbars!()
         return
     end

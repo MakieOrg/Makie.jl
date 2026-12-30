@@ -77,9 +77,9 @@ function initialize_block!(m::Menu; default = 1)
     # is smaller than above
     _direction = Observable{Symbol}(:none; ignore_equal_values = true)
 
-    map!(blockscene, _direction, m.layoutobservables.computedbbox, m.direction) do bb, dir
+    map!(blockscene, _direction, m.layoutobservables.computedbbox, m.direction, m.is_open) do bb, dir, _
         if dir == Makie.automatic
-            pxa = viewport(blockscene)[]
+            pxa = visible_layout_area(blockscene)
             bottomspace = abs(bottom(pxa) - bottom(bb))
             topspace = abs(top(pxa) - top(bb))
             # slight preference for down
@@ -99,12 +99,13 @@ function initialize_block!(m::Menu; default = 1)
         update = true
     ) do bbox, h, d, open
         if open
+            visible_area = visible_layout_area(blockscene)
             return round_to_IRect2D(
                 BBox(
                     left(bbox),
                     right(bbox),
-                    d === :down ? max(0, bottom(bbox) - h) : top(bbox),
-                    d === :down ? bottom(bbox) : min(top(bbox) + h, top(blockscene.viewport[]))
+                    d === :down ? max(bottom(visible_area), bottom(bbox) - h) : top(bbox),
+                    d === :down ? bottom(bbox) : min(top(bbox) + h, top(visible_area))
                 )
             )
         else

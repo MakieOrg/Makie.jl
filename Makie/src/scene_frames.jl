@@ -182,6 +182,17 @@ function clip_bounds_in_figure_px(scene::Scene)::Rect2i
     return bounds_in_figure_px(scene, clip_bounds(region), antialiasing_padding)
 end
 
+"""
+    visible_layout_area(scene)
+
+The part of the figure in which `scene` can be visible, in the untransformed
+pixels that viewports and layout bounding boxes are given in.
+"""
+function visible_layout_area(scene::Scene)
+    corners = coordinates(Rect2d(effective_clip(scene)))
+    return Rect2d([figure_px_to_scene_px(scene, corner) for corner in corners])
+end
+
 function is_inside_clip_regions(scene::Scene, position)
     while true
         region = clip_region(scene)

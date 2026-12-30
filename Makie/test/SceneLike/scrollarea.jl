@@ -17,8 +17,12 @@ end
     @test Makie.scene_visible(first(buttons).blockscene)
     @test last(buttons).blockscene.visible[]
     e = events(f)
-    center(b) = Tuple(Makie.origin(b) .+ widths(b) ./ 2)
-    e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
+    function center(block)
+        box = block.layoutobservables.computedbbox[]
+        transform = Makie.cumulative_frame_transform(block.blockscene)
+        return Tuple(Makie.transform_px(transform, Makie.origin(box) .+ widths(box) ./ 2))
+    end
+    e.mouseposition[] = center(last(buttons))
     @test !is_mouse_target(last(buttons).blockscene)
 
     area.visible = false
@@ -30,10 +34,48 @@ end
     Makie.hide!(first(buttons))
     area.scroll[] = Vec2f(0, area.contentsize[][2])
     @test !first(buttons).blockscene.visible[]
-    e.mouseposition[] = center(last(buttons).layoutobservables.computedbbox[])
+    e.mouseposition[] = center(last(buttons))
     @test is_mouse_target(last(buttons).blockscene)
     area.scroll[] = Vec2f(0, 0)
     @test !first(buttons).blockscene.visible[]
+end
+
+@testset "Scrolling moves blocks without a new layout" begin
+    f = Figure(size = (400, 400))
+    area = ScrollArea(f.scene; bbox = Observable(Rect2f(50, 100, 200, 100)), contentpadding = 0)
+    buttons = [Button(area[i, 1]; label = "Row $i", width = 100, height = 50) for i in 1:10]
+    rowgap!(area.layout, 0)
+    Makie.update_state_before_display!(f)
+    boxes = [button.layoutobservables.computedbbox[] for button in buttons]
+    area.scroll[] = Vec2f(0, 150.5)
+    @test [button.layoutobservables.computedbbox[] for button in buttons] == boxes
+
+    clicked = Int[]
+    foreach(i -> on(_ -> push!(clicked, i), buttons[i].clicks), 1:10)
+    for y in (195, 105)
+        events(f).mouseposition[] = (100, y)
+        events(f).mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+        events(f).mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+    end
+    @test clicked == [4, 5]
+end
+
+@testset "Menu lists stay inside a scrolled ScrollArea" begin
+    f = Figure(size = (400, 400))
+    area = ScrollArea(f.scene; bbox = Observable(Rect2f(50, 100, 200, 200)), contentpadding = 0)
+    Box(area[1, 1]; width = 100, height = 300)
+    menu = Menu(area[2, 1]; options = 1:4, width = 100, height = 30)
+    Box(area[3, 1]; width = 100, height = 300)
+    rowgap!(area.layout, 0)
+    Makie.update_state_before_display!(f)
+    # The menu is at the bottom, then at the top of the visible part.
+    area.scroll[] = Vec2f(0, 135)
+    menu.is_open = true
+    @test bottom(menu.menuscene.viewport[]) == top(menu.layoutobservables.computedbbox[])
+    menu.is_open = false
+    area.scroll[] = Vec2f(0, 295)
+    menu.is_open = true
+    @test top(menu.menuscene.viewport[]) == bottom(menu.layoutobservables.computedbbox[])
 end
 
 @testset "Hiding an ancestor cancels a ScrollArea scrollbar drag" begin
