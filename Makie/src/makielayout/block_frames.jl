@@ -9,10 +9,3 @@ function frame_transform!(f, block::Block)
     scene = block.blockscene
     return map!(bbox -> Mat3f(f(bbox)), scene, scene.frame_transform, block.layoutobservables.computedbbox)
 end
-
-"""
-    alpha!(block, alpha)
-
-Sets the opacity of the block's scene as a whole, including decorations.
-"""
-alpha!(block::Block, alpha::Real) = (block.blockscene.alpha[] = alpha)

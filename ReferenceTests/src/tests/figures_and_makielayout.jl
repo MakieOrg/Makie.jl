@@ -1084,10 +1084,9 @@ end
     scatter!(ax, 0:10, sin.(0:10), color = :red)
     Makie.frame_transform!(rotated_by(pi / 10), ax)
 
-    ax = Axis(f[1, 2], title = "alpha = 0.4")
+    ax = Axis(f[1, 2], title = "alpha = 0.4", alpha = 0.4)
     lines!(ax, 0 .. 10, cos, linewidth = 20, color = :black)
     scatter!(ax, 0:10, cos.(0:10), color = :red, markersize = 30)
-    Makie.alpha!(ax, 0.4)
 
     ax = PolarAxis(f[2, 1], title = "Clipped PolarAxis", thetalimits = (0, 1.5pi), rlimits = (2, 10))
     scatter!(ax, range(0, 1.5pi, 60), range(1, 12, 60), color = 1:60, markersize = 25)

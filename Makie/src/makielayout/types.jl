@@ -968,8 +968,8 @@ Colorbar(fig_or_scene, contourf::Makie.Contourf; kwargs...)
         lowclip = automatic
         "The axis scale"
         scale = identity
-        "Sets the alpha value of the colormap."
-        alpha = 1.0
+        "Sets the alpha value of the colormap. Use `alpha` to fade the whole `Colorbar`."
+        colormap_alpha = 1.0
 
         "Sets the color dim conversion."
         dim_conversion = ColorDimConvert()
@@ -1978,8 +1978,8 @@ const EntryGroup = Tuple{Any, Vector{LegendEntry}}
         "The default marker rotation used for MeshScatterElements."
         meshscatterrotation = Quaternionf(0, 0, 0, 1)
 
-        "The default alpha for legend elements"
-        alpha = 1
+        "The default alpha for legend elements. Use `alpha` to fade the whole `Legend`."
+        elementalpha = 1
         "The orientation of the legend (:horizontal or :vertical)."
         orientation = :vertical
         "The gap between each group title and its group."

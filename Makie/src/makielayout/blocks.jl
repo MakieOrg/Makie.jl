@@ -154,6 +154,7 @@ block is specified. These include:
 - `tellheight::Bool = true` Controls if the parent layout can adjust to this block's height
 - `alignmode = Inside()` The align mode of the block in its parent GridLayout.
 - `zindex::Int = 0` The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created.
+- `alpha::Float32 = 1` The opacity of the block as a whole, including its decorations and child blocks.
 
 ## Attribute Conversions
 
@@ -310,7 +311,7 @@ end
 
 
 const DEFAULT_BLOCK_ATTRIBUTE_GROUPS = let
-    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode, :zindex]
+    layout = [:halign, :valign, :width, :height, :tellwidth, :tellheight, :alignmode, :zindex, :alpha]
     Pair{String, Vector{Symbol}}["Layout Attributes" => sort!(layout)]
 end
 
@@ -341,6 +342,8 @@ function mixin_block_layout_attributes()
         alignmode = Inside()
         "The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created."
         zindex::Int = 0
+        "The opacity of the block as a whole, including its decorations and child blocks."
+        alpha::Float32 = 1.0f0
     end
 end
 
@@ -627,7 +630,10 @@ function _block(T::Type{<:Block}, fig_or_scene::Union{Figure, Scene}, args, kwdi
     # layout `computedbbox`, so the blockscene uses `campixel!(; absolute = true)`
     # (identical to the default at the window origin, but correct when the block
     # lives inside an offset scene such as a `ScrollArea`/`Tabs` content area).
-    b.blockscene = Scene(topscene, clear = false, visible = false, zindex = graph[:zindex][], clip = nothing)
+    b.blockscene = Scene(
+        topscene; clear = false, visible = false, zindex = graph[:zindex][],
+        clip = nothing, alpha = graph[:alpha]
+    )
     campixel!(b.blockscene; absolute = true)
 
     if has_forwarded_layout(T)

@@ -182,6 +182,7 @@ end
         :tellheight => (docstring = "Controls if the parent layout can adjust to this block's height", default = true, expr = "true", type = Bool),
         :alignmode => (docstring = "The align mode of the block in its parent GridLayout.", default = Inside(), expr = "Inside()", type = Any),
         :zindex => (docstring = "The block renders on top of sibling blocks with a lower `zindex`. Only applies when the block is created.", default = 0, expr = "0", type = Int),
+        :alpha => (docstring = "The opacity of the block as a whole, including its decorations and child blocks.", default = 1.0f0, expr = "1.0", type = Float32),
     )
 
     @test issetequal(attr.merged_keys, keys(flattened))
