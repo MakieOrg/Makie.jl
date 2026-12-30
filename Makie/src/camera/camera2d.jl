@@ -131,7 +131,7 @@ function add_pan!(scene::SceneLike, cam::Camera2D)
         Observable.((scene, cam, startpos, drag_active))...,
         e.mousebutton
     ) do scene, cam, startpos, active, event
-        mp = e.mouseposition[]
+        mp = Tuple(layout_mouseposition(get_scene(scene)))
         if ispressed(scene, cam.panbutton[])
             if event.action == Mouse.press && is_mouse_target(scene) && !active[]
                 startpos[] = mp
@@ -155,8 +155,9 @@ function add_pan!(scene::SceneLike, cam::Camera2D)
         camera(scene),
         Observable.((scene, cam, startpos, drag_active))...,
         e.mouseposition
-    ) do scene, cam, startpos, active, pos
+    ) do scene, cam, startpos, active, _
         if active[] && ispressed(scene, cam.panbutton[])
+            pos = Tuple(layout_mouseposition(get_scene(scene)))
             diff = startpos[] .- pos
             startpos[] = pos
             area = cam.area[]
@@ -177,7 +178,7 @@ function add_zoom!(scene::SceneLike, cam::Camera2D)
         if zoom != 0 && ispressed(scene, zoombutton) && is_mouse_target(scene)
             pa = viewport(scene)[]
             z = (1.0 - zoomspeed)^zoom
-            mp = Vec2d(e.mouseposition[]) - minimum(pa)
+            mp = Vec2d(layout_mouseposition(get_scene(scene))) - minimum(pa)
             mp = (mp .* wscale(pa, area)) + minimum(area)
             p1, p2 = minimum(area), maximum(area)
             p1, p2 = p1 - mp, p2 - mp # translate to mouse position
@@ -224,7 +225,7 @@ function selection_rect!(scene, cam, key)
     waspressed = RefValue(false)
     on(camera(scene), events(scene).mousebutton, key) do event, key
         if ispressed(scene, key) && is_mouse_target(scene)
-            mp = camspace(scene, cam, events(scene).mouseposition[])
+            mp = camspace(scene, cam, layout_mouseposition(get_scene(scene)))
             if event.action == Mouse.press && !waspressed[]
                 waspressed[] = true
                 rect_vis[:visible] = true # start displaying
@@ -251,10 +252,10 @@ function selection_rect!(scene, cam, key)
         return Consume(false)
     end
 
-    on(camera(scene), events(scene).mouseposition, key) do mp, key
+    on(camera(scene), events(scene).mouseposition, key) do _, key
         # this is only true after a mousebutton update
         if ispressed(scene, key) && is_mouse_target(scene)
-            mp = camspace(scene, cam, mp)
+            mp = camspace(scene, cam, layout_mouseposition(get_scene(scene)))
             mini = minimum(rect[])
             rect[] = Rectf(mini, mp - mini)
             rect_vis[1] = rect[]

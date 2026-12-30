@@ -475,8 +475,8 @@ function initialize_block!(t::Table)
         return
     end
 
-    function handle_pointer(position, butt)
-        mp = Point2f(position)
+    function handle_pointer(butt)
+        mp = Point2f(layout_mouseposition(scene))
         geometry = attr[:scrollbar_geometry][]
 
         # A drag can leave the viewport while its scene still receives input.
@@ -583,18 +583,18 @@ function initialize_block!(t::Table)
         return Consume(false)
     end
 
-    on(scene, e.mouseposition; priority = 63) do pos
-        handle_pointer(pos, nothing)
+    on(scene, e.mouseposition; priority = 63) do _
+        handle_pointer(nothing)
     end
     on(scene, e.mousebutton; priority = 63) do event
-        handle_pointer(e.mouseposition[], event)
+        handle_pointer(event)
     end
 
     # Touchpads scroll in small steps: they add up here, and the table moves by
     # whole rows. At either end the scroll is left to whatever lies beneath.
     wheel = Ref(0.0)
     on(scene, e.scroll; priority = 62) do (_, y)
-        (is_mouse_target(scene) && is_inside_table(plot, Point2f(e.mouseposition[]))) ||
+        (is_mouse_target(scene) && is_inside_table(plot, Point2f(layout_mouseposition(scene)))) ||
             return Consume(false)
         sign(wheel[]) == -sign(y) && (wheel[] = 0.0)
         wheel[] += t.scroll_speed[] * y

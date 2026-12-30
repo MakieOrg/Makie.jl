@@ -443,7 +443,7 @@ function initialize_block!(leg::Legend; entrygroups)
     sevents = events(blockscene)
     on(scene, sevents.mousebutton, priority = 1) do event
         Makie.receives_events(blockscene) || return Consume(false)
-        mpos = sevents.mouseposition[]
+        mpos = layout_mouseposition(blockscene)
         if (event.action == Mouse.release) && in(mpos, legend_area[])
             if event.button == Mouse.left
                 # Find hovered entry and toggle visibility for all connected plots

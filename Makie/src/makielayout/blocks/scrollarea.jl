@@ -145,7 +145,8 @@ function initialize_block!(sa::ScrollArea)
     scroll_along!(bar, p) =
         (sa.scroll[] = bar[].vertical ? Vec2f(sa.scroll[][1], p) : Vec2f(p, sa.scroll[][2]))
 
-    on(blockscene, events(blockscene).mouseposition; priority = 60) do pos
+    on(blockscene, events(blockscene).mouseposition; priority = 60) do _
+        pos = layout_mouseposition(blockscene)
         if !isnothing(drag_state[]) && (!receives_events(scene) || !ispressed(events(blockscene), Mouse.left))
             drag_state[] = nothing
         end
@@ -164,7 +165,7 @@ function initialize_block!(sa::ScrollArea)
 
     on(blockscene, events(blockscene).mousebutton; priority = 60) do ev
         if ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(scene)
-            pos = events(blockscene).mouseposition[]
+            pos = layout_mouseposition(blockscene)
             part, bar = bar_at(pos)
             if part === :thumb
                 drag_state[] = (bar, along(bar[], pos), bar[].position)

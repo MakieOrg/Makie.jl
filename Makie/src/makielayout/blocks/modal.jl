@@ -119,14 +119,14 @@ function initialize_block!(m::Modal)
     # Interaction: close on ×, optionally close on backdrop click. Registered
     # on the shared events; inert while closed.
     e = events(blockscene)
-    on(blockscene, e.mouseposition; priority = 90) do mp
-        hovered = is_mouse_target(overlay) && Point2f(mp) in m.close_rect[]
+    on(blockscene, e.mouseposition; priority = 90) do _
+        hovered = is_mouse_target(overlay) && Point2f(layout_mouseposition(overlay)) in m.close_rect[]
         hovered == m.close_hovered[] || update!(m; close_hovered = hovered)
         return Consume(false)
     end
     on(blockscene, e.mousebutton; priority = 90) do ev
         (ev.button == Mouse.left && ev.action == Mouse.press && is_mouse_target(overlay)) || return Consume(false)
-        mp = Point2f(e.mouseposition[])
+        mp = Point2f(layout_mouseposition(overlay))
         if mp in m.close_rect[]
             close!(m)
             return Consume(true)
@@ -143,7 +143,8 @@ function initialize_block!(m::Modal)
         (ev.key == Keyboard.escape && ev.action == Keyboard.press && m.open[] && m.dismiss_on_escape[]) ||
             return Consume(false)
         vp = overlay.viewport[]
-        top = find_topmost_cover(root(overlay), origin(vp) .+ widths(vp) ./ 2)
+        center = transform_px(cumulative_frame_transform(overlay), origin(vp) .+ widths(vp) ./ 2)
+        top = find_topmost_cover(root(overlay), center)
         (isnothing(top) || !is_ancestor_or_equal(overlay, top)) && return Consume(false)
         close!(m)
         return Consume(true)

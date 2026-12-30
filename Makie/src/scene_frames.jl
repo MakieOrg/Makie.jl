@@ -87,6 +87,14 @@ function figure_px_to_scene_px(scene::Scene, p::VecTypes{2})
     return M == Mat3f(I) ? Vec2d(p) : transform_px(inv(M), p)
 end
 
+"""
+    layout_mouseposition(scene)
+
+The mouse position without the frame transforms of `scene` and its ancestors, so
+that it can be compared with viewports and layout bounding boxes.
+"""
+layout_mouseposition(scene::Scene) = Point2d(figure_px_to_scene_px(scene, events(scene).mouseposition[]))
+
 ################################################################################
 ### Clip regions
 ################################################################################

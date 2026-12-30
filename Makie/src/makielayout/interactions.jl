@@ -269,17 +269,14 @@ function process_interaction(s::ScrollZoom, event::ScrollEvent, ax::Axis)
 
 
     scene = ax.scene
-    e = events(scene)
     cam = camera(scene)
 
     ispressed(scene, ax.zoombutton[]) || return Consume(false)
 
     if zoom != 0
-        pa = viewport(scene)[]
-
         z = (1.0 - s.speed)^zoom
 
-        mp_axscene = Vec4d((e.mouseposition[] .- pa.origin)..., 0, 1)
+        mp_axscene = Vec4d(mouseposition_px(scene)..., 0, 1)
 
         # first to normal -1..1 space
         mp_axfraction = (cam.pixel_space[] * mp_axscene)[Vec(1, 2)] .*
