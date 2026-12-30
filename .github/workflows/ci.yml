@@ -3,6 +3,8 @@ on:
   pull_request:
     branches:
       - master
+      # Staging branch of the next breaking release. Keep in sync with the two other places
+      # in this file: `concurrency.cancel-in-progress` and the `if` of `promote-refimages`.
       - ff/breaking-0.25
       - ff/scene-render-order
   push:
