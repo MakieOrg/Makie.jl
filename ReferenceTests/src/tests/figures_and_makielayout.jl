@@ -1097,6 +1097,30 @@ end
     f
 end
 
+@reference_test "Nested transformed blocks" begin
+    f = Figure(size = (760, 430))
+    skew = Makie.Mat3f(1, 0.35, 0, 0, 1, 0, 0, 0, 1)
+
+    layers = map(1:3) do i
+        ax = Axis(
+            f; bbox = BBox(50, 290, 130, 300), title = "layer $i", limits = (0, 10, -1.5, 1.5),
+            xgridvisible = false, ygridvisible = false
+        )
+        Makie.frame_transform!(_ -> Makie.frame_translation(Vec2f(215, -50) * (i - 1)) * skew, ax)
+        return ax
+    end
+
+    lines!(layers[1], 0 .. 10, sin, linewidth = 4)
+
+    polar = PolarAxis(layers[2].blockscene; bbox = BBox(85, 255, 135, 295), thetalimits = (0, 1.5pi), rlimits = (2, 10))
+    scatter!(polar, range(0, 1.5pi, 60), range(1, 12, 60), color = 1:60, markersize = 20)
+
+    rotated = Axis(layers[3].blockscene; bbox = BBox(120, 230, 170, 260))
+    Makie.frame_transform!(bbox -> Makie.frame_rotation(pi / 6, Makie.center(bbox)), rotated)
+    heatmap!(rotated, [sin(x / 3) * cos(y / 3) for x in 1:20, y in 1:20])
+    f
+end
+
 @reference_test "Scene clip shapes and groups" begin
     scene = Scene(size = (600, 400), camera = campixel!, backgroundcolor = :white, clear = true)
     scatter!(scene, [Point2f(x, y) for x in 0:20:600 for y in 0:20:400], color = :gray, markersize = 6)
