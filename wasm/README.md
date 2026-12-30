@@ -20,8 +20,8 @@ Build it with Julia 1.13.5, then pack it into one HTML file:
 ```sh
 julia +1.13.5 --project=wasm -e 'import Pkg; Pkg.instantiate()'
 julia +1.13.5 --project=wasm/build -e 'import Pkg; Pkg.instantiate()'
-julia +1.13.5 --project=wasm/build wasm/build.jl wasm/apps/orbitals.jl
-julia +1.13.5 wasm/single.jl wasm/dist/orbitals orbitals.html
+julia +1.13.5 --project=wasm/build wasm/build.jl wasm/apps/patterns.jl
+julia +1.13.5 wasm/single.jl wasm/dist/patterns patterns.html
 ```
 
 ## What gets compiled

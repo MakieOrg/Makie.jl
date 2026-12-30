@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      APP: orbitals
+      APP: patterns
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v2
