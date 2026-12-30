@@ -300,8 +300,8 @@ function setup_camera_matrices!(po::PolarAxis)
     e = events(po.scene)
 
     # scroll to zoom
-    on(po.blockscene, e.scroll) do scroll
-        if is_mouse_target(po.scene) && (!po.rzoomlock[] || !po.thetazoomlock[])
+    on(po.blockscene, po.scene.scroll) do scroll
+        if (!po.rzoomlock[] || !po.thetazoomlock[])
             mp = mouseposition(po.scene)
             r = norm(mp)
             zoom_scale = (1.0 - po.zoomspeed[])^scroll[2]

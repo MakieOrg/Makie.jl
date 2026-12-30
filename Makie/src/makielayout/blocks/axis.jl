@@ -28,12 +28,8 @@ function register_events!(ax, scene)
     setfield!(ax, :keysevents, keysevents)
     evs = events(scene)
 
-    on(scene, evs.scroll) do s
-        if is_mouse_target(scene)
-            result = setindex!(scrollevents, ScrollEvent(s[1], s[2]))
-            return Consume(result)
-        end
-        return Consume(false)
+    on(scene, scene.scroll) do s
+        return Consume(setindex!(scrollevents, ScrollEvent(s[1], s[2])))
     end
 
     # TODO this should probably just forward KeyEvent from Makie

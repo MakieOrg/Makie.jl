@@ -53,9 +53,11 @@ function initialize_block!(b::Button)
 
     mouseevents = addmouseevents!(scene, b.layoutobservables.computedbbox)
 
-    onmouseover(mouseevents) do _
-        mousestate[] = :hover
-        return Consume(false)
+    for onhover in (onmouseenter, onmouseover)
+        onhover(mouseevents) do _
+            mousestate[] = :hover
+            return Consume(true)
+        end
     end
 
     onmouseout(mouseevents) do _

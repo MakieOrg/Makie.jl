@@ -482,8 +482,8 @@ function add_mouse_controls!(scene, cam::Camera3D)
     end
 
     #zoom
-    return on(camera(scene), e.scroll) do scroll
-        if is_mouse_target(scene) && ispressed(scene, scroll_mod[])
+    return on(camera(scene), scene.scroll) do scroll
+        if ispressed(scene, scroll_mod[])
             zoom_step = (1.0 + 0.1 * mouse_zoomspeed[])^-scroll[2]
             zoom!(scene, cam, zoom_step, cad[], zoom_shift_lookat[])
             return Consume(true)

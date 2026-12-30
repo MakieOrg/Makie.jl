@@ -515,8 +515,8 @@ function add_mouse_controls!(scene, cam::StageCamera)
         return Consume(false)
     end
 
-    return on(camera(scene), e.scroll) do scroll
-        if is_mouse_target(scene) && ispressed(scene, scroll_mod[])
+    return on(camera(scene), scene.scroll) do scroll
+        if ispressed(scene, scroll_mod[])
             if ispressed(scene, zoom_mod[])
                 zoom_cam!(cam, (1.0 + 0.1 * mouse_zoomspeed[])^scroll[2])
             elseif ispressed(scene, focal_length_mod[])

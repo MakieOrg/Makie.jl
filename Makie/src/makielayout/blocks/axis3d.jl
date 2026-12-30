@@ -263,12 +263,9 @@ function initialize_block!(ax::Axis3)
     keysevents = Observable(KeysEvent(Set()))
     setfield!(ax, :keysevents, keysevents)
 
-    on(scene, scene.events.scroll) do s
-        if is_mouse_target(scene)
-            ax.scrollevents[] = ScrollEvent(s[1], s[2])
-            return Consume(true)
-        end
-        return Consume(false)
+    on(scene, scene.scroll) do s
+        ax.scrollevents[] = ScrollEvent(s[1], s[2])
+        return Consume(true)
     end
 
     on(scene, scene.events.keyboardbutton) do e

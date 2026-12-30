@@ -93,11 +93,15 @@ mutable struct MouseEventHandle
     # If there are any, the pointer also has to be over one of these plots
     const plots::Vector{AbstractPlot}
     const obs::Observable{MouseEvent}
+    # Order among the handles of the same scene
+    const priority::Int
     const observerfuncs::Vector{Observables.ObserverFunction}
     gesture::Union{Nothing, MouseGesture}
     dragging::Bool
     # Whether the pointer was over the target the last time the handle checked
     inside::Bool
+    # Whether a listener consumed the last hover or press, which keeps it from the targets below
+    covers::Bool
     # Time and button of the last click that a second click turns into a double click
     last_click::Tuple{Float64, Mouse.Button}
     # Time, data position and pixel position of the pointer when the handle last ran
@@ -107,19 +111,13 @@ end
 function MouseEventHandle(scene::Scene, area::Union{Nothing, Rect2f}, plots; priority)
     idle = MouseEvent(MouseEventTypes.out, 0.0, Point2d(0), Point2f(0), 0.0, Point2d(0), Point2f(0))
     handle = MouseEventHandle(
-        scene, area, collect(AbstractPlot, plots), Observable(idle), Observables.ObserverFunction[],
-        nothing, false, false, (-Inf, Mouse.none), (0.0, Point2d(0), Point2f(0))
+        scene, area, collect(AbstractPlot, plots), Observable(idle), priority, Observables.ObserverFunction[],
+        nothing, false, false, false, (-Inf, Mouse.none), (0.0, Point2d(0), Point2f(0))
     )
     handle.previous = pointer_sample(handle)
-    e = events(scene)
-    # The handle takes its turn among the other listeners of the mouse events,
-    # in the order given by `priority`.
-    push!(
-        handle.observerfuncs,
-        on(_ -> pointer_moved!(handle), scene, e.mouseposition; priority),
-        on(event -> button_changed!(handle, event), scene, e.mousebutton; priority),
-        on(_ -> (holds_gesture!(handle); nothing), scene, e.mousegesture),
-    )
+    lower = findfirst(other -> other.priority < priority, scene.mouse_handles)
+    insert!(scene.mouse_handles, something(lower, length(scene.mouse_handles) + 1), handle)
+    push!(handle.observerfuncs, on(_ -> (holds_gesture!(handle); nothing), scene, events(scene).mousegesture))
     return handle
 end
 
@@ -129,6 +127,7 @@ end
 Cut observable connections to the scene and remove any listeners to the mouse events.
 """
 function clear!(handle::MouseEventHandle)
+    filter!(other -> other !== handle, handle.scene.mouse_handles)
     foreach(Observables.off, handle.observerfuncs)
     empty!(handle.observerfuncs)
     empty!(handle.obs.listeners)
@@ -189,9 +188,11 @@ If the scene is hidden or covered by a scene that captures the mouse, the
 gesture ends with `cancel` instead. Use `onmousecancel` to reset state that
 `down` or a drag set up, without applying it.
 
-The handle runs with the given `priority` among the listeners of
-`events(scene).mouseposition` and `events(scene).mousebutton`. A listener with a
-higher priority that consumes one of these events keeps it from the handle.
+Overlapping targets receive presses and hovering from the topmost and innermost one
+outwards, until a listener returns `Consume(true)`. The targets that received the press
+also receive its drag and release, wherever the pointer is. `priority` orders the
+targets of the same `scene`. Listeners of `events(scene).mouseposition` and
+`events(scene).mousebutton` with a positive priority run before all targets.
 """
 addmouseevents!(scene, plots::AbstractPlot...; priority = 1) =
     MouseEventHandle(get_scene(scene), nothing, plots; priority)
@@ -251,80 +252,156 @@ function holds_gesture!(handle::MouseEventHandle; active = mousegesture_active(e
     return false
 end
 
-function update_hover!(handle::MouseEventHandle, sample)
-    was_inside = handle.inside
-    handle.inside = pointer_over(handle)
-    handle.inside && return emit!(handle, was_inside ? MouseEventTypes.over : MouseEventTypes.enter, sample)
-    return was_inside && emit!(handle, MouseEventTypes.out, sample)
-end
+"""
+    update_hover!(handle, covered)
 
-function pointer_moved!(handle::MouseEventHandle)
-    e = events(handle.scene)
+Report whether the pointer is over the target, which it can't be if a target above
+this one has `covered` it. Returns whether this target covers the ones below.
+"""
+function update_hover!(handle::MouseEventHandle, covered::Bool)
     sample = pointer_sample(handle)
-    consumed = false
-    if holds_gesture!(handle)
-        gesture = e.mousegesture[]
-        if gesture.dragged && !handle.dragging
-            handle.dragging = true
-            consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdragstart, gesture.button), sample)
-        end
-        # A listener of the drag start can cancel the gesture.
-        if handle.dragging
-            consumed |= emit!(handle, to_drag_event(gesture.button), sample)
-        end
-    elseif !mousegesture_active(e)
-        consumed = update_hover!(handle, sample)
+    was_inside = handle.inside
+    handle.inside = !covered && pointer_over(handle)
+    if handle.inside
+        handle.covers = emit!(handle, was_inside ? MouseEventTypes.over : MouseEventTypes.enter, sample)
+    elseif was_inside
+        emit!(handle, MouseEventTypes.out, sample)
     end
     handle.previous = sample
-    return Consume(consumed)
+    return handle.inside && handle.covers
 end
 
-function button_changed!(handle::MouseEventHandle, event::MouseButtonEvent; doubleclick_interval = 0.2)
-    e = events(handle.scene)
-    gesture = e.mousegesture[]
-    # Other buttons do not affect the gesture or the handles that hold it.
-    event.button == gesture.button || return Consume(false)
+function press!(handle::MouseEventHandle, gesture::MouseGesture)
+    sample = pointer_sample(handle)
+    handle.gesture = gesture
+    handle.inside = true
+    handle.covers = emit!(handle, buttonevent(MouseEventTypes.leftdown, gesture.button), sample)
+    handle.previous = sample
+    return handle.covers
+end
+
+function press_outside!(handle::MouseEventHandle)
+    sample = pointer_sample(handle)
+    emit!(handle, MouseEventTypes.downoutside, sample)
+    handle.previous = sample
+    return
+end
+
+function drag!(handle::MouseEventHandle, gesture::MouseGesture)
     sample = pointer_sample(handle)
     consumed = false
-    if event.action == Mouse.press
+    if gesture.dragged && !handle.dragging
+        handle.dragging = true
+        consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdragstart, gesture.button), sample)
+    end
+    # A listener of the drag start can cancel the gesture.
+    if handle.dragging
+        consumed |= emit!(handle, to_drag_event(gesture.button), sample)
+    end
+    handle.previous = sample
+    return consumed
+end
+
+function release!(handle::MouseEventHandle, gesture::MouseGesture; doubleclick_interval = 0.2)
+    sample = pointer_sample(handle)
+    consumed = false
+    was_dragging = handle.dragging
+    handle.gesture = nothing
+    handle.dragging = false
+    handle.inside = pointer_over(handle)
+    if was_dragging
+        consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdragstop, gesture.button), sample)
+    elseif handle.inside && !gesture.dragged
+        # Tick time makes replayed and recorded events time double clicks consistently.
+        t = events(handle.scene).tick[].time
+        last_t, last_button = handle.last_click
+        if last_button == gesture.button && 0 <= t - last_t < doubleclick_interval
+            handle.last_click = (-Inf, gesture.button)
+            consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdoubleclick, gesture.button), sample)
+        else
+            handle.last_click = (t, gesture.button)
+            consumed |= emit!(handle, buttonevent(MouseEventTypes.leftclick, gesture.button), sample)
+        end
+    end
+    up_or_out = handle.inside ? buttonevent(MouseEventTypes.leftup, gesture.button) : MouseEventTypes.out
+    consumed |= emit!(handle, up_or_out, sample)
+    handle.previous = sample
+    return consumed
+end
+
+############################################################################
+#                                 Routing                                  #
+############################################################################
+
+function mouse_handles(root::Scene)
+    return MouseEventHandle[handle for scene in scenes_in_input_order(root) for handle in scene.mouse_handles]
+end
+
+# Hovering doesn't consume the event, so that listeners of `events(root).mouseposition`
+# can follow the pointer over all targets.
+function route_mouseposition!(root::Scene)
+    handles = mouse_handles(root)
+    e = events(root)
+    if mousegesture_active(e)
+        return any(handle -> holds_gesture!(handle) && drag!(handle, e.mousegesture[]), handles)
+    end
+    foreach(holds_gesture!, handles)
+    update_hovers!(handles)
+    return false
+end
+
+function update_hovers!(handles)
+    covered = false
+    for handle in handles
+        covered |= update_hover!(handle, covered)
+    end
+    return
+end
+
+function route_mousebutton!(root::Scene, event::MouseButtonEvent)
+    gesture = events(root).mousegesture[]
+    # Other buttons do not affect the gesture or the handles that hold it.
+    event.button == gesture.button || return false
+    handles = mouse_handles(root)
+    return event.action == Mouse.press ? route_press!(handles, gesture) : route_release!(handles, gesture)
+end
+
+# Targets that don't get the press are told that it happened outside of them, even
+# if it was consumed.
+function route_press!(handles, gesture::MouseGesture)
+    consumed = false
+    for handle in handles
         if handle.gesture === gesture
             # The button was pressed again without a release, and the handle already holds its gesture.
-        elseif pointer_over(handle)
-            handle.gesture = gesture
-            handle.inside = true
-            consumed = emit!(handle, buttonevent(MouseEventTypes.leftdown, gesture.button), sample)
+            consumed |= handle.covers
+        elseif !consumed && pointer_over(handle)
+            consumed = press!(handle, gesture)
         else
-            consumed = emit!(handle, MouseEventTypes.downoutside, sample)
+            press_outside!(handle)
         end
-    elseif holds_gesture!(handle; active = true)
-        was_dragging = handle.dragging
-        handle.gesture = nothing
-        handle.dragging = false
-        handle.inside = pointer_over(handle)
-        if was_dragging
-            consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdragstop, gesture.button), sample)
-        elseif handle.inside && !gesture.dragged
-            # Tick time makes replayed and recorded events time double clicks consistently.
-            t = e.tick[].time
-            last_t, last_button = handle.last_click
-            if last_button == gesture.button && 0 <= t - last_t < doubleclick_interval
-                handle.last_click = (-Inf, gesture.button)
-                consumed |= emit!(handle, buttonevent(MouseEventTypes.leftdoubleclick, gesture.button), sample)
-            else
-                handle.last_click = (t, gesture.button)
-                consumed |= emit!(handle, buttonevent(MouseEventTypes.leftclick, gesture.button), sample)
-            end
-        end
-        up_or_out = handle.inside ? buttonevent(MouseEventTypes.leftup, gesture.button) : MouseEventTypes.out
-        consumed |= emit!(handle, up_or_out, sample)
-    else
-        # The pointer is free again, so hover resumes for handles outside the gesture.
-        consumed = update_hover!(handle, sample)
-        # A release over the target reports `up` even if the press started
-        # elsewhere. That `up` does not consume the release, which belongs to
-        # the handles that hold the gesture.
-        handle.inside && emit!(handle, buttonevent(MouseEventTypes.leftup, gesture.button), sample)
     end
-    handle.previous = sample
-    return Consume(consumed)
+    return consumed
+end
+
+function route_release!(handles, gesture::MouseGesture)
+    consumed = false
+    held = map(handles) do handle
+        # Without `active`, a handle that the release doesn't reach is cancelled.
+        holds = holds_gesture!(handle; active = !consumed)
+        holds && (consumed = release!(handle, gesture))
+        return holds
+    end
+
+    # The pointer is free again, so hover resumes for handles outside the gesture.
+    covered = false
+    for (handle, was_held) in zip(handles, held)
+        if was_held
+            covered |= handle.inside && handle.covers
+        else
+            covered |= update_hover!(handle, covered)
+            # A release over the target reports `up` even if the press started elsewhere.
+            handle.inside && emit!(handle, buttonevent(MouseEventTypes.leftup, gesture.button), pointer_sample(handle))
+        end
+    end
+    return consumed
 end
