@@ -251,3 +251,43 @@ end
     p.background_visible = false
     @test p.plots[1].visible[] === false
 end
+
+@testset "mesh" begin
+    m64 = normal_mesh(
+        Sphere(Point3d(0), 1.0),
+        pointtype = Point3d, normaltype = Vec3d, facetype = GeometryBasics.TriangleFace{Int64}
+    )
+    @assert eltype(m64.position) === Point3d
+    @assert eltype(m64.normal) === Vec3d
+    @assert eltype(m64.faces) === GeometryBasics.TriangleFace{Int64}
+
+    f,a,p = mesh(m64)
+    @test p.positions[] isa Vector{Point3d} # keep for precision until after f32convert
+    @test p.normals[] isa Vector{Vec3f} # precision not needed, normalize to Float32 immediately
+    @test p.faces[] isa Vector{GLTriangleFace} # precision not needed, normalize to Float32 immediately
+
+    # meshscatter meshes are not expected to need increased precision in mesh vertices
+    f,a,p = meshscatter(rand(Point3f, 10), marker = m64);
+    @test p.vertex_position[] isa Vector{Point3f}
+    @test p.normal[] isa Vector{Vec3f}
+    @test p.faces[] isa Vector{GLTriangleFace}
+
+    m64 = GeometryBasics.mesh(
+        Rect2d(0, 0, 1, 1),
+        pointtype = Point3d, facetype = GeometryBasics.TriangleFace{Int64}
+    )
+    @assert eltype(m64.position) === Point3d
+    @assert !hasproperty(m64, :normal)
+    @assert eltype(m64.faces) === GeometryBasics.TriangleFace{Int64}
+
+    # TODO: Should we avoid creating normals here?
+    f,a,p = mesh(m64)
+    @test p.positions[] isa Vector{Point3d}
+    @test p.normals[] isa Vector{Vec3f}
+    @test p.faces[] isa Vector{GLTriangleFace}
+
+    f,a,p = meshscatter(rand(Point3f, 10), marker = m64);
+    @test p.vertex_position[] isa Vector{Point3f}
+    @test p.normal[] isa Vector{Vec3f}
+    @test p.faces[] isa Vector{GLTriangleFace}
+end
