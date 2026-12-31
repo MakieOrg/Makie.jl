@@ -8,8 +8,6 @@ scene = Scene(;
     clear = true,
     # the camera struct of the scene.
     visible = true,
-    # ssao and light are explained in more detail in `Documentation/Lighting`
-    ssao = Makie.SSAO(),
     # Creates lights from theme, which right now defaults to `
     # set_theme!(lightposition=:eyeposition, ambient=RGBf(0.5, 0.5, 0.5))`
     lights = Makie.automatic,
@@ -68,7 +66,7 @@ We can also now give the parent scene a more exciting background by using `campi
 campixel!(scene)
 w, h = size(scene) # get the size of the scene in pixels
 # this draws a line at the scene window boundary
-image!(scene, [sin(i/w) + cos(j/h) for i in 1:w, j in 1:h])
+image!(scene, 0..w, 0..h, [sin(i/w) + cos(j/h) for i in 1:w, j in 1:h], transpose = false)
 scene
 ```
 

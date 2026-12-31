@@ -1,5 +1,5 @@
 const atomic_functions = (
-    text, meshscatter, scatter, mesh, linesegments,
+    glyphs, meshscatter, scatter, mesh, linesegments,
     lines, surface, volume, heatmap, image, voxels,
 )
 const Atomic{Arg} = Union{map(x -> Plot{x, Arg}, atomic_functions)...}
@@ -18,13 +18,13 @@ expand_dimensions(::PointBased, y::RealVector) = (keys(y), y)
 expand_dimensions(::PointBased, y::OffsetVector{<:Real}) =
     (collect(OffsetArrays.no_offset_view(keys(y))), collect(OffsetArrays.no_offset_view(y)))
 
-function expand_dimensions(::Union{ImageLike, GridBased}, data::AbstractMatrix{<:Union{<:Real, <:Colorant}})
-    # Float32, because all ploteable sizes should fit into float32
+function expand_dimensions(::GridBased, data::AbstractMatrix)
+    # Float32, because all plotable sizes should fit into float32
     x, y = map(x -> (0.0f0, Float32(x)), size(data))
     return (x, y, data)
 end
 
-function expand_dimensions(::Union{CellGrid, VertexGrid}, data::AbstractMatrix{<:Union{<:Real, <:Colorant}})
+function expand_dimensions(::Union{CellGrid, VertexGrid}, data::AbstractMatrix)
     x, y = map(x -> (1.0f0, Float32(x)), size(data))
     return (x, y, data)
 end
@@ -55,25 +55,35 @@ end
 
 
 """
-    used_attributes(args...) = ()
+    used_attributes([::Type{<:Plot},] args...) = ()
 
-Function used to indicate what keyword args one wants to get passed in `convert_arguments`.
-Those attributes will not be forwarded to the backend, but only used during the
-conversion pipeline.
-Usage:
+This function defines an optional set of attributes passed to `convert_arguments`
+as keyword arguments.
+
 ```julia
 struct MyType end
-used_attributes(::MyType) = (:attribute,)
-function convert_arguments(x::MyType; attribute = 1)
-    ...
-end
-# attribute will get passed to convert_arguments
-# without keyword_verload, this wouldn't happen
-plot(MyType, attribute = 2)
-#You can also use the convenience macro, to overload convert_arguments in one step:
-@keywords convert_arguments(x::MyType; attribute = 1)
-    ...
-end
+used_attributes(::Type{<:MyPlot}, ::MyType) = (:attribute,)
+convert_arguments(::Type{<:MyPlot}, x::MyType; attribute = 1) = ...
+```
+
+The attributes defined here should also be defined in `@recipe`. If they are not
+they will only be passed to `convert_arguments` if they are explicitly given as
+keyword arguments to the respective plot. They can also be excluded by being set
+to `nothing`.
+
+Attributes marked by `used_attributes` will be added to `plot.attributes` and
+will be available for use in e.g. `plot!(::MyPlot)` methods.
+
+**Warning**: `used_attributes` currently doesn't interact correctly with attribute
+passthrough, i.e. `plot!(parent, parent.attributes, ...)`. For example, with
+`used_attributes(::Type{<:MyPlot}, ::MyType) = (:attribute,)` defined, `:attribute`
+will not be read from `parent.attributes`. It will be read from keyword arguments
+or `@recipe` defaults instead. This can be fixed by explicitly passing
+`attribute = parent.attribute`.
+
+**Warning**: Using `plottype(::Type{<:MyPlot}, args...)` will cause attributes to
+inherit from a different plot type. I.e. `used_attributes` will not use the
+defaults defined in `@recipe MyPlot`.
 ```
 """
 used_attributes(::Type{<:Plot}, args...) = used_attributes(args...)
@@ -83,6 +93,37 @@ used_attributes(args...) = ()
 # Chose the more specific plot type from arguments or input type
 # Note the plottype(Scatter, Plot{plot}) will return Scatter
 # And plottype(args...) falls back to Plot{plot}
+"""
+    plottype(::Type{<:Plot}, converted_args...)
+
+Defines a plot type based on the currently given plot type and its converted
+arguments.
+
+**Warning**: The produced plot will base its argument conversions entirely on the
+given plot. The given plot must use the same converted argument names (defined
+in `@recipe`) as the chosen plot, and it must produce types usable by the chosen
+plot.
+
+**Warning**: If the given plot uses `used_attributes` that the chosen plot does not
+use, no theme inheritance (`attr = @inherit ...`) and theme overrides
+(`theme[:GivenPlot][:used_attr] = ...`) will apply.
+
+Note: This method should not be used to define specializations for `plot(MyArgs())`
+calls. Use `plottype(args...)` for this. It will run earlier, with raw arguments,
+dodging the potential problems mentioned above.
+
+## Example
+
+For example `plottype(::Type{<:MyPlot}, ::Vector{<:Real}) = Hist` will cause
+the construction of `myplot(rand(10))` to switch its plot type to `Hist` after
+registering argument conversions based on `MyPlot`. None of the argument
+conversions specific to `Hist` will apply here. Attributes will be registered
+entirely based on the `Hist` plot. The returned plot type will be a `Hist`.
+
+Note that you can achieve the practically same thing more safely by treating
+`MyPlot` as a normal recipe, i.e. implementing
+`Makie.plot!(p::MyPlot) = hist!(p, p.attributes, p.converted_1)`.
+"""
 plottype(P::Type{<:Plot{T}}, argvalues...) where {T} = plottype(P, plottype(argvalues...))
 plottype(P::Type{<:Plot{T}}) where {T} = P
 plottype(P1::Type{<:Plot{T1}}, ::Type{<:Plot{T2}}) where {T1, T2} = P1
@@ -124,7 +165,7 @@ plottype(::MultiPoint) = Scatter
 
 
 clip_planes_obs(parent::AbstractPlot) = attributes(parent).clip_planes
-clip_planes_obs(parent::Scene) = parent.theme[:clip_planes]
+clip_planes_obs(parent::Scene) = convert(Observable{Vector{Plane3f}}, parent.theme[:clip_planes])
 
 # all the plotting functions that get a plot type
 const PlotFunc = Type{<:AbstractPlot}
@@ -160,19 +201,16 @@ Base.@nospecializeinfer function handle_transformation!(plot::Plot, parent::Scen
         if t_user in (:automatic, :inherit)
 
             if is_space_compatible(plot, parent) || (t_user === :inherit)
-                obsfunc = connect!(transformation(parent), transformation(plot))
-                append!(plot.deregister_callbacks, obsfunc)
+                connect!(transformation(parent), transformation(plot))
             end
 
             # Connect only transform_func
         elseif t_user === :inherit_transform_func
-            obsfunc = connect!(transformation(parent), transformation(plot), connect_model = false)
-            append!(plot.deregister_callbacks, obsfunc)
+            connect!(transformation(parent), transformation(plot), connect_model = false)
 
             # Connect only model
         elseif t_user === :inherit_model
-            obsfunc = connect!(transformation(parent), transformation(plot), connect_func = false)
-            append!(plot.deregister_callbacks, obsfunc)
+            connect!(transformation(parent), transformation(plot), connect_func = false)
 
             # Keep child transform disconnected
         elseif t_user === :nothing
@@ -180,8 +218,7 @@ Base.@nospecializeinfer function handle_transformation!(plot::Plot, parent::Scen
         else
             @error("$t_user is not a valid input for `transformation`. Defaulting to `:automatic`.")
             if is_space_compatible(plot, parent)
-                obsfunc = connect!(transformation(parent), transformation(plot))
-                append!(plot.deregister_callbacks, obsfunc)
+                connect!(transformation(parent), transformation(plot))
             end
         end
     end
@@ -194,8 +231,18 @@ Base.@nospecializeinfer function handle_transformation!(plot::Plot, parent::Scen
     # TODO: Consider removing Transformation() and handling this in compute graph
     # connect updates
     # TODO: These should not be added as inputs. But how do we update them otherwise?
+    # A `model` matrix keyword drives the input directly and permanently: the
+    # transformation then only supplies `transform_func` and the z value CairoMakie
+    # sorts by, so such a plot is placed and re-placed through plain `model` updates,
+    # which is how `text` places its spec children. Non-matrix values (`automatic`
+    # forwarded by recipes) mean the transformation drives the model as usual.
+    user_model = to_value(pop!(plot.kw, :model, nothing))
     if haskey(plot, :model) && haskey(plot.attributes.inputs, :model)
-        on(model -> update!(plot, model = model), plot, transformationmatrix(plot), update = true)
+        if user_model isa AbstractMatrix
+            update!(plot, model = Mat4d(user_model))
+        else
+            on(model -> update!(plot, model = model), plot, transformationmatrix(plot), update = true)
+        end
     else
         add_input!(plot.attributes, :model, transformationmatrix(plot))
     end
@@ -209,25 +256,17 @@ Base.@nospecializeinfer function handle_transformation!(plot::Plot, parent::Scen
     return
 end
 
+function notify_onplot(scene::Scene, plot::Plot)
+    push!(scene.onplot[], plot)
+    notify(scene.onplot)
+    return
+end
+notify_onplot(::Plot, ::Plot) = nothing
+notify_onplot(scene, plot::Plot) = @error("Did not notify scene of plot when adding $plot to $scene")
+
 function plot!(scene::SceneLike, plot::Plot)
     connect_plot!(scene, plot)
     push!(scene, plot)
+    notify_onplot(scene, plot)
     return plot
-end
-
-function apply_theme!(scene::Scene, plot::P) where {P <: Plot}
-    raw_attr = attributes(plot.attributes)
-    plot_theme = default_theme(scene, P)
-    plot_sym = plotsym(P)
-    if haskey(theme(scene), plot_sym)
-        merge_without_obs_reverse!(plot_theme, theme(scene, plot_sym))
-    end
-    for (k, v) in plot.kw
-        if v isa NamedTuple
-            raw_attr[k] = Attributes(v)
-        else
-            raw_attr[k] = convert(Observable{Any}, v)
-        end
-    end
-    return merge!(plot.attributes, plot_theme)
 end

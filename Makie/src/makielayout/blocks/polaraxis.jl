@@ -1,11 +1,27 @@
+function add_attributes!(T::Type{<:PolarAxis}, graph, flattened_defaults)
+    attr = documented_attributes(PolarAxis)
+
+    _, rlimits = get_typed_default(attr, flattened_defaults, :rlimits)
+    add_input!(graph, :rlimits, rlimits)
+    ComputePipeline.set_type!(graph.rlimits, Any)
+    graph.inputs[:rlimits].force_update = true
+
+    _, thetalimits = get_typed_default(attr, flattened_defaults, :thetalimits)
+    add_input!(graph, :thetalimits, thetalimits)
+    ComputePipeline.set_type!(graph.thetalimits, Any)
+    graph.inputs[:thetalimits].force_update = true
+    return
+end
+
 ################################################################################
 ### Main Block Initialization
 ################################################################################
 
+block_kwargs(::Type{PolarAxis}) = Set([:palette])
 function initialize_block!(po::PolarAxis; palette = nothing)
     # Setup Scenes
-    cb = po.layoutobservables.computedbbox
-    scenearea = map(po.blockscene, cb) do cb
+    lo = po.layoutobservables
+    scenearea = map(po.blockscene, lo.computedbbox) do cb
         return Rect(round.(Int, minimum(cb)), round.(Int, widths(cb)))
     end
 
@@ -43,7 +59,7 @@ function initialize_block!(po::PolarAxis; palette = nothing)
     rticklabelplot, thetaticklabelplot = draw_axis!(po)
 
     # Calculate fraction of screen usable after reserving space for theta ticks
-    # OPT: only update on relevant text attributes rather than glyphcollection
+    # OPT: only update on relevant text attributes rather than the whole layout
     onany(
         po.blockscene,
         fast_string_boundingboxes_obs(thetaticklabelplot), thetaticklabelplot.visible,
@@ -112,24 +128,33 @@ function initialize_block!(po::PolarAxis; palette = nothing)
         end
 
         xpx::Float32 = if align === :center
-            area.origin[1] + w / 2
+            w / 2
         elseif align === :left
-            area.origin[1]
+            0.0f0
         elseif align === :right
-            area.origin[1] + w
+            w
         elseif align isa Real
-            area.origin[1] + align * w
+            align * w
         else
             error("Title align $align not supported.")
         end
 
-        return Point2f(xpx, area.origin[2] + ypx)
+        return Point2f(xpx, ypx)
     end
+
+    scenearea_with_prot = map(po.blockscene, lo.computedbbox, lo.protrusions) do cb, prot
+        return Rect(
+            round.(Int, minimum(cb) .- (prot.left, prot.bottom)),
+            round.(Int, widths(cb) .+ (prot.left + prot.right, prot.bottom + prot.top))
+        )
+    end
+
+    titlescene = Scene(po.blockscene, scenearea_with_prot, clear = false, camera = campixel!)
 
     # p = scatter!(po.blockscene, title_position, color = :red, overdraw = true)
     # translate!(p, 0, 0, 9100)
     titleplot = text!(
-        po.blockscene,
+        titlescene,
         title_position;
         text = po.title,
         font = po.titlefont,
@@ -146,7 +171,7 @@ function initialize_block!(po::PolarAxis; palette = nothing)
     protrusions = map(
         po.blockscene, po.title, po.titlegap, po.titlesize
     ) do title, gap, size
-        titlespace = po.title[] == "" ? 0.0f0 : Float32(2gap + size)
+        titlespace = title == "" ? 0.0f0 : Float32(2gap + size)
         return GridLayoutBase.RectSides(0.0f0, 0.0f0, 0.0f0, titlespace)
     end
 
@@ -217,10 +242,12 @@ function setup_camera_matrices!(po::PolarAxis)
     usable_fraction = Observable(Vec2d(1.0, 1.0))
     setfield!(po, :target_rlims, Observable{Tuple{Float64, Float64}}((0.0, 10.0)))
     setfield!(po, :target_thetalims, Observable{Tuple{Float64, Float64}}((0.0, 2pi)))
-    setfield!(po, :target_theta_0, map(identity, po.theta_0))
+    setfield!(po, :target_theta_0, map(Float32, po.theta_0))
     setfield!(po, :target_r0, Observable{Float32}(po.radius_at_origin[] isa Real ? po.radius_at_origin[] : 0.0f0))
     reset_limits!(po)
-    onany((_, _) -> reset_limits!(po), po.blockscene, po.rlimits, po.thetalimits)
+    rlimits_obs = ComputePipeline.get_observable!(po.attributes, :rlimits, use_deepcopy = false)
+    thetalimits_obs = ComputePipeline.get_observable!(po.attributes, :thetalimits, use_deepcopy = false)
+    onany((_, _) -> reset_limits!(po), po.blockscene, rlimits_obs, thetalimits_obs)
 
     # get cartesian bbox defined by axis limits
     data_bbox = map(
@@ -273,7 +300,7 @@ function setup_camera_matrices!(po::PolarAxis)
 
     # scroll to zoom
     on(po.blockscene, e.scroll) do scroll
-        if is_mouseinside(po.scene) && (!po.rzoomlock[] || !po.thetazoomlock[])
+        if is_mouse_target(po.scene) && (!po.rzoomlock[] || !po.thetazoomlock[])
             mp = mouseposition(po.scene)
             r = norm(mp)
             zoom_scale = (1.0 - po.zoomspeed[])^scroll[2]
@@ -359,7 +386,7 @@ function setup_camera_matrices!(po::PolarAxis)
     last_pos = RefValue(Point2f(0))
     last_px_pos = RefValue(Point2f(0))
     on(po.blockscene, e.mousebutton) do e
-        if e.action == Mouse.press && is_mouseinside(po.scene)
+        if e.action == Mouse.press && is_mouse_target(po.scene)
             drag_state[] = (
                 ispressed(po.scene, po.r_translation_button[]),
                 ispressed(po.scene, po.theta_translation_button[]),
@@ -443,7 +470,7 @@ function setup_camera_matrices!(po::PolarAxis)
 
     # Reset button
     onany(po.blockscene, e.mousebutton, e.keyboardbutton) do e1, e2
-        if ispressed(e, po.reset_button[]) && is_mouseinside(po.scene) &&
+        if ispressed(e, po.reset_button[]) && is_mouse_target(po.scene) &&
                 (e1.action == Mouse.press) && (e2.action == Keyboard.press)
             old_thetalims = po.target_thetalims[]
             if ispressed(e, Keyboard.left_shift)
@@ -452,7 +479,7 @@ function setup_camera_matrices!(po::PolarAxis)
                 reset_limits!(po)
             end
             if po.reset_axis_orientation[]
-                notify(po.theta_0)
+                notify(ComputePipeline.get_observable!(po.theta_0))
             else
                 diff = 0.5 * sum(po.target_thetalims[] .- old_thetalims)
                 po.target_theta_0[] = mod(po.target_theta_0[] - diff, 0 .. 2pi)
@@ -575,7 +602,6 @@ function _tick_angle(theta_0, dir, ps, mirror)
 end
 
 function draw_axis!(po::PolarAxis)
-    rtick_pos_lbl = Observable(Tuple{Any, Point2f}[])
     rticklabelalign = Observable{Point2f}()
     rticklabeloffset = Observable{Point2f}()
     rticklabelrotation = Observable{Float32}()
@@ -593,7 +619,8 @@ function draw_axis!(po::PolarAxis)
     end
 
     rticklabelplot = text!(
-        po.overlay, rtick_pos_lbl;
+        po.overlay, Point2f[];
+        text = Any[],
         fontsize = po.rticklabelsize,
         font = po.rticklabelfont,
         color = po.rticklabelcolor,
@@ -618,7 +645,7 @@ function draw_axis!(po::PolarAxis)
         _rtickvalues, _rticklabels = get_ticks(rticks, identity, rtickformat, rlims...)
         _rtickradius = (_rtickvalues .- target_r0) .* rmaxinv
         _rtickangle = _default_rtickangle(rtickangle, dir, thetalims, rmirror)
-        rtick_pos_lbl[] = tuple.(_rticklabels, Point2f.(_rtickradius, _rtickangle))
+        update!(rticklabelplot, arg1 = Point2f.(_rtickradius, _rtickangle), text = _rticklabels)
 
         # For grid lines
         thetas = LinRange(thetalims..., sample_density)
@@ -672,7 +699,6 @@ function draw_axis!(po::PolarAxis)
     end
 
 
-    thetatick_pos_lbl = Observable(Tuple{Any, Point2f}[])
     thetaticklabelalign = Point2f[]
     thetaticklabeloffset = Point2f[]
     thetagridpoints = Observable{Vector{Point2f}}()
@@ -685,7 +711,8 @@ function draw_axis!(po::PolarAxis)
     end
 
     thetaticklabelplot = text!(
-        po.overlay, thetatick_pos_lbl[];
+        po.overlay, Point2f[];
+        text = Any[],
         fontsize = po.thetaticklabelsize,
         font = po.thetaticklabelfont,
         color = po.thetaticklabelcolor,
@@ -727,10 +754,13 @@ function draw_axis!(po::PolarAxis)
         rmin = (rlims[1] - r0) / (rlims[2] - r0)
 
         r = ifelse(mirror, rmin, 1)
-        thetatick_pos_lbl[] = tuple.(_thetaticklabels, Point2f.(r, _thetatickvalues))
 
         # synchronized update
-        update!(thetaticklabelplot, arg1 = thetatick_pos_lbl[], align = thetaticklabelalign, offset = thetaticklabeloffset)
+        update!(
+            thetaticklabelplot,
+            arg1 = Point2f.(r, _thetatickvalues), text = _thetaticklabels,
+            align = thetaticklabelalign, offset = thetaticklabeloffset
+        )
 
         # Grid lines
         thetagridpoints[] = [Point2f(r, theta) for theta in _thetatickvalues for r in (rmin, 1)]
@@ -878,7 +908,7 @@ function draw_axis!(po::PolarAxis)
 
 
     # ((r, theta), lbl) -> (r, theta) -> theta
-    rtickpos = map(ps -> last.(ps), po.blockscene, rtick_pos_lbl)
+    rtickpos = ComputePipeline.get_observable!(rticklabelplot.attributes, :arg1)
     rtickrotation = map(_tick_angle, po.blockscene, po.target_theta_0, po.direction, rtickpos, po.rticksmirrored)
     rtickplot = scatter!(
         po.overlay, rtickpos,
@@ -890,7 +920,7 @@ function draw_axis!(po::PolarAxis)
         visible = po.rticksvisible
     )
 
-    thetatickpos = map(ps -> last.(ps), po.blockscene, thetatick_pos_lbl)
+    thetatickpos = ComputePipeline.get_observable!(thetaticklabelplot.attributes, :arg1)
     thetatickrotation = map(po.blockscene, po.target_theta_0, po.direction, thetatickpos, po.thetaticksmirrored) do t0, d, p, m
         return _tick_angle(t0 + d * pi / 2, d, p, m)
     end
@@ -944,10 +974,9 @@ function draw_axis!(po::PolarAxis)
     translate!.((outer_clip_plot, inner_clip_plot), 0, 0, 9000)
     translate!(spineplot, 0, 0, 9001)
     translate!.((rticklabelplot, thetaticklabelplot, rtickplot, thetatickplot, rminortickplot, thetaminortickplot), 0, 0, 9002)
-    on(po.blockscene, po.gridz) do depth
+    on(po.blockscene, po.gridz, update = true) do depth
         translate!.((rgridplot, thetagridplot, rminorgridplot, thetaminorgridplot), 0, 0, depth)
     end
-    notify(po.gridz)
 
     return rticklabelplot, thetaticklabelplot
 end

@@ -7,7 +7,7 @@
     root = edisplay.browserdisplay.handler.session
     window_id = edisplay.window.window.id
     listener_count = length(scene.compute.onchange.listeners)
-    binding_count = length(scene.deregister_callbacks)
+    binding_count = length(scene.lifetime.listeners)
     child = nothing
     try
         run(
@@ -71,7 +71,7 @@
         sleep(1.2) # Let disposed scenes' one-second timers run and stop.
         @test run(edisplay.window, "resync_test.timers.size") == 1
         @test length(scene.compute.onchange.listeners) == listener_count
-        @test length(scene.deregister_callbacks) == binding_count
+        @test length(scene.lifetime.listeners) == binding_count
         @test_throws Makie.ComputePipeline.ResolveException scatter!(scene, Point2f[(0.5, 0.5)]; color = :not_a_color)
         delete!(scene, last(scene.plots))
         @test !screen.needs_resync

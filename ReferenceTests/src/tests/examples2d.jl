@@ -47,7 +47,11 @@ end
 
 @reference_test "quiver" begin
     x = range(-2, stop = 2, length = 21)
-    arrows(x, x, RNG.rand(21, 21), RNG.rand(21, 21), arrowsize = 0.05)
+    @test_logs(
+        (:warn, "`arrows` are deprecated in favor of `arrows2d` and `arrows3d`."),
+        (:warn, "arrowsize has been deprecated in favor of tipwidth and tiplength."),
+        arrows(x, x, RNG.rand(21, 21), RNG.rand(21, 21), arrowsize = 0.05)
+    )
 end
 
 @reference_test "Arrows on hemisphere" begin
@@ -55,14 +59,20 @@ end
     fig, ax, meshplot = mesh(s)
     pos = decompose(Point3f, s)
     dirs = decompose_normals(s)
-    arrows!(ax, pos, dirs, arrowcolor = :red, arrowsize = 0.1, linecolor = :red)
+    @test_logs(
+        (:warn, "`arrows` are deprecated in favor of `arrows2d` and `arrows3d`."),
+        (:warn, "linecolor has been renamed to shaftcolor."),
+        (:warn, "arrowsize has been deprecated in favor of tipradius and tiplength."),
+        (:warn, "arrowcolor has been renamed to tipcolor."),
+        arrows!(ax, pos, dirs, arrowcolor = :red, arrowsize = 0.1, linecolor = :red)
+    )
     fig
 end
 
 @reference_test "image" begin
     fig = Figure()
     image(fig[1, 1], Makie.logo(), axis = (; aspect = DataAspect()))
-    image(fig[1, 2], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
+    image(fig[2, 1], RNG.rand(100, 500), axis = (; aspect = DataAspect()))
     fig
 end
 
@@ -284,7 +294,7 @@ end
 
     xs = 0:9        # data
     ys = zeros(10)
-    colors = Makie.DEFAULT_PALETTES.color[]
+    colors = Makie.DEFAULT_PALETTES.color
     plots = map(1:N) do i # plot lines
         lines!(
             ax,
@@ -532,7 +542,7 @@ end
                 markersize = 5scales[j], space = space, markerspace = mspace
             )
             text!(
-                ax, "$space\n$mspace", position = Point2f(xs[i][i], xs[i][j]),
+                ax, Point2f(xs[i][i], xs[i][j]), text = "$space\n$mspace",
                 fontsize = scales[j], space = space, markerspace = mspace,
                 align = (:center, :center), color = :black
             )
@@ -578,7 +588,7 @@ end
                 markersize = 5scales[j], space = space, markerspace = mspace
             )
             text!(
-                ax, "$space\n$mspace", position = Point2f(xs[i][i], xs[i][j]),
+                ax, Point2f(xs[i][i], xs[i][j]), text = "$space\n$mspace",
                 fontsize = scales[j], space = space, markerspace = mspace,
                 align = (:center, :center), color = :black
             )
@@ -638,7 +648,10 @@ end
         img[end, ib] = 255 - v
     end
 
-    kw(p, interpolate) = (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect()), interpolate = interpolate, colormap = [:white, :black])
+    kw(p, interpolate) = merge(
+        (axis = (title = "$(p)(interpolate=$(interpolate))", aspect = DataAspect(), yreversed = false), interpolate = interpolate, colormap = [:white, :black]),
+        p === image ? (; transpose = false) : (;),
+    )
 
     for (i, p) in enumerate([heatmap, image])
         for (j, interpolate) in enumerate([true, false])
@@ -1217,7 +1230,7 @@ end
             xticksmirrored = true, yticksmirrored = true,
             xminorticksvisible = true, xminortickalign = align, xminorticksize = 10, xminortickcolor = :blue,
         )
-        Colorbar(
+        @test_logs (:warn, "`limits` has been removed in favor of `colorrange` in Makie v0.25.") Colorbar(
             f[2, i], limits = (0, 1), vertical = false, spinewidth = 6, ticksize = 12,
             tickalign = align, tickcolor = :red, tickwidth = 2,
         )
@@ -1780,7 +1793,9 @@ end
     pts = 25RNG.randn(2, 10)
     tri = triangulate(pts; rng = RNG.STABLE_RNG)
     vorn = voronoi(tri, clip = true)
-    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4)
+    ax_kwargs = (xgridcolor = :black, xgridwidth = 2, ygridcolor = :black, ygridwidth = 2)
+    fig, ax, sc = voronoiplot(vorn, color = (:blue, 0.2), markersize = 20, strokewidth = 4, axis = ax_kwargs)
+
 
     # used to be bugged
     points = [(0.0, 1.0), (-1.0, 2.0), (-2.0, -1.0)]
@@ -1788,7 +1803,8 @@ end
     vorn = voronoi(tri)
     voronoiplot(
         fig[1, 2], vorn, show_generators = true, strokewidth = 4,
-        color = [:red, :blue, :green], markercolor = :white, markersize = 20
+        color = [:red, :blue, :green], markercolor = :white, markersize = 20,
+        axis = ax_kwargs
     )
 
     fig
@@ -1937,7 +1953,7 @@ end
 @reference_test "Clip planes - CairoMakie overrides" begin
     f = Figure()
     a = Axis(f[1, 1])
-    a.scene.theme[:clip_planes][] = [Plane3f(Vec3f(1, 0, 0), 0)]
+    a.scene.theme[:clip_planes] = [Plane3f(Vec3f(1, 0, 0), 0)]
     xlims!(a, -3.5, 3.5)
     ylims!(a, -3.5, 3.5)
 
@@ -2341,6 +2357,35 @@ end
     f
 end
 
+@reference_test "Mesh Pattern Continuity" begin
+    img = fill(RGBf(1, 1, 1), 16, 16)
+    img[1:8, 1:8] .= RGBf(1, 0, 0)
+    img[12:16, 1:8] .= RGBf(0, 1, 0)
+    img[1:8, 12:16] .= RGBf(0, 0, 1)
+
+    scene = Scene(size = (400, 300))
+    sub = Scene(scene, viewport = Rect2f(0, 0, 100, 150))
+    mesh!(sub, Rect2f(-1, -1, 1, 1), color = Makie.ImagePattern(img))
+    mesh!(sub, Rect2f(0, 0, 1, 1), color = Makie.ImagePattern(img))
+    mesh!(sub, Rect2f(-1, 0, 1, 1), color = Makie.ImagePattern(img))
+    mesh!(sub, Rect2f(0, -1, 1, 1), color = Makie.ImagePattern(img))
+    mesh!(Scene(scene, viewport = Rect2f(100, 0, 100, 150)), Rect2f(-1, -1, 2, 2), color = Makie.ImagePattern(img))
+    mesh!(Scene(scene, viewport = Rect2f(0, 150, 100, 150)), Rect2f(-1, -1, 2, 2), color = Makie.ImagePattern(img))
+    mesh!(Scene(scene, viewport = Rect2f(100, 150, 100, 150)), Rect2f(-1, -1, 2, 2), color = Makie.ImagePattern(img))
+
+    pat = Pattern("x")
+    sub = Scene(scene, viewport = Rect2f(200, 0, 100, 150))
+    mesh!(sub, Rect2f(-1, -1, 1, 1), color = pat)
+    mesh!(sub, Rect2f(0, 0, 1, 1), color = pat)
+    mesh!(sub, Rect2f(-1, 0, 1, 1), color = pat)
+    mesh!(sub, Rect2f(0, -1, 1, 1), color = pat)
+    mesh!(Scene(scene, viewport = Rect2f(300, 0, 100, 150)), Rect2f(-1, -1, 2, 2), color = pat)
+    mesh!(Scene(scene, viewport = Rect2f(200, 150, 100, 150)), Rect2f(-1, -1, 2, 2), color = pat)
+    mesh!(Scene(scene, viewport = Rect2f(300, 150, 100, 150)), Rect2f(-1, -1, 2, 2), color = pat)
+
+    scene
+end
+
 @reference_test "Color patterns in recipes" begin
     pattern = Makie.Pattern('x', linecolor = :darkgreen, backgroundcolor = RGBf(0.7, 0.8, 0.5))
 
@@ -2362,6 +2407,75 @@ end
     translate!(a.scene, 0.1, 0.05) # test that pattern are anchored to the plot
     Makie.step!(st)
     st
+end
+
+@reference_test "LinePattern in recipes" begin
+    lp_diag = Makie.LinePattern(
+        direction = Vec2f(1, 1),
+        width = 1.1f0,
+        tilesize = (10, 10),
+        linecolor = (:black, 0.9),
+        backgroundcolor = (:gold, 0.25),
+    )
+    lp_horiz = Makie.LinePattern(
+        direction = Vec2f(1, 0),
+        width = 1.0f0,
+        tilesize = (8, 8),
+        linecolor = (:navy, 0.9),
+        backgroundcolor = (:skyblue, 0.3),
+    )
+    lp_cross = Makie.LinePattern(
+        direction = [Vec2f(1, 1), Vec2f(1, -1)],
+        width = 1.0f0,
+        tilesize = (10, 10),
+        linecolor = (:purple, 0.85),
+        backgroundcolor = (:plum, 0.25),
+    )
+
+    f = Figure(size = (900, 700))
+
+    ax_poly = Axis(f[1, 1], title = "poly")
+    poly!(
+        ax_poly,
+        Point2f[
+            (0.05, 0.05), (0.45, 0.08), (0.35, 0.35), (0.48, 0.58), (0.28, 0.88),
+            (0.12, 0.62), (0.02, 0.45), (0.16, 0.28), (0.05, 0.05),
+        ],
+        color = lp_diag,
+    )
+    poly!(
+        ax_poly,
+        Point2f[
+            (0.58, 0.1), (0.92, 0.1), (0.92, 0.3), (0.76, 0.3), (0.76, 0.9),
+            (0.58, 0.9), (0.58, 0.1),
+        ],
+        color = lp_horiz,
+    )
+    xlims!(ax_poly, 0, 1)
+    ylims!(ax_poly, 0, 1)
+
+    ax_bar = Axis(f[1, 2], title = "barplot")
+    barplot!(ax_bar, 1:4, [2, 4, 3, 5], color = lp_horiz)
+
+    ax_band = Axis(f[2, 1], title = "band")
+    x = range(0, 2pi, length = 80)
+    y = 0.5 .* sin.(x)
+    band!(ax_band, x, y .- 0.2, y .+ 0.2, color = lp_cross)
+
+    ax_text = Axis(f[2, 2], title = "textlabel")
+    textlabel!(
+        ax_text,
+        Point2f(0.5, 0.5),
+        text = "LinePattern",
+        background_color = lp_diag,
+        cornerradius = 8,
+        cornervertices = 10,
+        padding = 8,
+    )
+    xlims!(ax_text, 0, 1)
+    ylims!(ax_text, 0, 1)
+
+    f
 end
 
 @reference_test "Transformed 2D Arrows" begin
@@ -2593,7 +2707,7 @@ end
 end
 
 @reference_test "annotation manual" begin
-    f, ax, _ = lines(0 .. 10, sin, figure = (; size = (600, 450)))
+    f, ax, p = lines(0 .. 10, sin, linewidth = 3, figure = (; size = (600, 450)))
 
     annotation!(
         ax, 0, -100, pi / 2, 1.0,

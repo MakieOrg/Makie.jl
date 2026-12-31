@@ -488,7 +488,7 @@ App() do session::Session
     # We can now use this wherever we want:
     fig = Figure(size=(300, 300))
     contour(fig[1,1], rand(4,4))
-    card = Card(Grid(
+    card = Bonito.Card(Grid(
         Centered(DOM.h1("Hello"); style=Styles("grid-column" => "1 / 3")),
         StylableSlider(1:100; style=Styles("grid-column" => "1 / 3")),
         DOM.img(src="https://julialang.org/assets/infra/logo.svg"),
@@ -522,7 +522,7 @@ open("index.html", "w") do io
     # Then, you can just inline plots or whatever you want :)
     # Of course it would make more sense to put this into a single app
     app = App() do
-        C(x;kw...) = Card(x; height="fit-content", width="fit-content", kw...)
+        C(x;kw...) = Bonito.Card(x; height="fit-content", width="fit-content", kw...)
         figure = (; size=(300, 300))
         f1 = scatter(1:4; figure)
         f2 = mesh(load(assetpath("brain.stl")); figure)

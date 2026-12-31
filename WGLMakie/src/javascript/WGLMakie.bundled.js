@@ -22936,11 +22936,12 @@ function delete_scene(scene_id) {
     if (!scene) {
         return;
     }
-    delete_three_scene(scene);
-    while(scene.children.length > 0){
-        scene.remove(scene.children[0]);
+    const siblings = scene.parent_scene?.scene_children;
+    const index = siblings?.indexOf(scene) ?? -1;
+    if (index >= 0) {
+        siblings.splice(index, 1);
     }
-    delete scene_cache[scene_id];
+    delete_three_scene(scene);
 }
 function find_plots(plot_uuids) {
     const plots = [];
@@ -23024,12 +23025,10 @@ const ON_NEXT_INSERT = new Set();
 function on_next_insert(f) {
     ON_NEXT_INSERT.add(f);
 }
-function deserialize_scene(data, screen) {
-    return deserialize_scene_recursive(data, screen);
-}
-function deserialize_scene_recursive(data, screen) {
+function deserialize_scene(data, screen, parent_scene = null) {
     const scene = new mod.Scene();
     scene.screen = screen;
+    scene.parent_scene = parent_scene;
     scene.deregister_callbacks = [];
     function on(observable, callback = ()=>{}) {
         const update = (value)=>{
@@ -23100,10 +23099,7 @@ function deserialize_scene_recursive(data, screen) {
     data.plots.forEach((plot_data)=>{
         add_plot(scene, plot_data);
     });
-    scene.scene_children = data.children.map((child)=>{
-        const childscene = deserialize_scene_recursive(child, screen);
-        return childscene;
-    });
+    scene.scene_children = data.children.map((child)=>deserialize_scene(child, screen, scene));
     return scene;
 }
 function delete_plot(plot) {
@@ -23113,6 +23109,7 @@ function delete_plot(plot) {
 }
 function delete_three_scene(scene) {
     scene.disposed = true;
+    scene.parent_scene = null;
     scene.deregister_callbacks.forEach((off)=>off());
     scene.orbitcontrols?.dispose();
     delete scene_cache[scene.scene_uuid];
@@ -23166,7 +23163,7 @@ class Plot {
         this.mesh.plot_uuid = this.plot_data.uuid;
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
-        this.mesh.renderOrder = this.plot_data.zvalue;
+        this.mesh.renderOrder = this.plot_data.gl_zindex;
         this.mesh.plot_object = this;
         this.mesh.visible = this.plot_data.visible;
     }
@@ -23210,6 +23207,8 @@ class Plot {
                 this.update_faces(value);
             } else if (key === "visible") {
                 this.mesh.visible = value;
+            } else if (key === "gl_zindex") {
+                this.mesh.renderOrder = value;
             } else {
                 console.warn(`Unknown key ${key} in Plot: ${this.name}`);
             }
@@ -24726,20 +24725,44 @@ function check_screen(screen) {
     }
     return true;
 }
+function intersect_viewports(area, clip) {
+    if (!area || !clip) return area || clip;
+    const [x1, y1, w, h] = area;
+    const [cx, cy, cw, ch] = clip;
+    const left = Math.max(x1, cx);
+    const bottom = Math.max(y1, cy);
+    return [
+        left,
+        bottom,
+        Math.min(x1 + w, cx + cw) - left,
+        Math.min(y1 + h, cy + ch) - bottom
+    ];
+}
 function render_scene(scene, picking = false) {
-    const { renderer , camera , px_per_unit  } = scene.screen;
     if (!check_screen(scene.screen)) {
         return false;
     }
+    let clip = null;
+    for(let parent = scene.parent_scene; parent; parent = parent.parent_scene){
+        if (!parent.visible.value) return true;
+        clip = intersect_viewports(parent.viewport.value, clip);
+    }
+    return render_scene_tree(scene, picking, clip);
+}
+function render_scene_tree(scene, picking, parent_clip) {
     if (!scene.visible.value) {
         return true;
     }
-    renderer.autoClear = scene.clearscene.value;
     const area = scene.viewport.value;
+    const clip = intersect_viewports(area, parent_clip);
+    if (clip && (clip[2] <= 0 || clip[3] <= 0)) {
+        return true;
+    }
     if (area) {
-        const [x1, y1, w, h] = area.map((x1)=>x1 * px_per_unit);
-        renderer.setViewport(x1, y1, w, h);
-        renderer.setScissor(x1, y1, w, h);
+        const { renderer , camera , px_per_unit  } = scene.screen;
+        renderer.autoClear = scene.clearscene.value;
+        renderer.setViewport(...area.map((x1)=>x1 * px_per_unit));
+        renderer.setScissor(...clip.map((x1)=>x1 * px_per_unit));
         renderer.setScissorTest(true);
         if (picking) {
             renderer.setClearAlpha(0);
@@ -24748,9 +24771,10 @@ function render_scene(scene, picking = false) {
             const alpha = scene.backgroundcolor_alpha.value;
             renderer.setClearColor(scene.backgroundcolor.value, alpha);
         }
+        if (!scene.clearscene.value) renderer.clearDepth();
         renderer.render(scene, camera);
     }
-    return scene.scene_children.every((x1)=>render_scene(x1, picking));
+    return scene.scene_children.every((child)=>render_scene_tree(child, picking, clip));
 }
 function start_renderloop(three_scene) {
     const screen = three_scene.screen;
@@ -25319,6 +25343,7 @@ function pick_native(scene, _x, _y, _w, _h, apply_ppu = true) {
         _h
     ];
     renderer.setRenderTarget(picking_target);
+    renderer.clear();
     set_picking_uniforms(scene, 1, true);
     const rendered = render_scene(scene, true);
     if (!rendered) {
@@ -25364,6 +25389,7 @@ function get_picking_buffer(scene) {
         picking_target.height
     ];
     renderer.setRenderTarget(picking_target);
+    renderer.clear();
     set_picking_uniforms(scene, 1, true);
     const rendered = render_scene(scene, true);
     if (!rendered) {

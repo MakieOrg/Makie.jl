@@ -8,6 +8,7 @@ abstract type Transformable end
 abstract type AbstractPlot{Typ} <: Transformable end
 abstract type AbstractScene <: Transformable end
 abstract type ScenePlot{Typ} <: AbstractPlot{Typ} end
+abstract type Block end
 
 
 """
@@ -71,14 +72,15 @@ mutable struct Plot{PlotFunc, T} <: ScenePlot{PlotFunc}
     attributes::ComputeGraph
 
     plots::Vector{Plot}
-    deregister_callbacks::Vector{Observables.ObserverFunction}
+    # Owns the listeners `on(f, plot, obs)` and friends register; closed by `free(plot)`
+    lifetime::Observables.ObservableLifetime
     parent::Union{AbstractScene, Plot}
 
     function Plot{Typ, T}(
             kw::Dict{Symbol, Any}, attr::ComputeGraph,
-            deregister_callbacks::Vector{Observables.ObserverFunction} = Observables.ObserverFunction[]
+            lifetime::Observables.ObservableLifetime = Observables.ObservableLifetime()
         ) where {Typ, T}
-        return new{Typ, T}(nothing, kw, attr, Plot[], deregister_callbacks)
+        return new{Typ, T}(nothing, kw, attr, Plot[], lifetime)
     end
 end
 
@@ -147,3 +149,7 @@ Base.broadcasted(f, a, b::EndPoints) = EndPoints(f.(a, b.data))
 Base.:(==)(a::EndPoints, b::NTuple{2}) = a.data == b
 # Something we can convert to an EndPoints type
 const EndPointsLike = Union{ClosedInterval, Tuple{Real, Real}}
+
+const RangeLike = Union{AbstractVector{T}, ClosedInterval{T}, Tuple{T, T}} where {T}
+const VecTypesVector = AbstractVector{<:VecTypes{N, T}} where {N, T}
+const PointVector = AbstractVector{<:Point{N, T}} where {N, T}

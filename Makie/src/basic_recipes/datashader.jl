@@ -17,7 +17,8 @@ module Aggregation
     aggregate!(canvas, points; point_transform=reverse, method=AggThreads())
     aggregated_values = get_aggregation(canvas; operation=equalize_histogram, local_operation=identity)
     # Recipes are defined for canvas as well and incorporate the `get_aggregation`, but `aggregate!` must be called manually.
-    image!(canvas; operation=equalize_histogram, local_operation=identity, colormap=:viridis, colorrange=(0, 20))
+    # The aggregation matrix stores x along dim 1 and y along dim 2, so `image!` needs `transpose = false`.
+    image!(canvas; operation=equalize_histogram, local_operation=identity, transpose = false, colormap=:viridis, colorrange=(0, 20))
     surface!(canvas; operation=equalize_histogram, local_operation=identity)
     ```
     """
@@ -336,7 +337,7 @@ function equalize_histogram!(result::AbstractMatrix{Float32}, matrix; nbins = 25
 end
 
 """
-    datashader(points::AbstractVector{<: Point})
+Data shader for large point datasets.
 
 !!! warning
     This feature might change outside breaking releases, since the API is not yet finalized.
@@ -349,9 +350,15 @@ using Makie.StructArrays
 points = StructArray{Point2f}((x, y))
 datashader(points)
 ```
-Do pay attention though, that if x and y don't have a fast iteration/getindex implemented, this might be slower than just copying the data into a new array.
+Do pay attention though, that if x and y don't have a fast iteration/getindex implemented,
+this might be slower than just copying the data into a new array.
 
-For best performance, use `method=Makie.AggThreads()` and make sure to start julia with `julia -tauto` or have the environment variable `JULIA_NUM_THREADS` set to the number of cores you have.
+For best performance, use `method=Makie.AggThreads()` and make sure to start julia with `julia -tauto`
+or have the environment variable `JULIA_NUM_THREADS` set to the number of cores you have.
+
+## Arguments
+
+* `points` An `AbstractVector{<:Point}` containing the point data to visualize via aggregation.
 """
 @recipe DataShader (points,) begin
     """
@@ -444,7 +451,7 @@ function canvas_computation!(p::DataShader)
             canvas.bounds = lims64
         end
         has_changed = has_changed || isnothing(last)
-        return has_changed ? (canvas,) : nothing
+        return has_changed ? (canvas,) : skip_update
     end
 end
 
@@ -454,21 +461,26 @@ function Makie.plot!(p::DataShader{<:Tuple{<:AbstractVector{<:Point}}})
     add_input!(p.attributes, :pixel_area, scene.viewport)
     canvas_computation!(p)
 
-    register_computation!(p, [:points, :point_transform], [:data_limits]) do (points, f), _, _
-        return (fast_bb(points, f),)
+    map!(p, [:points, :point_transform], :data_limits) do points, f
+        return fast_bb(points, f)
     end
 
-    register_computation!(p, [:canvas, :points, :point_transform, :method, :colorrange], [:canvas_with_aggregation, :raw_colorrange]) do (canvas, points, f, method, crange), changed, _
+    map!(
+        p,
+        [:canvas, :points, :point_transform, :method, :colorrange],
+        [:canvas_with_aggregation, :raw_colorrange]
+    ) do canvas, points, f, method, crange
         Aggregation.aggregate!(canvas, points; point_transform = f, method = method)
         if crange isa Automatic
             cr = Vec2f(distinct_extrema_nan(canvas.data_extrema))
         else
             cr = Vec2f(crange)
         end
-        return (canvas, cr)
+        return canvas, cr
     end
     image!(
         p, p.canvas_with_aggregation, p.operation, p.local_operation;
+        transpose = false,
         interpolate = p.interpolate,
         generic_plot_attributes(p)...,
         colormap_attributes(p)...
@@ -504,9 +516,9 @@ function Makie.plot!(p::DataShader{<:Tuple{Dict{String, Vector{Point{2, Float32}
     add_axis_limits!(p)
     add_input!(p.attributes, :pixel_area, scene.viewport)
     canvas_computation!(p)
-    register_computation!(p, [:points, :point_transform], [:data_limits]) do (categories, f), _, _
+    map!(p, [:points, :point_transform], :data_limits) do categories, f
         rects = map(points -> fast_bb(points, f), values(categories))
-        return (reduce(union, rects),)
+        return reduce(union, rects)
     end
     categories = p.points[]
     canvas = p.canvas[]
@@ -515,14 +527,14 @@ function Makie.plot!(p::DataShader{<:Tuple{Dict{String, Vector{Point{2, Float32}
             for (k, v) in categories
     )
 
-    register_computation!(p, [:canvas, :points], [:canvas_with_aggregation, :total_value]) do (canvas, cats), _, _
+    map!(p, [:canvas, :points], [:canvas_with_aggregation, :total_value]) do canvas, cats
         for (k, c) in canvases
             Base.resize!(c, canvas.resolution)
             c.bounds = canvas.bounds
         end
         aggregate_categories!(canvases, cats; method = p.method[])
         total_value = Float32(maximum(sum(map(x -> x.pixelbuffer, values(canvases)))))
-        return (canvases, total_value)
+        return canvases, total_value
     end
     # sorted, so that colors, draw order and legend entries don't depend on the
     # hash order of the category dict
@@ -538,18 +550,20 @@ function Makie.plot!(p::DataShader{<:Tuple{Dict{String, Vector{Point{2, Float32}
         canv = p[canvas_key]
         color = colors[k]
         cmap = [(color, 0.0), (color, 1.0)]
-        image!(p, canv, identity, op; colorrange = Vec2f(0, 1), colormap = cmap)
+        image!(p, canv, identity, op; transpose = false, colorrange = Vec2f(0, 1), colormap = cmap)
     end
     return p
 end
 
 data_limits(p::DataShader)::Rect3d = p.data_limits[]
-boundingbox(p::DataShader, space::Symbol = :data)::Rect3d = apply_transform_and_model(p, p.data_limits[])
+function boundingbox(p::DataShader, space::Symbol = :data)::Rect3d
+    return apply_transform_and_model(p, p.data_limits[])
+end
 
-function convert_arguments(P::Type{<:Union{MeshScatter, Image, Surface, Contour, Contour3d}}, canvas::Canvas, operation = automatic, local_operation = identity)
+function convert_arguments(P::Type{<:Union{MeshScatter, Image, Surface, Contour, Contour3d}}, canvas::Canvas, operation = automatic, local_operation = identity; kw...)
     pixel = Aggregation.get_aggregation(canvas; operation = operation, local_operation = local_operation)
     (xmin, ymin), (xmax, ymax) = extrema(canvas.bounds)
-    return convert_arguments(P, xmin .. xmax, ymin .. ymax, pixel)
+    return convert_arguments(P, xmin .. xmax, ymin .. ymax, pixel; kw...)
 end
 
 # TODO improve color legend API, to not need a fake plot like this
@@ -558,6 +572,7 @@ struct FakePlot <: AbstractPlot{Poly}
 end
 Base.getindex(x::FakePlot, key::Symbol) = getindex(getfield(x, :attributes), key)
 
+# This allows datashader to create multiple legend entries, one for each category
 function get_plots(plot::DataShader)
     return map(plot._categories[]) do (name, color)
         return FakePlot(Attributes(; plot = plot, label = name, color = color))
@@ -565,17 +580,19 @@ function get_plots(plot::DataShader)
 end
 
 function legendelements(plot::FakePlot, legend)
-    return [PolyElement(; plots = plot.attributes.plot[], color = plot.attributes.color, strokecolor = legend.polystrokecolor, strokewidth = legend.polystrokewidth)]
+    return [PolyElement(; color = plot.attributes.color, strokecolor = legend.polystrokecolor, strokewidth = legend.polystrokewidth)]
 end
 
 # Sadly we must define the colorbar here and can't use the default fallback,
 # Since the Image plot will only see the scaled data, and since its hard to make Colorbar support the equalize_histogram
 # transform, we just create the colorbar form the raw data.
 # TODO, should we merge the local/global op with colorscale?
-function extract_colormap(plot::DataShader)
-    color = lift(x -> x.pixelbuffer, plot, plot.canvas)
-    attributes = [:colormap, :raw_colorrange, :colorscale, :alpha, :highclip, :lowclip, :nan_color]
-    return ColorMapping(color[], color, map(k -> getindex(plot, k), attributes)...)
+function _extract_colormap(plot::DataShader)
+    map!(c -> c.pixelbuffer, plot, :canvas_with_aggregation, :cb_color_data)
+    return Dict{Symbol, Any}(
+        :color => plot.cb_color_data,
+        :colorrange => plot.raw_colorrange
+    )
 end
 
 function xy_to_rect(x, y)
@@ -685,6 +702,9 @@ end
 const HeatmapShader = Heatmap{<:Tuple{EndPoints{Float32}, EndPoints{Float32}, <:Resampler}}
 const ImageShader = Image{<:Tuple{EndPoints{Float32}, EndPoints{Float32}, <:Resampler}}
 
+add_depth_estimate!(@nospecialize(::Scene), @nospecialize(::HeatmapShader)) = nothing
+add_depth_estimate!(@nospecialize(::Scene), @nospecialize(::ImageShader)) = nothing
+
 # The things we need to do, to allow the atomic Heatmap plot type to be overloaded as a recipe
 struct HeatmapShaderConversion <: ConversionTrait end
 
@@ -708,11 +728,14 @@ end
 calculated_attributes!(::Type{Image}, ::ImageShader) = nothing
 calculated_attributes!(::Type{Heatmap}, ::HeatmapShader) = nothing
 
-extract_colormap_recursive(plot::ImageShader) = extract_colormap_recursive(plot.plots[1])
-extract_colormap_recursive(plot::HeatmapShader) = extract_colormap_recursive(plot.plots[1])
+extract_colormap(plot::ImageShader) = extract_colormap(plot.plots[1])
+extract_colormap(plot::HeatmapShader) = extract_colormap(plot.plots[1])
 
+function sample_xy(interpolant, transpose, x_index_range, y_index_range)
+    return transpose ? permutedims(interpolant(y_index_range, x_index_range)) : interpolant(x_index_range, y_index_range)
+end
 
-function resample_image(x, y, image, max_resolution, limits)
+function resample_image(x, y, image, max_resolution, limits, transpose)
     # extent of the image in data coordinates (same as limits)
     xmin, xmax = x
     ymin, ymax = y
@@ -721,7 +744,7 @@ function resample_image(x, y, image, max_resolution, limits)
     vmini = minimum(visible_rect)
     vw = widths(visible_rect)
     if !(visible_rect in data_rect) || any(w -> w <= 0, vw)
-        return nothing
+        return skip_nothing
     end
 
     # (xmin, ymin), (xmax, ymax)
@@ -729,7 +752,7 @@ function resample_image(x, y, image, max_resolution, limits)
     # scaling from data coordinates to indices
     data_min = (xmin, ymin)
     data_width = (xmax - xmin, ymax - ymin)
-    imgsize = size(image)
+    imgsize = image_dims_to_xy(transpose, size(image)...)
     x_index_range, y_index_range = ntuple(2) do i
         nrange = ranges[i]
         si = imgsize[i]
@@ -739,19 +762,29 @@ function resample_image(x, y, image, max_resolution, limits)
         return LinRange(max(1, indices[1]), min(indices[2], si), len)
     end
     if isempty(x_index_range) || isempty(y_index_range)
-        return nothing
+        return skip_nothing
     end
-    interpolated = image(x_index_range, y_index_range)
+    interpolated = sample_xy(image, transpose, x_index_range, y_index_range)
     return EndPoints{Float32}(ranges[1]), EndPoints{Float32}(ranges[2]), interpolated
 end
 
 
-function convert_arguments(::Type{<:Union{Image, Heatmap}}, image::Resampler)
+function convert_arguments(::Type{<:Heatmap}, image::Resampler)
     x, y, _ = convert_arguments(Heatmap, image.data)
-    return (x, y, image)
+    return x, y, image
 end
 
-function convert_arguments(::Type{<:Union{Image, Heatmap}}, x, y, image::Resampler)
+function convert_arguments(::Type{<:Image}, image::Resampler; transpose = nothing)
+    nx, ny = image_dims_to_xy(transpose, size(image.data)...)
+    return (EndPoints{Float32}(0.5, nx + 0.5), EndPoints{Float32}(0.5, ny + 0.5), image)
+end
+
+function convert_arguments(::Type{<:Image}, x, y, image::Resampler; transpose = nothing)
+    image_is_transposed(transpose)
+    return convert_arguments(Heatmap, x, y, image)
+end
+
+function convert_arguments(::Type{<:Heatmap}, x, y, image::Resampler)
     x, y, _ = convert_arguments(Heatmap, x, y, image.data)
     x = to_endpoints_with_range(x, "x", HeatmapShaderConversion)
     y = to_endpoints_with_range(y, "y", HeatmapShaderConversion)
@@ -778,6 +811,9 @@ function calculate_colorrange(img, crange)
         return automatic # Matrix{<:Colorant}
     end
 end
+
+resample_transpose!(p::HeatmapShader) = add_constant!(p.attributes, :resample_transpose, false)
+resample_transpose!(p::ImageShader) = map!(image_is_transposed, p.attributes, :transpose, :resample_transpose)
 
 function Makie.plot!(p::Union{HeatmapShader, ImageShader})
     scene = Makie.parent_scene(p)
@@ -807,11 +843,15 @@ function Makie.plot!(p::Union{HeatmapShader, ImageShader})
     end
 
     map!(xy_to_rect, p.attributes, [:x, :y], :data_limits)
-
+    resample_transpose!(p)
 
     T = eltype(p.image[].data) <: Colors.Colorant ? RGB{Float32} : Float32
-    map!(p.attributes, [:image, :x, :y, :max_resolution, :data_limits, :colorrange], [:x_endpoints, :y_endpoints, :overview_image, :computed_colorrange]) do image, x, y, max_resolution, image_area, crange
-        x, y, img = resample_image(x, y, image.data, max_resolution, image_area)
+    map!(
+        p.attributes,
+        [:image, :x, :y, :max_resolution, :data_limits, :colorrange, :resample_transpose],
+        [:x_endpoints, :y_endpoints, :overview_image, :computed_colorrange]
+    ) do image, x, y, max_resolution, image_area, crange, transpose
+        x, y, img = resample_image(x, y, image.data, max_resolution, image_area, transpose)
         cr = calculate_colorrange(img, crange)
         if image.lowres_background
             val = cr isa Vec2 ? mean(cr) : 0.0f0 # TODO color mean?
@@ -824,12 +864,12 @@ function Makie.plot!(p::Union{HeatmapShader, ImageShader})
 
     ComputePipeline.map!(
         p.attributes,
-        [:image, :x, :y, :max_resolution, :slow_limits],
+        [:image, :x, :y, :max_resolution, :slow_limits, :resample_transpose],
         [:lx_endpoints, :ly_endpoints, :limit_image, :l_visible],
         init = (p.x[], p.x[], fill(zero(T), 2, 2), false)
-    ) do image, x, y, max_resolution, limits
-        xe_ye_oimg = resample_image(x, y, image.data, max_resolution, limits)
-        isnothing(xe_ye_oimg) && return nothing
+    ) do image, x, y, max_resolution, limits, transpose
+        xe_ye_oimg = resample_image(x, y, image.data, max_resolution, limits, transpose)
+        xe_ye_oimg === skip_update && return skip_update
         return (xe_ye_oimg..., true)
     end
 
@@ -838,6 +878,7 @@ function Makie.plot!(p::Union{HeatmapShader, ImageShader})
     lp = image!(
         p, p.attributes,
         p.x, p.y, p.overview_image;
+        transpose = false,
         interpolate = p.interpolate, colorrange = p.computed_colorrange,
         visible = p.background_visible, fxaa = false
     )
@@ -846,9 +887,12 @@ function Makie.plot!(p::Union{HeatmapShader, ImageShader})
     image!(
         p, p.attributes,
         p.lx_endpoints, p.ly_endpoints, p.limit_image;
+        transpose = false,
         interpolate = p.interpolate, colorrange = p.computed_colorrange,
         visible = p.l_visible, fxaa = false
     )
+
+    notify(ComputePipeline.get_observable!(p.axis_limits))
 
     return p
 end

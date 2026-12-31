@@ -1,14 +1,18 @@
 """
-    bracket(x1, y1, x2, y2; kwargs...)
-    bracket(x1s, y1s, x2s, y2s; kwargs...)
-    bracket(point1, point2; kwargs...)
-    bracket(vec_of_point_tuples; kwargs...)
-
-Draws a bracket between each pair of points (x1, y1) and (x2, y2) with a text label at the midpoint.
-
+Draws a bracket between each pair of points with a text label at the midpoint.
 By default each label is rotated parallel to the line between the bracket points.
+
+## Arguments
+
+* `xs1, ys1, xs2, ys2` Defines brackets where each argument is a `Real` or `AbstractVector{<:Real}`
+    setting the respective x or y coordinate of the start (1) or end point (2) of a bracket.
+* `points1, points2` Defines brackets where each argument is a `VecTypes{2, <:Real}` (`Point`, `Vec`
+    or `Tuple`) or `AbstractVector{<:VecTypes}` setting the (x, y) coordinate of a start point (1)
+    or end point (2) of a bracket.
+* `points12` An `AbstractVector{Tuple{<:VecTypes{2, <:Real}, <:VecTypes{2, <:Real}}}` containing
+    the start and end points of the bracket as tuples `(startpoint, endpoint)`.
 """
-@recipe Bracket (positions,) begin
+@recipe Bracket (positions::Vector{<:Tuple{Point2{<:Real}, Point2{<:Real}}},) begin
     """
     The offset of the bracket perpendicular to the line from start to end point in screen units.
     The direction depends on the `orientation` attribute.
@@ -78,8 +82,14 @@ By default each label is rotated parallel to the line between the bracket points
     space = :data
 end
 
-function convert_arguments(::Type{<:Bracket}, point1::VecTypes{2, T1}, point2::VecTypes{2, T2}) where {T1, T2}
+argument_dims(::Type{<:Bracket}, x1, y1, x2, y2) = (1, 2, 1, 2)
+
+function convert_arguments(::Type{<:Bracket}, point1::VecTypes{2, T1}, point2::VecTypes{2, T2}) where {T1 <: Real, T2 <: Real}
     return ([(Point2{float_type(T1)}(point1), Point2{float_type(T2)}(point2))],)
+end
+
+function convert_arguments(::Type{<:Bracket}, point1::VecTypesVector{2, T1}, point2::VecTypesVector{2, T2}) where {T1 <: Real, T2 <: Real}
+    return (tuple.(Point2{float_type(T1)}.(point1), Point2{float_type(T2)}.(point2)),)
 end
 
 function convert_arguments(::Type{<:Bracket}, x1::Real, y1::Real, x2::Real, y2::Real)
@@ -127,23 +137,25 @@ function plot!(pl::Bracket)
     map!(
         pl,
         [:pixel_startpoints, :pixel_endpoints, :pixel_directions, :offset, :width, :style, :text],
-        [:bezierpaths, :text_tuples]
+        [:bezierpaths, :text_positions, :text_strings]
     ) do startpoints, endpoints, directions, offset, width, style, text
 
         # TODO: add a broadcast/map version of broadcast_foreach doing this:
         bps = BezierPath[]
-        text_pos = Tuple{Union{String, LaTeXStrings.LaTeXString, RichText}, Point3f}[]
+        text_pos = Point3f[]
+        text_strings = Any[]
 
         broadcast_foreach(
             startpoints, endpoints, directions, offset, width, style, text
         ) do p1, p2, dir, offset, width, style, str
             off = offset * dir
             b, textpoint = bracket_bezierpath(style, Point2f(p1) + off, Point2f(p2) + off, dir, width)
-            push!(text_pos, (str, Point3f(textpoint..., 0.5 * (p1[3] + p2[3]))))
+            push!(text_pos, Point3f(textpoint..., 0.5 * (p1[3] + p2[3])))
+            push!(text_strings, str)
             push!(bps, b)
             return
         end
-        return bps, text_pos
+        return bps, text_pos, text_strings
     end
 
     map!(
@@ -172,7 +184,8 @@ function plot!(pl::Bracket)
         transformation = :nothing
     )
     text!(
-        pl, pl.text_tuples, space = :pixel, align = pl.align, offset = pl.finaltextoffset,
+        pl, pl.text_positions, text = pl.text_strings,
+        space = :pixel, align = pl.align, offset = pl.finaltextoffset,
         fontsize = pl.fontsize, font = pl.font, rotation = pl.autorotations, color = pl.textcolor,
         justification = pl.justification, transformation = :nothing
     )

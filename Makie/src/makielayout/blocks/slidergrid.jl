@@ -82,7 +82,7 @@ function initialize_block!(sg::SliderGrid, nts::NamedTuple...)
         push!(sg.labels, l)
     end
 
-    on(sg.value_column_width) do value_column_width
+    on(sg.value_column_width, update = true) do value_column_width
         if horizontal
             if value_column_width === automatic
                 maxwidth = 0.0
@@ -107,6 +107,5 @@ function initialize_block!(sg::SliderGrid, nts::NamedTuple...)
             end
         end
     end
-    notify(sg.value_column_width)
     return
 end

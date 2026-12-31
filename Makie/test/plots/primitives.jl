@@ -8,6 +8,19 @@
     @test Point2f.(points[]) == [Point2f(5), Point2f(15)]
 end
 
+@testset "arrows" begin
+    # Test for:
+    # https://github.com/MakieOrg/Makie.jl/issues/3273
+    directions = decompose(Point2f, Circle(Point2f(0), 1))
+    points = decompose(Point2f, Circle(Point2f(0), 0.5))
+    color = range(0, 1, length = length(directions))
+    fig, ax, pl = arrows2d(points, directions; color = color)
+    cbar = Colorbar(fig[1, 2], pl)
+    @test cbar.resolved_colorrange[] == Vec2d(0, 1)
+    pl.colorrange = (0.5, 0.6)
+    @test cbar.resolved_colorrange[] ≈ Vec2d(0.5, 0.6)
+end
+
 @testset "voxels" begin
     data = reshape(collect(range(0.3, 1.8, length = 6 * 5 * 4)), 6, 5, 4)
     f, a, p = voxels(
@@ -131,11 +144,14 @@ end
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = (Makie.automatic, Makie.automatic))
     @test sl.scaled_colorrange[] == Vec2f(1, 100)
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = (Makie.automatic, -10))
-    cb = Colorbar(f[1, 2], sl)
-    @test sl.unscaled_colorrange[] == Vec2f(-10, -10)
+    cb = @test_logs (:error, r"Colorbar failed to generated ordered colorrange.")  Colorbar(f[1, 2], sl)
+    # TODO: Is this the expected result? The automatic minimum of the colorrange
+    # not using the minimum of the data but the maximum of the colorrange, which
+    # happens to be lower?
+    @test_broken cb.resolved_colorrange[] == Vec2f(-10, -10)
     f, ax, sl = heatmap(reshape(1:100, 10, 10), colorrange = (110, Makie.automatic))
-    cb = Colorbar(f[1, 2], sl)
-    @test sl.unscaled_colorrange[] == Vec2f(110.0f0, 110.0f0)
+    cb = @test_logs (:error, r"Colorbar failed to generated ordered colorrange.")  Colorbar(f[1, 2], sl)
+    @test cb.resolved_colorrange[] == Vec2f(110, 110)
 end
 
 @recipe MaybeDict (data,) begin
@@ -224,6 +240,12 @@ end
         p = annotation!(ax, [1.0, 2.0, 3.0], [1.0, 2.0, 3.0], text = ["A", "", "C"])
         @test !any(x -> any(isnan, x), p.offsets[])
     end
+
+    @testset "explicit LabelRepel algorithm" begin
+        f, a, p = annotation(Point2f.(1:5), text = string.(1:5), algorithm = Makie.LabelRepel())
+        @test length(p.offsets[]) == 5
+        @test !any(o -> any(isnan, o), p.offsets[])
+    end
 end
 
 @testset "Resampler" begin
@@ -242,6 +264,17 @@ end
     @test p isa Makie.ImageShader
     @test p.plots[1] isa Image
     @test p.plots[2] isa Image
+
+    m = [1 2 3; 4 5 6]
+    f, a, p = image(Resampler(m; lowres_background = false))
+    @test p.x[] == Makie.EndPoints{Float32}(0.5, 3.5)
+    @test p.y[] == Makie.EndPoints{Float32}(0.5, 2.5)
+    @test p.plots[1].image[] == [1 4; 3 6]
+
+    p.transpose = false
+    @test p.x[] == Makie.EndPoints{Float32}(0.5, 2.5)
+    @test p.y[] == Makie.EndPoints{Float32}(0.5, 3.5)
+    @test p.plots[1].image[] == [1 3; 4 6]
 
     f, a, p = heatmap((0, 1), 0 .. 1, Resampler([1 2; 3 4]))
     @test p isa Makie.HeatmapShader

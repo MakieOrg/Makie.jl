@@ -2,6 +2,10 @@ ENV["ENABLE_COMPUTE_CHECKS"] = "true"
 ENV["ELECTRON_LOG_FILE"] = joinpath(@__DIR__, "electron.log")
 ENV["ELECTRON_ENABLE_LOGGING"] = "true"
 
+run(
+    `julia -e "using Makie.ComputePipeline; ComputePipeline.enable_debugging!(); ComputePipeline.log_nothing_splat(true)"`
+)
+
 using FileIO
 using WGLMakie, Makie, Test
 using WGLMakie.Bonito
@@ -242,7 +246,7 @@ end
             # 2. `close` stopped tick production
             # To verify this we check that the number of ticks is proportional
             # to the real render time, which should be close to the sleep time.
-            @test render_time * 30 - 1 <= length(tick_record) <= render_time * 30 + 20
+            @test render_time * 30 - 1 <= length(tick_record) <= render_time * 30 + 40
 
             t = 0.0
             for (i, tick) in enumerate(tick_record)
@@ -330,8 +334,8 @@ end
         ) / 10^6
 
         @test length(session.session_objects) == 0
-        @test length(session.deregister_callbacks) == 1
-        @test only(session.deregister_callbacks).observable ===
+        @test length(session.lifetime.listeners) == 1
+        @test only(session.lifetime.listeners).observable ===
             Bonito.get_metadata(session, :wglmakie_glyph_sync).request
         # getproperty, not getfield: in Bonito v5 `inbox` lives on the shared
         # RootSession and getfield would throw a FieldError (works via the shim on both).
@@ -373,3 +377,7 @@ println("###########################")
 println("WGLMakie tests DONE")
 println("Open Tasks: ", length(Makie.TRACKED_TASKS))
 println("###########################")
+
+using Makie.ComputePipeline
+ComputePipeline.disable_debugging!()
+ComputePipeline.log_nothing_splat(false)

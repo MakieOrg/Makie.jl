@@ -17,6 +17,18 @@
                 @test Makie.is_point_on_ray(ray.origin, ref_ray)
             end
         end
+
+        @testset "campixel!(; absolute = $absolute) in an offset viewport" for absolute in (false, true)
+            root = Scene(size = (400, 300))
+            child = Scene(root; viewport = Rect2i(50, 40, 200, 100))
+            campixel!(child; absolute)
+            xy = Vec2f(20, 30)
+            ray = Makie.Ray(child, xy)
+            ref_ray = Makie.ray_from_projectionview(child, xy)
+            # Both rays point along -z, so they match if their origins match in x and y.
+            @test ray.direction ≈ ref_ray.direction
+            @test ray.origin[Vec(1, 2)] ≈ ref_ray.origin[Vec(1, 2)]
+        end
     end
 
 
@@ -226,7 +238,7 @@
             cam3d!(scene)
             ray = Makie.Ray(scene, (118.0, 208.0))
             pos = Makie.position_on_plot(p, 310, ray, apply_transform = true)
-            @test pos ≈ Point3f(1.0995945, 0.11597935, 0.69089276)
+            @test pos ≈ Point3f(1.2634069, 0.3645778, 0.8899346)
 
             # Volume (3D)
             scene = Scene(size = (400, 400))

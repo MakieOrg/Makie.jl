@@ -261,6 +261,8 @@ For this, you define a new type which typically holds all the state variables yo
 Whenever the axis generates an event, it calls `process_interaction(interaction, event, axis)` on all
 stored interactions.
 By defining `process_interaction` for specific types of interaction and event, you can create more complex interaction patterns.
+An interaction that keeps state during a drag should reset it on a `MouseEvent` of type `MouseEventTypes.cancel`,
+which the axis generates when it is hidden or covered while a mouse button is held.
 
 Here's an example with simple state handling where we allow left clicks while l is pressed, and right clicks while r is pressed:
 

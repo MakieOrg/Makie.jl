@@ -3,6 +3,7 @@ const PolyElements = Union{Polygon, MultiPolygon, Circle, Rect, AbstractMesh, Ve
 convert_arguments(::Type{<:Poly}, v::AbstractVector{<:PolyElements}) = (v,)
 convert_arguments(::Type{<:Poly}, v::Union{Polygon, MultiPolygon}) = (v,)
 
+argument_dims(::Type{<:Poly}, vertices::VecTypesVector{N}, indices) where {N} = (1:N,)
 
 function convert_pointlike(args...)
     return convert_arguments(PointBased(), args...)
@@ -24,7 +25,11 @@ function convert_arguments(::Type{<:Poly}, path::AbstractMatrix{<:Number})
     return convert_pointlike(path)
 end
 
-function convert_arguments(::Type{<:Poly}, vertices::AbstractArray, indices::AbstractArray)
+function convert_arguments(::Type{<:Poly}, vertices::RealArray, indices::AbstractArray)
+    return convert_arguments(Mesh, vertices, indices)
+end
+
+function convert_arguments(::Type{<:Poly}, vertices::AbstractArray{<:VecTypes}, indices::AbstractArray)
     return convert_arguments(Mesh, vertices, indices)
 end
 
@@ -50,7 +55,8 @@ function plot!(plot::Poly{<:Tuple{Union{GeometryBasics.Mesh, GeometryPrimitive}}
         transparency = plot.transparency,
         space = plot.space,
         depth_shift = plot.depth_shift,
-        clip_planes = plot.clip_planes
+        clip_planes = plot.clip_planes,
+        zorder_shift = plot.zorder_shift
     )
     wireframe!(
         plot, plot[1],
@@ -59,7 +65,7 @@ function plot!(plot::Poly{<:Tuple{Union{GeometryBasics.Mesh, GeometryPrimitive}}
         visible = plot.visible, overdraw = plot.overdraw,
         inspectable = plot.inspectable, transparency = plot.transparency,
         colormap = plot.strokecolormap, depth_shift = plot.stroke_depth_shift,
-        clip_planes = plot.clip_planes
+        clip_planes = plot.clip_planes, zorder_shift = plot.zorder_shift
     )
     return plot
 end
@@ -208,11 +214,13 @@ function plot!(plot::Poly{<:Tuple{<:Union{Polygon, MultiPolygon, Rect2, Circle, 
         inspectable = plot.inspectable,
         space = plot.space,
         depth_shift = plot.depth_shift,
-        clip_planes = plot.clip_planes
+        clip_planes = plot.clip_planes,
+        zorder_shift = plot.zorder_shift
     )
 
     map!(to_lines, plot, [:polygon, :strokewidth], [:outline, :increment_at])
-    map!(plot, [:outline, :increment_at, :strokecolor, :meshes], :computed_strokecolor) do outline, increment_at, sc, meshes
+    map!(to_color, plot, :strokecolor, :rgb_strokecolor)
+    map!(plot, [:outline, :increment_at, :rgb_strokecolor, :meshes], :computed_strokecolor) do outline, increment_at, sc, meshes
         if meshes isa AbstractVector && sc isa AbstractVector && length(sc) == length(meshes)
             new_colors = similar(sc, length(outline))
             mesh_idx = 1
@@ -229,7 +237,7 @@ function plot!(plot::Poly{<:Tuple{<:Union{Polygon, MultiPolygon, Rect2, Circle, 
             return sc
         end
     end
-    return lines!(
+    lines!(
         plot, plot.outline, visible = plot.visible,
         color = plot.computed_strokecolor, linestyle = plot.linestyle, alpha = plot.alpha,
         colormap = plot.strokecolormap,
@@ -238,6 +246,7 @@ function plot!(plot::Poly{<:Tuple{<:Union{Polygon, MultiPolygon, Rect2, Circle, 
         space = plot.space,
         overdraw = plot.overdraw, transparency = plot.transparency,
         inspectable = plot.inspectable, depth_shift = plot.stroke_depth_shift,
-        clip_planes = plot.clip_planes
+        clip_planes = plot.clip_planes, zorder_shift = plot.zorder_shift
     )
+    return
 end

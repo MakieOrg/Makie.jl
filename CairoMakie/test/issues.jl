@@ -33,7 +33,7 @@ end
     directions = [Vec2f(1, 0.2), Vec2f(0.8, -0.1)]
 
     fig, ax, p = arrows2d(points, directions, color = Cycled(1))
-    cpalette = ax.scene.theme.palette[:color][]
+    cpalette = ax.scene.theme.palette[:color]
     Makie.colorbuffer(fig; backend = CairoMakie)
     @test p.calculated_shaftcolor[] == cpalette[1]
     @test p.calculated_tipcolor[] == cpalette[1]

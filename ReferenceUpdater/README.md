@@ -21,7 +21,7 @@ Add entries in one of these ways (none require running the backend tests locally
 - Headless (agents): `ReferenceUpdater.add_pr_updates_to_manifest(1234)` picks every image whose score exceeds the threshold plus every new image; pass `select = ["CairoMakie/foo.png", ...]` to choose explicitly. Pins come from the current release tarball, the changed/new classification from the PR's CI artifact.
 - CLI: `reference_updater manifest pr 1234` (or `manifest commit <sha>`).
 
-To promote into a different release tag (e.g. `refimages-v0.26` for a breaking-release branch), add the branch's ref to the `promote-refimages` allowlist in `.github/workflows/ci.yml` (and to `on.push.branches` if not already covered); the tag follows `Makie/Project.toml`, and the branch should have its `refimages-vX.Y` release seeded (e.g. copied from the previous minor).
+To promote into a different release tag (e.g. `refimages-v0.26` for a breaking-release branch), set it as the staging branch in the three places in `.github/workflows/ci.yml` that are listed in the comment at `on.pull_request.branches`. Promotion then runs in the CI of the branch's own PR to master. The tag follows `Makie/Project.toml`, and the branch should have its `refimages-vX.Y` release seeded (e.g. copied from the previous minor).
 
 The direct-upload button below remains for maintainers who need to overwrite a release tarball immediately.
 

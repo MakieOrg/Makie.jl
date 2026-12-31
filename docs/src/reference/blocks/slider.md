@@ -9,6 +9,9 @@ The currently selected value is in the attribute `value`.
 Don't change this value manually, but use the function `set_close_to!(slider, value)`.
 This is necessary to ensure the value is actually present in the `range` attribute.
 
+Subscribe to `slider.user_value` to receive value changes from pointer input. Calling
+`set_close_to!` or changing the range does not emit a `user_value` event.
+
 You can double-click the slider to reset it (approximately) to the value present in `startvalue`.
 
 If you set the attribute `snap = false`, the slider will move continuously while dragging and only jump to the closest available value when releasing the mouse.

@@ -21,6 +21,50 @@
     f
 end
 
+@reference_test "mesh stroke" begin
+    f = Figure(size = (600, 600))
+
+    ps2d = [Point2f(x, y) for y in 0:1 for x in 0:2]
+    quads2d = [QuadFace{Int}(1, 2, 5, 4), QuadFace{Int}(2, 3, 6, 5)]
+    m2d = GeometryBasics.Mesh(ps2d, quads2d)
+    mesh(f[1, 1], m2d, color = [1, 2, 3, 1, 2, 3], shading = NoShading, strokewidth = 10, strokecolor = :black)
+    mesh(f[1, 2], m2d, color = :lightblue, shading = NoShading, strokewidth = 10, strokecolor = (:red, 0.5), strokeedges = :all)
+
+    ps3d = Point3f[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    quads3d = [
+        QuadFace{Int}(1, 4, 3, 2), QuadFace{Int}(5, 6, 7, 8),
+        QuadFace{Int}(1, 2, 6, 5), QuadFace{Int}(2, 3, 7, 6),
+        QuadFace{Int}(3, 4, 8, 7), QuadFace{Int}(4, 1, 5, 8),
+    ]
+    cube = GeometryBasics.Mesh(ps3d, quads3d)
+    mesh(f[2, 1], cube, color = :orange, strokewidth = 4, strokecolor = :black, strokeedges = :all)
+    mesh(
+        f[2, 2], cube, color = :transparent, transparency = true, shading = NoShading,
+        strokewidth = 4, strokecolor = :black, strokeedges = :all
+    )
+
+    f
+end
+
+@reference_test "surface stroke" begin
+    f = Figure(size = (600, 600))
+    r = range(-2, 2, length = 13)
+    zs = [2 * sinc(sqrt(x^2 + y^2)) for x in r, y in r]
+    surface(f[1, 1], r, r, zs, strokewidth = 1, strokecolor = :black, strokeedges = :all)
+
+    zs_hole = copy(zs)
+    zs_hole[5:7, 6:9] .= NaN
+    surface(f[1, 2], r, r, zs_hole, strokewidth = 3, strokecolor = :red)
+
+    surface(f[2, 1], r, r, zs, color = :orange, strokewidth = 2, strokecolor = (:black, 0.5), strokeedges = :all)
+    surface(
+        f[2, 2], r, r, zs, color = :transparent, transparency = true, shading = NoShading,
+        strokewidth = 1, strokecolor = :black, strokeedges = :all
+    )
+
+    f
+end
+
 @reference_test "Orthographic Camera" begin
     function colormesh((geometry, color))
         mesh1 = normal_mesh(geometry)
@@ -65,8 +109,8 @@ end
         algorithm = :mip,  # maximum-intensity-projection
         colorrange = (0, 1),
     )
-    ax.scene[OldAxis].names[].textcolor = :lightgray # let axis labels be seen on dark background
-    ax.scene[OldAxis].ticks[].textcolor = :gray # let axis ticks be seen on dark background
+    ax.scene[OldAxis].names.textcolor = :lightgray # let axis labels be seen on dark background
+    ax.scene[OldAxis].ticks.textcolor = :gray # let axis ticks be seen on dark background
     ax.scene.backgroundcolor[] = to_color(:black)
     ax.scene.clear[] = true
 
@@ -288,18 +332,27 @@ end
     θ = acos.(1 .- 2 .* RNG.rand(n))
     φ = 2π * RNG.rand(n)
     pts = SphericalToCartesian(r, θ, φ)
-    arrows(pts, (normalize.(pts) .* 0.1f0), arrowsize = 0.02, linecolor = :green, arrowcolor = :darkblue)
+    @test_logs(
+        (:warn, "`arrows` are deprecated in favor of `arrows2d` and `arrows3d`."),
+        (:warn, "arrowsize has been deprecated in favor of tipradius and tiplength."),
+        arrows(pts, (normalize.(pts) .* 0.1f0), arrowsize = 0.02, shaftcolor = :green, tipcolor = :darkblue)
+    )
 end
 
 @reference_test "Arrows 3D marker_transform" begin
-    f = Figure()
-    a = Axis3(f[1, 1])
-    r = range(-1, 1, length = 5)
-    arrows!(a, Point3f[(1, 0, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, 0, 0)], color = :gray)
-    arrows!(a, Point3f[(-1, 1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (-1, 1, 0)], color = :lightblue)
-    arrows!(a, Point3f[(1, -1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, -1, 0)], color = :yellow)
-    mesh!(a, Rect2f(-1, -1, 2, 2), color = (:red, 0.5), transparency = true)
-    f
+    with_theme(
+        size = (500, 500), # reset by with_theme
+        Arrows3D = (markerscale = 1.0, tipradius = 0.1, tiplength = 0.3)
+    ) do
+        f = Figure()
+        a = Axis3(f[1, 1])
+        r = range(-1, 1, length = 5)
+        arrows3d!(a, Point3f[(1, 0, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, 0, 0)], color = :gray)
+        arrows3d!(a, Point3f[(-1, 1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (-1, 1, 0)], color = :lightblue)
+        arrows3d!(a, Point3f[(1, -1, 0), (0, 0, 0)], Point3f[(0, 0, 0.1), (1, -1, 0)], color = :yellow)
+        mesh!(a, Rect2f(-1, -1, 2, 2), color = (:red, 0.5), transparency = true)
+        f
+    end
 end
 
 
@@ -323,7 +376,8 @@ end
     surface(fig[1, 2], x, y, z)
     arrows!(
         pts, ∇ˢF,
-        arrowsize = 0.03, linecolor = (:white, 0.6), linewidth = 0.03
+        tipradius = 0.015, tiplength = 0.03,
+        shaftcolor = (:white, 0.6), shaftradius = 0.015
     )
 
     a, p = surface(fig[2, 1], x, y, z)
@@ -384,7 +438,7 @@ end
 
     # You can access nested attributes likes this:
     axis[:names, :axisnames] = ("\\bf{ℜ}[u]", "\\bf{𝕴}[u]", " OK\n\\bf{δ}\n γ")
-    tstyle = axis[:names][] # or just get the nested attributes and work directly with them
+    tstyle = axis[:names] # or just get the nested attributes and work directly with them
 
     tstyle[:fontsize] = 10
     tstyle[:textcolor] = (:red, :green, :black)
@@ -394,8 +448,8 @@ end
     wh = widths(scene)
     t = text!(
         campixel(scene),
-        "Multipole Representation of first resonances of U-238",
-        position = (wh[1] / 2.0, wh[2] - 20.0),
+        (wh[1] / 2.0, wh[2] - 20.0),
+        text = "Multipole Representation of first resonances of U-238",
         align = (:center, :center),
         fontsize = 20,
         font = "helvetica"
@@ -685,7 +739,7 @@ end
         mesh!(ax, Rect2f(0.8, 0.1, 0.1, 0.8), space = :relative, color = :blue, shading = NoShading)
         linesegments!(ax, Rect2f(-0.5, -0.5, 1, 1), space = :clip, color = :cyan, linewidth = 5)
         text!(ax, 0, 0.52, text = "Clip Space", align = (:center, :bottom), space = :clip)
-        image!(ax, 0 .. 40, 0 .. 800, [x for x in range(0, 1, length = 40), _ in 1:10], space = :pixel)
+        image!(ax, 0 .. 40, 0 .. 800, [x for _ in 1:10, x in range(0, 1, length = 40)], space = :pixel)
     end
     fig
 end
@@ -702,7 +756,7 @@ end
     # - test clipping of linesegments, mesh, surface, scatter, image, heatmap
     f = Figure()
     a = LScene(f[1, 1])
-    a.scene.theme[:clip_planes][] = Makie.planes(Rect3f(Point3f(-0.75), Vec3f(1.5)))
+    a.scene.theme[:clip_planes] = Makie.planes(Rect3f(Point3f(-0.75), Vec3f(1.5)))
     linesegments!(
         a, Rect3f(Point3f(-0.75), Vec3f(1.5)), clip_planes = Plane3f[],
         fxaa = true, transparency = false, linewidth = 3
@@ -753,7 +807,7 @@ end
 @reference_test "Clip planes - voxel" begin
     f = Figure()
     a = LScene(f[1, 1])
-    a.scene.theme[:clip_planes][] = [Plane3f(Vec3f(-2, -1, -0.5), 0.1), Plane3f(Vec3f(-0.5, -1, -2), 0.1)]
+    a.scene.theme[:clip_planes] = [Plane3f(Vec3f(-2, -1, -0.5), 0.1), Plane3f(Vec3f(-0.5, -1, -2), 0.1)]
     r = -10:10
     p = voxels!(a, [cos(sin(x + y) + z) for x in r, y in r, z in r])
     f
@@ -804,7 +858,7 @@ end
 @reference_test "Clip planes - only data space" begin
     f = Figure()
     a = LScene(f[1, 1])
-    a.scene.theme[:clip_planes][] = [Plane3f(Vec3f(-1, 0, 0), 0), Plane3f(Vec3f(-1, 0, 0), -100)]
+    a.scene.theme[:clip_planes] = [Plane3f(Vec3f(-1, 0, 0), 0), Plane3f(Vec3f(-1, 0, 0), -100)]
 
     # verify that clipping is working
     wireframe!(a, Rect3f(Point3f(-1), Vec3f(2)), color = :green, linewidth = 5)
@@ -832,7 +886,11 @@ end
         fig[1, 2], r, r, r, data, bbox_visible = false, colormap = :RdBu,
         colorrange = (0.2, 0.8), lowclip = :black, highclip = :green
     )
-    p.update_xz[](3) # test deprecated syntax
+    # test deprecated syntax
+    @test_logs(
+        (:warn, "Updating volumeslices with `plot.update_xz(index) is deprecated in favor of setting `plot.xz_index = index`."),
+        p.update_xz[](3)
+    )
     p.yz_index = 4
     p.xy_index = 10
     fig

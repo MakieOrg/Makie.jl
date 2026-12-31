@@ -105,6 +105,122 @@ scatter!(1:10)
 f
 ```
 
+## Automatic Legend and Colorbar
+
+Figures can automatically create legends and colorbars from your plots using the `legend` and `colorbar` keyword arguments.
+
+### Automatic Legend
+
+Enable automatic legend creation with the `legend` keyword:
+
+```@figure
+f = Figure(; legend=(position=:lt,))
+ax = Axis(f[1, 1])
+scatter!(ax, rand(10), label="Points A")
+scatter!(ax, rand(10), label="Points B")
+f
+```
+
+When preparing a figure for display, Makie creates the legend once the current
+axis contains a labeled plot. An existing legend updates as you add labeled
+plots to that axis.
+
+The figure uses `position` to place the legend. Pass a symbol such as `:lt`
+for an overlay or `[1, 2]` for a grid cell. Overlay positions use `l`, `c`,
+or `r` for horizontal alignment and `b`, `c`, or `t` for vertical alignment.
+For example, `:ct` centers the overlay along the top edge.
+
+The remaining options are passed to [`Legend`](@ref). For overlays, `margin`
+sets the extra space on the left, right, bottom, and top. Use layout padding
+for a legend in a grid cell.
+
+### Automatic Colorbar
+
+Enable automatic colorbar creation with the `colorbar` keyword:
+
+```@figure
+# Grid position colorbar - best for heatmaps
+f, ax, pl = heatmap(rand(20, 20);
+    figure=(;
+        colorbar=(
+            position=[1, 2],
+            label="Values",
+        ),
+    )
+)
+```
+
+```@figure
+# Overlay colorbar - works well with 3D plots
+f, ax, pl = surface(0:0.5:10, 0:0.5:10, (x, y) -> sin(x) * cos(y);
+    figure=(;
+        colorbar=(
+            position=:rt,
+            label="Values",
+        ),
+    ),
+    axis=(; type=Axis3)
+)
+```
+
+The figure uses `position` to place the colorbar. It accepts the same overlay
+symbols as the legend and defaults to grid cell `[1, 2]`. The remaining
+options are passed to [`Colorbar`](@ref). Use `margin` for overlays and layout
+padding for colorbars in grid cells.
+
+### Theme Integration
+
+Setting `legend` or `colorbar` to `true` or to an options tuple in the `Figure`
+theme enables automatic creation for figures that use that theme. Pass
+`legend = false` or `colorbar = false` to disable it for an individual figure.
+
+```julia
+set_theme!(Figure=(;
+    legend=(position=:lt,),
+    colorbar=(position=[1, 2],),
+))
+
+scatter(rand(10), label="Auto legend", color=1:10)
+```
+
+## Hover Bar
+
+The `gui` option enables a hover bar that appears at the top of the figure with buttons for common actions:
+
+- **Save**: Opens a file dialog to save the figure
+- **Copy**: Copies the figure to the system clipboard
+- **Reset**: Resets axis limits to automatic values
+
+```@figure
+f = Figure(; gui=true)
+w, h = widths(viewport(f.scene)[]) # hide
+events(f).mouseposition[] = (0.5w, h - 50) # hide
+f # hide
+```
+
+Customize the hover bar appearance:
+
+```@figure
+f = Figure(;
+    gui=(
+        box = (color = (:gray90, 0.95),),
+        height = 45,
+        button = (buttoncolor = RGBf(0.2, 0.4, 0.6),),
+    ),
+)
+w, h = widths(viewport(f.scene)[]) # hide
+events(f).mouseposition[] = (0.5w, h - 50) # hide
+f # hide
+```
+
+Enable globally via theme:
+
+```julia
+set_theme!(Figure=(; gui=true))
+```
+
+
+
 ## Retrieving Objects From A Figure
 
 Sometimes users are surprised that indexing into a figure does not retrieve the object placed at that position.
@@ -199,11 +315,10 @@ for (; title, px_per_units, sizes) in sets
             hidedecorations!(ax)
             _f
         end; px_per_unit = ppu)
-        bm = rotr90(bitmap)
-        npix = Base.size(bm, 1)
+        npix = Base.size(bitmap, 1)
         interval = (1, npix) .- (npix+1)/2
 
-        ax, im = image(f[1, i], interval, interval, bm, interpolate = false, axis = (; autolimitaspect = 1))
+        ax, im = image(f[1, i], interval, interval, bitmap, interpolate = false, axis = (; autolimitaspect = 1))
 
         px_title = rich("px_per_unit = $ppu", color = allequal(px_per_units) ? :gray60 : :black)
         size_title = rich("size = ($size, $size)", color = allequal(sizes) ? :gray60 : :black)
@@ -213,10 +328,10 @@ for (; title, px_per_units, sizes) in sets
         hidedecorations!(ax)
         hidespines!(ax)
         ax.xlabelvisible = true
-        ax.xlabel = "$(join(Base.size(bm), " x ")) px"
+        ax.xlabel = "$(join(Base.size(bitmap), " x ")) px"
         ax.xlabelfont = :italic
 
-        ax2, im2 = image(f[2, i], rotr90(bitmap), interpolate = false, axis = (; autolimitaspect = 1, backgroundcolor = "#f5f2eb"))
+        ax2, im2 = image(f[2, i], bitmap, interpolate = false, axis = (; autolimitaspect = 1, backgroundcolor = "#f5f2eb"))
         ax2.xautolimitmargin = (0.1, 0.1)
         ax2.yautolimitmargin = (0.1, 0.1)
         hidedecorations!(ax2)
