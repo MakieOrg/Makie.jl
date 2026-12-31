@@ -24,7 +24,7 @@ end
 @testset "Float64 normals #5797" begin
     m = normal_mesh(Sphere(Point3f(0), 1.0f0), normaltype = Vec3d)
     f, a, p = mesh(m)
-    @assert eltype(p.normals[]) === Vec3d
+    @assert eltype(m.normal) === Vec3d
     colorbuffer(f) # should not error
 end
 
