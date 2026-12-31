@@ -342,6 +342,13 @@ end
 to_cairo_linestyle(::Nothing, ::Any) = nothing
 to_cairo_linestyle(ls::Linestyle, lw::Any) = to_cairo_linestyle(ls.value, lw)
 to_cairo_linestyle(::AbstractVector, ::AbstractArray) = nothing
+function to_cairo_dash_pattern(pattern)
+    # Cairo invalidates the context if every dash length is zero. Individual
+    # zero-length entries are valid and meaningful, since they preserve the
+    # on/off phase when dash segments merge or the pattern wraps around.
+    return all(iszero, pattern) ? Float64[] : pattern
+end
+
 function to_cairo_linestyle(linestyle::AbstractVector, linewidth::Real)
     # There is a discrepancy between Makie and Cairo when it comes to linestyles.
     # For Makie, the linestyle array is cumulative, and defines the "absolute"
@@ -351,7 +358,7 @@ function to_cairo_linestyle(linestyle::AbstractVector, linewidth::Real)
     # "relative" ones.
     pattern = diff(Float64.(linestyle)) .* linewidth
     isodd(length(pattern)) && push!(pattern, 0)
-    return pattern
+    return to_cairo_dash_pattern(pattern)
 end
 
 ########################################
