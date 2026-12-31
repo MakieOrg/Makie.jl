@@ -936,7 +936,7 @@ function register_mesh_decomposition!(attr)
     map!(attr, :mesh, [:positions, :faces, :normals, :texturecoordinates]) do merged
         pos = coordinates(merged)
         faces = decompose(GLTriangleFace, merged)
-        normies = normals(merged)
+        normies = decompose_normals(Vec3f, merged)
         texturecoords = texturecoordinates(merged)
         return (pos, faces, normies, texturecoords)
     end
@@ -1043,7 +1043,7 @@ function calculated_attributes!(::Type{MeshScatter}, plot::Plot)
     register_pattern_uv_transform!(attr)
     map!(attr, :marker, [:vertex_position, :faces, :normal, :uv]) do mesh
         faces = decompose(GLTriangleFace, mesh)
-        normals = decompose_normals(mesh)
+        normals = decompose_normals(Vec3f, mesh)
         texturecoordinates = decompose_uv(mesh)
         positions = decompose(Point3f, mesh)
         return (positions, faces, normals, texturecoordinates)
