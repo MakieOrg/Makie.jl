@@ -8,7 +8,7 @@ uniform mat4 projection, view;
 void main()
 {
     frag_vert = position;
-    vec4 world_vert = model * vec4(position, 1);
+    vec4 world_vert = uniform_model * vec4(position, 1);
     gl_Position = projection * view * world_vert;
     gl_Position.z = 0.0;
 }
