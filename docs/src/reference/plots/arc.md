@@ -11,7 +11,7 @@ arc(Point2f(0), 1, -π, π)
 ```
 
 ```@figure
-f = Figure() 
+f = Figure()
 Axis(f[1, 1])
 
 for i in 1:10

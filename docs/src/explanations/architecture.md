@@ -16,14 +16,14 @@ This structure forms a tree which is also called the "scene graph".
 digraph {
     rankdir=TB;
     edge [dir=none];
-    
+
     R [label="Root scene\nSize: 600x450\nOffset: 0, 0\n5 Plots"];
     S1 [label="Child scene\nSize: 600x450\nOffset: 0, 0\n2 Plots"];
     S2 [label="Child scene\nSize: 350x300\nOffset: 100, 150\n0 Plots"];
     S3 [label="Child Scene\nSize: 600x450\nOffset: 0, 0\n17 Plots"];
     S4 [label="Child Scene\nSize: 350x300\nOffset: 0, 0\n22 Plots"];
     S5 [label="Child Scene\nSize: 100x200\nOffset: 50, 25\n3 Plots"];
-    
+
     R -> S1;
     R -> S2;
     S1 -> S3;
@@ -38,7 +38,7 @@ A given Makie backend can `display` or render a `Scene` by attaching it to a `[M
 
 ## [Plots](@id architecture_plots)
 
-`Plot` objects fall into two categories, primitive or non-primitive. Primitive plots are what the backends can render. Makie has a couple of primitive plot types, for example `Scatter`, `Lines`, `Text`, `Image` or `Mesh`. 
+`Plot` objects fall into two categories, primitive or non-primitive. Primitive plots are what the backends can render. Makie has a couple of primitive plot types, for example `Scatter`, `Lines`, `Text`, `Image` or `Mesh`.
 
 Examples for non-primitives in Makie include `ScatterLines`, a combination of `Scatter` and `Lines` or `Poly`, a combination of `Lines` and `Mesh`. The non-primitives are also sometimes called "recipes", especially because the main interface to declare them is the `@recipe` macro.
 
@@ -52,24 +52,24 @@ Here's an example of the hierarchical structure of the `BoxPlot` recipe which co
 digraph {
     rankdir=LR;
     edge [dir=none];
-    
+
     subgraph cluster_boxplot {
         label="BoxPlot";
         style=filled;
         fillcolor="#fcfcfcff";
-        
+
         subgraph cluster_crossbar {
             label="CrossBar (the 'box' part)";
-            
+
             subgraph cluster_poly {
                 label="Poly (filled rectangle with optional notches)";
-                
+
                 Lines [label="Lines (stroked outline)"];
                 Mesh [label="Mesh (filled area)"];
             }
             L1 [label="LineSegments (Median line)"];
         }
-        
+
         Scatter [label="Scatter (outliers)"];
         L2 [label="LineSegments\n(whiskers and quartile lines)"];
     }
@@ -111,23 +111,23 @@ digraph {
         GridLayout;
         Scene [label="Root Scene"];
     }
-    
+
     subgraph cluster_axis {
         label="Axis";
         style=filled;
         fillcolor="#fcfcfcff";
-        
+
         GridContent [label="GridContent\n(gets Axis position from layout)"];
         BS [label="Scene (blockscene)"];
         AD [label="Plots (Axis decorations)"];
         AS [label="Scene (Axis canvas)"];
         AP [label="Plots (1 Scatter)"];
-        
+
         BS -> AD;
         BS -> AS;
         AS -> AP;
     }
-    
+
     GridLayout -> GridContent;
     Scene -> BS;
 }
@@ -160,23 +160,23 @@ digraph {
         GridLayout;
         Scene [label="Root Scene"];
     }
-    
+
     subgraph cluster_axis {
         label="Axis";
         style=filled;
         fillcolor="#fcfcfcff";
-        
+
         GridContent [label="GridContent\n(unconnected)", style=dashed];
         BS [label="Scene (blockscene)"];
         AD [label="Plots (Axis decorations)"];
         AS [label="Scene (Axis canvas)"];
         AP [label="Plots (1 Scatter)"];
-        
+
         BS -> AD;
         BS -> AS;
         AS -> AP;
     }
-    
+
     GridLayout -> GridContent [style=invis];
     Scene -> BS;
 }

@@ -36,7 +36,7 @@ Geographic plotting utilities including projections.
 
 ## [SwarmMakie.jl](https://github.com/MakieOrg/SwarmMakie.jl)
 
-Beeswarm plots for Makie.jl! 
+Beeswarm plots for Makie.jl!
 
 ```@raw html
 <img src="./assets/beeswarm_example.png" style="max-height: 30vh;">

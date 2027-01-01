@@ -20,8 +20,8 @@ module GraphvizDocsHelpers
             write(dot_file, g.dot_code)
 
             # Run Graphviz to generate SVG with styling options
-            run(`$(Graphviz_jll.dot()) 
-                -Tsvg 
+            run(`$(Graphviz_jll.dot())
+                -Tsvg
                 -Gfontname="system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif"
                 -Gfontsize=11
                 -Gbgcolor=transparent
@@ -35,7 +35,7 @@ module GraphvizDocsHelpers
                 -Ecolor="#5b5b5bff"
                 -Efontname="system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif"
                 -Efontsize=10
-                -o $svg_file 
+                -o $svg_file
                 $dot_file`)
 
             # Read and write the generated SVG content directly to io

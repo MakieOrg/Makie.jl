@@ -22,7 +22,7 @@ bracket!(2.3, sin(2.3), 4.0, sin(4.0),
     text = "Falling", offset = 10, orientation = :up, color = :purple, textcolor = :purple)
 
 bracket!(Point(5.5, sin(5.5)), Point(7.0, sin(7.0)),
-    text = "Rising", offset = 10, orientation = :down, color = :orange, textcolor = :orange, 
+    text = "Rising", offset = 10, orientation = :down, color = :orange, textcolor = :orange,
     fontsize = 30, textoffset = 30, width = 50)
 f
 ```
