@@ -80,6 +80,8 @@ chance), which is what a list selects on.
         selectionwidth = 2
         "Corner radius of the card and its header."
         cornerradius = 6
+        "The `BoxShadow` around the card, or `nothing`."
+        shadow = nothing
         "Height of the header bar in pixels."
         headerheight = 26
         "Color of the title text."
@@ -240,6 +242,10 @@ function initialize_block!(card::Card)
         return pts
     end
 
+    shadowplot!(
+        blockscene, card.cardrect; card.shadow, card.cornerradius, card.visible,
+        inspectable = false
+    )
     poly!(
         blockscene, card.cardpoly; color = card.backgroundcolor, strokecolor = card.strokecolor,
         strokewidth = card.strokewidth, visible = card.visible
