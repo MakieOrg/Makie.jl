@@ -419,7 +419,7 @@ function add_mouse_controls!(scene, cam::Camera3D)
                 dragging[] = (true, false)
                 return Consume(true)
             end
-            # drag stop & repostion
+            # drag stop & reposition
         elseif event.action == Mouse.release
             consume = false
 

@@ -247,7 +247,7 @@ scatter(1:10, marker = batsymbol, markersize = 50, color = :black)
 
 ### Polygon markers
 
-One can also use `GeometryBasics.Polgyon` as a marker.
+One can also use `GeometryBasics.Polygon` as a marker.
 A polygon always needs one vector of points which forms the outline.
 It can also take an optional vector of vectors of points, each of which forms a hole in the outlined shape.
 

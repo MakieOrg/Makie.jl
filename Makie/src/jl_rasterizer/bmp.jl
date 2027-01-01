@@ -22,7 +22,7 @@ function writebmp(io, img)
     write(io, UInt16(24)) # number color planes
     write(io, UInt32(0)) # compression is none
     write(io, UInt32(0)) # image bits size
-    write(io, Int32(0)) # horz resoluition in pixel / m
+    write(io, Int32(0)) # horz resolution in pixel / m
     write(io, Int32(0)) # vert resolutions (0x03C3 = 96 dpi, 0x0B13 = 72 dpi)
     write(io, Int32(0)) # colors in palette
     write(io, Int32(0)) # important colors

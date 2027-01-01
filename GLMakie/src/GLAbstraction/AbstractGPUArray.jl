@@ -109,9 +109,9 @@ setindex!(v::GPUVector{T}, value::T, index::Int) where {T} = v.buffer[index] = v
 setindex!(v::GPUVector{T}, value::T, index::UnitRange) where {T} = v.buffer[index] = value
 
 
-function grow_dimensions(real_length::Int, _size::Int, additonal_size::Int, growfactor::Real = 1.5)
+function grow_dimensions(real_length::Int, _size::Int, additional_size::Int, growfactor::Real = 1.5)
     new_dim = round(Int, real_length * growfactor)
-    return max(new_dim, additonal_size + _size)
+    return max(new_dim, additional_size + _size)
 end
 function Base.push!(v::GPUVector{T}, x::AbstractVector{T}) where {T}
     lv, lx = length(v), length(x)

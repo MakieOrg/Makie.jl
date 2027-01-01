@@ -13,7 +13,7 @@ function plot!(plot::Wireframe{<:Tuple{<:Any, <:Any, <:AbstractMatrix}})
     map!(plot, [:converted_1, :converted_2, :converted_3], :points_faces) do x, y, z
         M, N = size(z)
         points = vec(Point3f.(xvector(x, M), yvector(y, N), z))
-        # Connect the vetices with faces, as one would use for a 2D Rectangle
+        # Connect the vertices with faces, as one would use for a 2D Rectangle
         # grid with M,N grid points
         faces = decompose(LineFace{GLIndex}, Tessellation(Rect2(0, 0, 1, 1), (M, N)))
         connect(points, faces)

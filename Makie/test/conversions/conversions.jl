@@ -94,8 +94,8 @@ end
     @test p2[1][1:4] == pts
     @test p2[1][6:9] == pts1
 
-    mls_emtpy = MultiLineString([LineString(pts_empty)])
-    p_empty = convert_arguments(Makie.PointBased(), mls_emtpy)
+    mls_empty = MultiLineString([LineString(pts_empty)])
+    p_empty = convert_arguments(Makie.PointBased(), mls_empty)
     @test p_empty[1] == pts_empty
 
     pol_e = Polygon(ls)
@@ -107,8 +107,8 @@ end
     @test p3[1][1:4] == pts
     @test p3[1][6:9] == pts1
 
-    pol_emtpy = Polygon(pts_empty)
-    p_empty = convert_arguments(Makie.PointBased(), pol_emtpy)
+    pol_empty = Polygon(pts_empty)
+    p_empty = convert_arguments(Makie.PointBased(), pol_empty)
     @test p_empty[1] == pts_empty
 
     pts2 = Point{2, Int}[(5, 1), (3, 3), (4, 8), (1, 2), (5, 1)]
@@ -127,8 +127,8 @@ end
     @test p4[1][17:20] == pts3
     @test p4[1][22:end] == pts4
 
-    mpol_emtpy = MultiPolygon(typeof(pol_emtpy)[])
-    p_empty = convert_arguments(Makie.PointBased(), mpol_emtpy)
+    mpol_empty = MultiPolygon(typeof(pol_empty)[])
+    p_empty = convert_arguments(Makie.PointBased(), mpol_empty)
     @test p_empty[1] == pts_empty
 end
 

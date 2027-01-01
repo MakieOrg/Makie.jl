@@ -92,7 +92,7 @@ function clip_line_points(clip_points, colors, linewidths, is_lines_plot, clip_p
     per_point_linewidths = is_lines_plot && (linewidths isa AbstractArray)
 
     clip_planes = map(clip_planesv4f) do plane
-        # TODO, just not unwrap planes immediately in backend-functinality?
+        # TODO, just not unwrap planes immediately in backend-functionality?
         return Plane3f(plane[Vec(1, 2, 3)], plane[4])
     end
 

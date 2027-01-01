@@ -500,9 +500,9 @@ function default_texturetype(ndim::Integer)
 end
 
 
-map_texture_paramers(s::NTuple{N, Symbol}) where {N} = map(map_texture_paramers, s)
+map_texture_parameters(s::NTuple{N, Symbol}) where {N} = map(map_texture_parameters, s)
 
-function map_texture_paramers(s::Symbol)
+function map_texture_parameters(s::Symbol)
 
     s === :clamp_to_edge && return GL_CLAMP_TO_EDGE
     s === :mirrored_repeat && return GL_MIRRORED_REPEAT
@@ -549,7 +549,7 @@ const GL_TEXTURE_MAX_ANISOTROPY_EXT = GLenum(0x84FE)
 
 function set_parameters(t::Texture{T, N}, params::TextureParameters = t.parameters) where {T, N}
     fnames = (:minfilter, :magfilter, :repeat)
-    data = Dict([(name, map_texture_paramers(getfield(params, name))) for name in fnames])
+    data = Dict([(name, map_texture_parameters(getfield(params, name))) for name in fnames])
     result = Tuple{GLenum, Any}[]
     push!(result, (GL_TEXTURE_MIN_FILTER, data[:minfilter]))
     push!(result, (GL_TEXTURE_MAG_FILTER, data[:magfilter]))
