@@ -1082,6 +1082,8 @@ end
         linestyle = nothing
         "The radius of the rounded corner. One number is for all four corners, four numbers for going clockwise from top-right."
         cornerradius = 0.0
+        "The `BoxShadow` around the rectangle, or `nothing`."
+        shadow = nothing
         "The width setting of the rectangle."
         width = nothing
         "The height setting of the rectangle."
@@ -1404,6 +1406,7 @@ menu4 = Menu(fig[1, 1], options = ["sin", "sinh", "cos", "cosh"],
 """
 @Block Menu begin
     menuscene::Scene
+    shadowscene::Scene
     # Value of the selected option, the output to listen to for menu interaction. A plain
     # Observable, not an attribute: it carries the user's option values, and an attribute
     # would hand listeners deep copies of them (and fail for values like a `Module`).
@@ -1453,6 +1456,8 @@ menu4 = Menu(fig[1, 1], options = ["sin", "sinh", "cos", "cosh"],
         search_placeholder = "Search..."
         "Predicate `(query::String, label::String) -> Bool` deciding whether an option matches the search. Used only when `searchable = true`."
         filter = (q, s) -> occursin(lowercase(q), lowercase(s))
+        "The `BoxShadow` around the list of the open menu, or `nothing`."
+        shadow = BoxShadow()
 
         textsize = @inherit textsize 16
         "`textsize` has been renamed to `fontsize` in Makie v0.19. Please change all occurrences of `textsize` to `fontsize` or revert back to an earlier version."
@@ -2851,6 +2856,8 @@ While the modal is open, its overlay blocks pointer input to sibling scenes.
         cornerradius = 8
         "Number of vertices used per rounded corner."
         cornersegments = 10
+        "The `BoxShadow` around the modal body, or `nothing`."
+        shadow = BoxShadow()
         "Font size of the title."
         titlesize = 16.0f0
         "Font of the title."

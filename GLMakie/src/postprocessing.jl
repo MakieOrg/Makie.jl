@@ -373,6 +373,16 @@ function construct(::Val{Symbol("OIT Render")}, screen, inputs, parent)
     )
 end
 
+function without_objectid(f)
+    glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
+    try
+        f()
+    finally
+        glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+    end
+    return
+end
+
 function contains_robj_variant(glscene, name::Symbol)
     return any(robj -> haskey(robj.variants, name), glscene.renderobjects)
 end
@@ -403,7 +413,11 @@ function run_stage(screen, framebuffer, glscene, stage::RenderPlots, parent)
             is_oit && (elem[:oit_scale] = oit_scale)
 
             stage.prerender(elem[:overdraw]::UInt8)
-            render(elem, instructions)
+            if elem.pickable
+                render(elem, instructions)
+            else
+                without_objectid(() -> render(elem, instructions))
+            end
         end
     catch e
         @error "Error while rendering!" exception = e

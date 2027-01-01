@@ -25281,9 +25281,11 @@ function set_picking_uniforms(scene, last_id, picking, picked_plots, plots, id_t
             uniforms.object_id.value = last_id + index;
             uniforms.picking.value = true;
             material.blending = mod.NoBlending;
+            material.colorWrite = plot.plot_object.plot_data.pickable;
         } else {
             uniforms.picking.value = false;
             material.blending = mod.NormalBlending;
+            material.colorWrite = true;
             const id = uniforms.object_id.value;
             if (id in picked_plots) {
                 picked_plots[id].forEach((index)=>{

@@ -57,5 +57,18 @@ function attribute_examples(::Type{Box})
                 """
             ),
         ],
+        :shadow => [
+            Example(
+                code = """
+                fig = Figure(backgroundcolor = :gray95)
+                style = (color = :white, strokevisible = false, cornerradius = 10)
+                Box(fig[1, 1]; style..., shadow = BoxShadow())
+                Box(fig[1, 2]; style..., shadow = BoxShadow(blur = 40, color = (:black, 0.6)))
+                Box(fig[1, 3]; style..., shadow = BoxShadow(offset = (8, -8), blur = 4, color = :orange))
+                colgap!(fig.layout, 40)
+                fig
+                """
+            ),
+        ],
     )
 end

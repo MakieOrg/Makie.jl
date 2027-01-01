@@ -6,6 +6,7 @@ using GridLayoutBase: GridSubposition
 include("blocks.jl")
 include("geometrybasics_extension.jl")
 include("mousestatemachine.jl")
+include("shadow.jl")
 include("types.jl")
 include("helpers.jl")
 include("defaultattributes.jl")
@@ -48,6 +49,7 @@ include("docs/polaraxis.jl")
 
 export @Block, Block
 export axislegend, axiscolorbar
+export BoxShadow
 export open!, close!, replace_content!, refresh_contentsize!, scroll_to!
 export card_accessory, filter_cards!
 export Between, OneOf, FilePath, convert_form_input
