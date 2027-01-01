@@ -346,6 +346,8 @@ Takes one or two ClosedIntervals `x` and `y` and converts them to closed ranges
 with size(z, 1/2).
 """
 function convert_arguments(P::GridBased, x::RangeLike, y::RangeLike, z::AbstractMatrix{<:Union{Real, Colorant}})
+    # Vectors of units, dates etc. need a dim conversion first
+    any(v -> v isa AbstractVector && !(v isa RealVector), (x, y)) && return (x, y, z)
     return convert_arguments(P, to_linspace(x, size(z, 1)), to_linspace(y, size(z, 2)), z)
 end
 

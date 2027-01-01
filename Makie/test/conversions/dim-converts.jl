@@ -128,3 +128,18 @@ end
     obs.val = [1, 1] # Integers are not convertible to Irrational, so if the type was "solidified" here, there should be a conversion error
     @test_nowarn notify(obs)
 end
+
+@testset "grids with units on some arguments" begin
+    zs = rand(10, 5)
+    for plotfunc in (heatmap, contourf, surface)
+        expected = plotfunc(1:10, 1:5, zs).plot
+        for (x, y) in (((1:10)u"m", 1:5), (1:10, (1:5)u"m"), ((1:10)u"m", (1:5)u"s"), (collect(1.0:10)u"m", 0 .. 6))
+            y isa AbstractVector || plotfunc === heatmap || continue
+            pl = plotfunc(x, y, zs).plot
+            @test pl.converted[][1] ≈ expected.converted[][1]
+            @test pl.converted[][3] == expected.converted[][3]
+        end
+    end
+    ax = heatmap(Date(2026) .+ Day.(1:10), 1:5, zs).axis
+    @test ax.dim1_conversion[] isa Makie.DateTimeConversion
+end
