@@ -1624,44 +1624,94 @@ closable). The active tab is the scalar `active` attribute.
 end
 
 
+"""
+    TableSelection(rows, columns)
+
+A selected region of a `Table`. `rows` and `columns` are ranges of indices into the data, or `:` for all of them.
+An index `i` is stored as the range `i:i`.
+"""
+struct TableSelection
+    rows::Union{Colon, UnitRange{Int}}
+    columns::Union{Colon, UnitRange{Int}}
+    TableSelection(rows, columns) = new(selection_indices(rows), selection_indices(columns))
+end
+
+selection_indices(::Colon) = Colon()
+selection_indices(index::Integer) = Int(index):Int(index)
+selection_indices(indices::AbstractUnitRange) = UnitRange{Int}(indices)
+
+table_selections(::Nothing) = TableSelection[]
+table_selections(row::Integer) = [TableSelection(row, :)]
+table_selections(region::Tuple{Any, Any}) = [TableSelection(region...)]
+table_selections(region::TableSelection) = [region]
+table_selections(regions::AbstractVector) = TableSelection[only(table_selections(region)) for region in regions]
+
+convert_for_attribute(::Type{Vector{TableSelection}}, x) = table_selections(x)
+convert_for_attribute(::Type{Dict{Symbol, RGBAf}}, @nospecialize(x)) = color_dict(x)
+
 table_style_attributes() = @DocumentedAttributes begin
-    "Font of the header and cell text."
+    "Font of the cell texts."
     font = :regular
     "Font collection used to resolve symbolic fonts."
     fonts = @inherit :fonts
-    "Header appearance and geometry."
+    "Font size of the cell texts."
+    fontsize = @inherit(:fontsize, 14.0f0)
+    """
+    Alignment of the columns, `:left`, `:center` or `:right`. Can also be a vector with one value per column
+    or a function that gets the values of a column and returns its alignment. `automatic`, also as an element of the
+    vector or returned from the function, aligns columns of numbers to the right and others to the left.
+    """
+    align = automatic
+    "Padding inside cells and header cells as (left, right, bottom, top)."
+    padding = (8, 8, 4, 4)
+    """
+    Turns a value into the displayed text. A function that gets a [`TableContent`](@ref) and returns a string
+    or any other value, which is converted with `string`. Sorting uses the original values.
+    """
+    format = nothing
+    """
+    Significant digits to which floating point numbers are rounded for display, or `nothing` to show them in full.
+    Digits before the decimal point are always kept. Also applies to numbers returned by `format`.
+    """
+    round_digits = 3
+    """
+    Colors by name, on top of the theme's `colors`. Setting `accent`, `background` or `text` also changes the colors
+    derived from them, and each part of the table has its own color that defaults to one of the theme's:
+
+    - `cell`, `cell_text`: background and text of data cells (`background`, `text`)
+    - `stripe`: every other row (`surface_subtle`)
+    - `hover`: the hovered row or cell (`accent_subtle`)
+    - `selected`, `selected_text`: selected cells (`accent`, `text_on_accent`)
+    - `header`, `header_text`: the header (`surface`, `text`)
+    - `grid`: grid lines (`border`)
+    - `scrollbar`, `scrollbar_active`: the scrollbar thumb, also when hovered or dragged (transparent `text`)
+
+    The texts on `selected` and `header` turn black or white to stay readable if only the background is set.
+    All other names are free to use in `style` functions.
+    """
+    colors::Dict{Symbol, RGBAf} = (;)
+    """
+    The look of data cells as a list of layers. Each layer is a function `(style, cell) -> new_style` that gets the
+    [`TableCell`](@ref) and the [`TableCellStyle`](@ref) so far. It returns `TableCellStyle(style; color = :red)`, for
+    example, or `style` for no change. Layers apply in order, so later ones see and override the changes of earlier
+    ones. The built-in layers are `:stripes`, `:hover` and `:selected`. A single function `f` is short for
+    `[:stripes, f, :hover, :selected]`, and `nothing` removes all layers.
+    """
+    style = [:stripes, :hover, :selected]
+    "Function or list of functions like in `style`, but for header cells. The functions get a [`TableHeaderCell`](@ref)."
+    header_style = nothing
+    "What differs between the header and the cells. Use `header_style` to style single header cells."
     header = @attributes begin
-        "Background color of the header."
-        color = RGBf(0.2, 0.2, 0.2)
-        "Text color of the header."
-        textcolor = :white
-        "Font size of the header."
-        fontsize = 14.0f0
-        "Height of the header in pixels."
-        height = 30.0
+        "Font of the header. `automatic` uses the `font` of the cells."
+        font = :bold
+        "Font size of the header. `automatic` uses the `fontsize` of the cells."
+        fontsize = automatic
+        "Alignment of the header texts, in the same forms as the table's `align`. `automatic` uses the alignment of the column."
+        align = automatic
+        "Height of the header in pixels. `automatic` fits the font size and is a bit higher than an automatic row."
+        height = automatic
         "Whether to show the sort direction indicator."
         show_sort_indicator = true
-    end
-    "Data cell appearance and geometry."
-    cell = @attributes begin
-        "A background color or matrix of per-cell colors. `automatic` alternates row colors."
-        color = automatic
-        "Background color of even rows."
-        color_even = RGBf(0.98, 0.98, 0.98)
-        "Background color of odd rows."
-        color_odd = RGBf(0.94, 0.94, 0.94)
-        "Background color of the hovered row."
-        color_hover = @inherit((:colors, :accent_subtle))
-        "Background color of the selected row."
-        color_selected = @inherit((:colors, :accent))
-        "A text color or matrix of per-cell text colors."
-        textcolor = :black
-        "Font size of data cell text."
-        fontsize = 12.0f0
-        "Default row height in pixels."
-        height = 25.0
-        "Padding inside cells as (left, right, bottom, top)."
-        padding = (8, 8, 4, 4)
     end
     "Scrollbar, shown at the right edge of the rows when they do not all fit."
     scrollbar = @attributes begin
@@ -1669,17 +1719,11 @@ table_style_attributes() = @DocumentedAttributes begin
         visible = true
         "Thickness of the scrollbar in pixels."
         size = 6.0
-        "Color of the scrollbar thumb (the draggable handle)."
-        color = RGBAf(0, 0, 0, 0.3)
-        "Color of the scrollbar thumb when hovered or dragged."
-        color_active = RGBAf(0, 0, 0, 0.5)
     end
     "Grid line styling."
     grid = @attributes begin
         "Whether to show grid lines."
         visible = true
-        "Color of grid lines."
-        color = RGBf(0.8, 0.8, 0.8)
         "Width of grid lines."
         linewidth = 1.0
         "Whether to show vertical grid lines."
@@ -1703,8 +1747,8 @@ data = (name = ["Alice", "Bob", "Charlie"], age = [25, 30, 35], city = ["NYC", "
 t = Table(fig[1,1]; data = data)
 
 # Listen to selection changes
-on(t.selection) do sel
-    println("Selected: ", sel)
+on(t.selected) do items
+    println("Selected: ", items)
 end
 ```
 
@@ -1713,6 +1757,8 @@ end
 @Block Table begin
     # The `TablePlot` that draws the cells and holds their geometry.
     plot::Plot
+    # Clips the row texts and the scrollbar to the area below the header.
+    rowscene::Scene
     row_click::Observable{Union{Nothing, NamedTuple}}
     row_doubleclick::Observable{Union{Nothing, NamedTuple}}
     cell_click::Observable{Union{Nothing, NamedTuple}}
@@ -1725,23 +1771,31 @@ end
         "The width setting of the table."
         width = nothing
 
-        "The tabular data to display. Can be a NamedTuple or Dict{Symbol, Any} where each value is a column vector."
+        "The tabular data to display. Can be any table that supports the Tables.jl interface, for example a `NamedTuple` of vectors, a vector of `NamedTuple`s or a `DataFrame`."
         data = (a = [1, 2, 3], b = ["x", "y", "z"])
         "Header texts, one per column in the data's order. If `automatic`, uses the data's keys."
         column_names = automatic
-        "Column widths. Can be `:auto` (equal widths), `:fit` (the widest text of the column, over all rows), a number (all same width), or a vector of widths."
-        column_widths = :auto
-        "Row heights. Can be `automatic` (uniform using `cell.height`), a number, or a vector of heights per row."
+        "Column widths. Can be `automatic` (equal widths that fill the table), `:fit` (the widest text of the column, over all rows), a number (all same width), or a vector of widths."
+        column_widths = automatic
+        "Row heights. Can be `automatic` (fits `fontsize` and `padding`), a number, or a vector with the height of each row in the data."
         row_heights = automatic
 
-        "Index of the currently selected row. 0 means no selection."
-        i_selected = 0
-        "The data of the currently selected row as a NamedTuple. Use this attribute to observe selection changes."
-        selection = nothing
-        "Selected cell as (row, col) tuple. (0, 0) means no cell selection."
-        i_selected_cell = (0, 0)
-        "The data of the currently selected cell. Use this attribute to observe cell selection changes."
-        cell_selection = nothing
+        """
+        What a click on a cell does:
+
+        - `:none`: nothing
+        - `:row`, `:cell`: selects the row or cell, or deselects it if it was selected
+        - `:multirow`, `:multicell`: like `:row` and `:cell`, but Ctrl or Cmd adds and removes single rows or cells.
+          With `:multirow`, Shift adds all rows from the last selected one to the clicked one.
+        - a function `(table, cell) -> selection` that gets the `Table` and the clicked [`TableCell`](@ref) and returns
+          the new selection in any form that `selected` accepts, or `nothing` to leave it unchanged.
+        """
+        selection = :row
+        """
+        The selected regions as a vector of [`TableSelection`](@ref). Can be set to a row index, a tuple `(rows, columns)`
+        of indices, ranges or `:`, a `TableSelection`, a vector of these or `nothing`.
+        """
+        selected::Vector{TableSelection} = TableSelection[]
 
         "Index of the column to sort by. 0 means no sorting."
         sort_column = 0
@@ -1752,8 +1806,10 @@ end
 
         "Maximum number of visible rows. If `nothing`, shows all rows; `automatic` shows as many as fit the height of the table's layout cell (set `tellheight = false`, so the cell does not size itself to the rows)."
         max_visible_rows = nothing
-        "Current scroll offset (row index to start displaying from)."
-        scroll_offset = 0
+        "Number of rows scrolled past at the top. Fractions cut off part of a row."
+        scroll_offset::Float64 = 0.0
+        "Whether scrolling moves the table by whole rows, so that none are cut off."
+        snap_to_rows = false
         "Rows scrolled per mouse wheel step. Touchpads scroll by fractions of a step, which add up."
         scroll_speed = 3.0
 

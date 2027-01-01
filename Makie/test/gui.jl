@@ -538,7 +538,7 @@ end
     sorts = NamedTuple[]
     t = Table(
         f[1, 1]; data = (n = [3, 1, 2, 4],), row_heights = [20, 40],
-        max_visible_rows = 2, cell = (color = :red,),
+        max_visible_rows = 2, colors = (stripe = :red,),
     )
     on(click -> push!(clicked, click), t, t.row_click)
     on(click -> push!(cells, click), t, t.cell_click)
@@ -547,11 +547,8 @@ end
     Makie.update_state_before_display!(f)
     p = only(t.blockscene.plots)
     @test p.rect_colors[][2] == Makie.to_color(:red)
-    Makie.update!(t.attributes.cell; color = :blue)
+    t.colors = (stripe = :blue,)
     @test p.rect_colors[][2] == Makie.to_color(:blue)
-    Makie.update!(t.attributes.cell; color = fill(:red, 1, 1), textcolor = fill(:green, 1, 1))
-    @test p.rect_colors[][2:3] == [Makie.to_color(:red), Makie.to_color(p.cell.color_even[])]
-    @test p.text_colors[][2:3] == Makie.to_color.([:green, :black])
     bbox = p.bbox[]
     x = minimum(bbox)[1] + 4
     y = maximum(bbox)[2]
@@ -563,13 +560,13 @@ end
     @test sorts == [(column = 1, direction = :ascending)]
 
     # Moving with the button held must not generate another click.
-    e.mouseposition[] = (x, y - p.header.height[] - 55)
+    e.mouseposition[] = (x, y - p.header_height[] - 55)
     @test isempty(clicked)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
     @test clicked == [(row = 3, data = (n = 2,))]
     @test cells == [(row = 3, column = 1, value = 2)]
-    @test t.selection[] == (n = 2,)
+    @test t.selected[] == [Makie.TableSelection(3, :)]
 
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.right, Mouse.press)
@@ -605,14 +602,14 @@ end
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
     e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
     @test t.scroll_offset[] == 80
-    @test t.i_selected[] == 0
+    @test isempty(t.selected[])
 
     # Touchpad steps add up: ten tenths make one wheel step of three rows.
     e.mouseposition[] = (minimum(p.bbox[])[1] + 10, maximum(p.bbox[])[2] - 60)
     for _ in 1:10
         e.scroll[] = (0.0, 0.1)
     end
-    @test t.scroll_offset[] == 77
+    @test t.scroll_offset[] ≈ 77
 
     scroll_to!(t, 5)
     @test t.scroll_offset[] == 4
@@ -633,7 +630,7 @@ end
     f = Figure(size = (400, 400))
     t = Table(
         f[1, 1]; data = (n = collect(1:100),), max_visible_rows = Makie.automatic,
-        tellheight = false, cell = (; height = 22), header = (; height = 28)
+        tellheight = false, row_heights = 22, header = (; height = 28)
     )
     Makie.update_state_before_display!(f)
     fitting() = floor(Int, (height(t.layoutobservables.suggestedbbox[]) - 28) / 22)
@@ -653,7 +650,7 @@ end
     p = only(t.blockscene.plots)
     bbox = p.bbox[]
     e = events(f)
-    e.mouseposition[] = (minimum(bbox)[1] + 4, maximum(bbox)[2] - p.header.height[] - 4)
+    e.mouseposition[] = (minimum(bbox)[1] + 4, maximum(bbox)[2] - p.header_height[] - 4)
     click_at(time) = begin
         e.tick[] = Makie.Tick(Makie.RegularRenderTick, 0, time, 0.0)
         e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
@@ -681,8 +678,8 @@ end
     @test Makie.get_row_data(p, 2) == (zz = "a much longer text", a = 22, m = 4)
 
     # A column is as wide as its widest text plus the cell padding.
-    pad = p.cell.padding[]
-    longest = Makie.string_boundingboxes(p.plots[2])[7]
+    pad = p.padding[]
+    longest = Makie.string_boundingboxes(t.rowscene.plots[1])[4]
     @test p.col_widths[][1] ≈ widths(longest)[1] + pad[1] + pad[2]
     wide = p.col_widths[][1]
     t.data = (zz = ["a", "b"], a = [1, 22], m = [3, 4])
