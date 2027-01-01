@@ -57,4 +57,4 @@ end
 
 artifact_dir = "./MakieAssets"
 # WARNING: Need to manually set the release to not be the latest release!
-upload_artifact(artifact_dir, "MakieAssets", "asssets-0.1", "./dev/Makie/")
+upload_artifact(artifact_dir, "MakieAssets", "assets-0.1", "./dev/Makie/")

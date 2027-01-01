@@ -134,8 +134,8 @@ function three_display(screen::Screen, session::Session, scene::Scene)
     canvas = DOM.m(
         "canvas";
         tabindex = "0",
-        # Set with/height to have a good inital size - might not match the final size with scaling etc, but this
-        # will be adjusted in JS - this helps with less re-layoting
+        # Set with/height to have a good initial size - might not match the final size with scaling etc, but this
+        # will be adjusted in JS - this helps with less re-layouting
         width = "$(width)px",
         height = "$(height)px",
         style = "display: block",

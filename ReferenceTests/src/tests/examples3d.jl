@@ -158,7 +158,7 @@ end
     )
 end
 
-@reference_test "Wireframe of mesh, GeoemtryPrimitive and Surface" begin
+@reference_test "Wireframe of mesh, GeometryPrimitive and Surface" begin
     f = Figure()
 
     wireframe(f[1, 1], Sphere(Point3f(0), 1.0f0))

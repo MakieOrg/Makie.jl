@@ -91,8 +91,8 @@ Makie.@noconstprop function GLFramebuffer(context, fb_size::NTuple{2, Int})
     require_context(context)
 
     # Create framebuffer
-    frambuffer_id = glGenFramebuffers()
-    glBindFramebuffer(GL_FRAMEBUFFER, frambuffer_id)
+    framebuffer_id = glGenFramebuffers()
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_id)
 
     # Buffers we always need
     # Holds the image that eventually gets displayed
@@ -150,7 +150,7 @@ Makie.@noconstprop function GLFramebuffer(context, fb_size::NTuple{2, Int})
     )
 
     return GLFramebuffer(
-        fb_size_node, frambuffer_id,
+        fb_size_node, framebuffer_id,
         buffer_ids, buffers,
         [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1]
     )::GLFramebuffer

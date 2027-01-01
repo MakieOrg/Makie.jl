@@ -35,7 +35,7 @@ end
 is_log_transform(tf, in_y_direction) = false
 function is_log_transform(tf::Tuple, in_y_direction)
     _logT = Union{typeof(log), typeof(log2), typeof(log10), Base.Fix1{typeof(log), <:Real}}
-    # x-scale log and !(in_y_direction) is equiavlent to y-scale log in_y_direction
+    # x-scale log and !(in_y_direction) is equivalent to y-scale log in_y_direction
     return in_y_direction ? tf[2] isa _logT : tf[1] isa _logT
 end
 

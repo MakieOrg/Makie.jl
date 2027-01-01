@@ -238,7 +238,7 @@ Bonito allows recording a statemap for all widgets that satisfy the following in
 # must be true to be found inside the DOM
 is_widget(x) = true
 # Updating the widget isn't dependent on any other state (only thing supported right now)
-is_independant(x) = true
+is_independent(x) = true
 # The values a widget can iterate
 function value_range end
 # updating the widget with a certain value (usually an observable)

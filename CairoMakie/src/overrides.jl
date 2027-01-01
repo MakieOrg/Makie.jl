@@ -129,7 +129,7 @@ function draw_poly(
 end
 
 ########################################
-### GeometryPrimtive and BezierPath methods
+### GeometryPrimitive and BezierPath methods
 ########################################
 
 draw_poly(scene::Scene, screen::Screen, poly, rect::Rect2) = draw_poly(scene, screen, poly, [rect])

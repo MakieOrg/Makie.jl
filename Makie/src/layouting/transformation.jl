@@ -249,7 +249,7 @@ transform_func_obs(x) = transformation(x).transform_func
 
 """
     apply_transform_and_model(plot, data, output_type = Point3d)
-    apply_transform_and_model(model, transfrom_func, data, output_type = Point3d)
+    apply_transform_and_model(model, transform_func, data, output_type = Point3d)
 
 Applies the transform function and model matrix (i.e. transformations from
 `translate!`, `rotate!` and `scale!`) to the given input.

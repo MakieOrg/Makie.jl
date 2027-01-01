@@ -223,7 +223,7 @@ mutable struct Screen{GLWindow} <: MakieScreen
     end
 end
 
-# The exact size in pixel of the render targert (the actual matrix of pixels)
+# The exact size in pixel of the render target (the actual matrix of pixels)
 framebuffer_size(screen::Screen) = screen.framebuffer.resolution[]
 
 # The size of the window in Makie's own units
