@@ -62,6 +62,9 @@ fig
 When `max_visible_rows` is set, the table becomes scrollable. Rows can be cut off at the top and bottom while scrolling,
 set `snap_to_rows = true` to always move by whole rows.
 
+Only the visible rows are styled and drawn, so set `max_visible_rows` for tables with many rows. `column_widths = :fit`
+measures the texts of all rows, which takes about half a second for 10,000 rows with five columns.
+
 ```@figure
 fig = Figure()
 
