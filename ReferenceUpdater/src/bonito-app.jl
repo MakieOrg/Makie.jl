@@ -795,7 +795,7 @@ end
 const JSHelper = Bonito.ES6Module(normpath(joinpath(@__DIR__, "JSHelper.js")))
 
 """
-    review_content(root_path, backends, score_thresholds; display_threshold=0.05)
+    review_content(root_path, backends, score_thresholds; display_threshold = 0.05)
 
 Static, review-only page content: shows only images that differ (score above
 `display_threshold`) or have an active pin file, with a per-card before/after toggle

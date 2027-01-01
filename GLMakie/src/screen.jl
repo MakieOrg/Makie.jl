@@ -771,7 +771,7 @@ function destroy!(screen::Screen)
 end
 
 """
-    close(screen::Screen; reuse=true)
+    close(screen::Screen; reuse = true)
 
 Closes screen and empties it.
 Doesn't destroy the screen and instead frees it to be reused again, if `reuse=true`.

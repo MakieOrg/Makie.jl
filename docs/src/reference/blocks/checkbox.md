@@ -22,7 +22,7 @@ rowgap!(subgl, 8)
 colgap!(subgl, 8)
 
 ax = Axis(f[1, 1])
-  
+
 Random.seed!(123) # hide
 for cb in [cb1, cb2, cb3]
     lines!(ax, cumsum(randn(1000)), alpha = @lift($(cb.checked) ? 1.0 : 0.1))

@@ -38,7 +38,7 @@ labeltext2 = lift(rs_v.interval) do int
     string(round.(int, digits = 2))
 end
 Label(f[1, 3], labeltext2,
-    tellheight = false, rotation = pi/2)
+    tellheight = false, rotation = pi / 2)
 
 points = rand(Point2f, 300)
 

@@ -47,7 +47,7 @@ function attribute_examples(::Type{Lines})
         ],
         :joinstyle => [
             Example(
-                code = """                    
+                code = """
                 fig = Figure()
                 ax = Axis(fig[1, 1], yautolimitmargin = (0.05, 0.15))
                 hidedecorations!(ax)

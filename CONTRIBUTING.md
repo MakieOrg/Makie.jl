@@ -2,7 +2,7 @@
 
 ## Issues
 
-Issues should be used to report bugs, regressions, missing documentation or other things we can act on. 
+Issues should be used to report bugs, regressions, missing documentation or other things we can act on.
 For questions, feature requests, planning and other open ended posts, please use [Discussions](https://github.com/MakieOrg/Makie.jl/discussions).
 
 Before filing an issue please

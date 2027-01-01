@@ -20,7 +20,7 @@ By default `Transformation` objects are inherited from scene/plot to scene/plot.
 using Makie
 
 double(x) = 2 * x
-t = Transformation(double, translation = Vec3f(1,2,3))
+t = Transformation(double, translation = Vec3f(1, 2, 3))
 scene = Scene(transformation = t);
 child = Scene(scene);
 display(scene.transformation)

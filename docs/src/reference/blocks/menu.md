@@ -8,7 +8,7 @@ fig = Figure()
 
 menu = Menu(fig, options = ["viridis", "heat", "blues"], default = "blues")
 
-funcs = [sqrt, x->x^2, sin, cos]
+funcs = [sqrt, x -> x^2, sin, cos]
 
 menu2 = Menu(fig,
     options = zip(["Square Root", "Square", "Sine", "Cosine"], funcs),

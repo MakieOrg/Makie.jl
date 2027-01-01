@@ -21,12 +21,12 @@ using GLMakie
 GLMakie.activate!() # hide
 using Makie.Colors
 
-fig, ax, lineplot = lines(0..10, sin; linewidth=10)
+fig, ax, lineplot = lines(0 .. 10, sin; linewidth = 10)
 
 # animation settings
 nframes = 30
 framerate = 30
-hue_iterator = range(0, 360, length=nframes)
+hue_iterator = range(0, 360, length = nframes)
 
 record(fig, "color_animation.mp4", hue_iterator;
         framerate = framerate) do hue
@@ -76,7 +76,7 @@ using GLMakie
 
 time = Observable(0.0)
 
-xs = range(0, 7, length=40)
+xs = range(0, 7, length = 40)
 
 ys_1 = @lift(sin.(xs .- $time))
 ys_2 = @lift(cos.(xs .- $time) .+ 3)
@@ -86,7 +86,7 @@ fig = lines(xs, ys_1, color = :blue, linewidth = 4,
 scatter!(xs, ys_2, color = :red, markersize = 15)
 
 framerate = 30
-timestamps = range(0, 2, step=1/framerate)
+timestamps = range(0, 2, step = 1 / framerate)
 
 record(fig, "time_animation.mp4", timestamps;
         framerate = framerate) do t
@@ -110,10 +110,10 @@ using GLMakie
 time = Observable(0.0)
 color_observable = @lift(RGBf($time, 0, 0))
 
-fig = lines(0..10, sin, color = color_observable)
+fig = lines(0 .. 10, sin, color = color_observable)
 
 framerate = 30
-timestamps = range(0, 2, step=1/framerate)
+timestamps = range(0, 2, step = 1 / framerate)
 
 record(fig, "color_animation_2.mp4", timestamps; framerate = framerate) do t
     time[] = t
@@ -171,7 +171,7 @@ nframes = 120
 for i = 1:nframes
     new_point = Point2f(randn(2))
     points[] = push!(points[], new_point)
-    sleep(1/fps) # refreshes the display!
+    sleep(1 / fps) # refreshes the display!
 end
 ```
 
@@ -182,7 +182,7 @@ using GLMakie
 GLMakie.activate!() # hide
 
 function mandelbrot(x, y)
-    z = c = x + y*im
+    z = c = x + y * im
     for i in 1:30.0; abs(z) > 2 && return i; z = z^2 + c; end; 0
 end
 

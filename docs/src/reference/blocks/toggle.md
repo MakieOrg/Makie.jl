@@ -14,7 +14,7 @@ hidexdecorations!(ax)
 
 t = Observable(0.0)
 points = lift(t) do t
-    x = range(t-1, t+1, length = 500)
+    x = range(t - 1, t + 1, length = 500)
     @. sin(x) * sin(2x) * sin(4x) * sin(23x)
 end
 

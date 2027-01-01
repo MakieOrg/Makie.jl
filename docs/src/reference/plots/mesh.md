@@ -132,8 +132,8 @@ uv = gen_uv(0.0)
 uv_buff = Buffer(uv)
 gb_mesh = GeometryBasics.Mesh(points, _faces; uv = uv_buff, normal = _normals)
 
-f, ax, pl = mesh(gb_mesh,  color = rand(100, 100), colormap=:blues)
-wireframe!(ax, gb_mesh, color=(:black, 0.2), linewidth=2, transparency=true)
+f, ax, pl = mesh(gb_mesh, color = rand(100, 100), colormap = :blues)
+wireframe!(ax, gb_mesh, color = (:black, 0.2), linewidth = 2, transparency = true)
 record(f, "uv_mesh.mp4", LinRange(0, 1, 100)) do shift
     uv_buff[1:end] = gen_uv(shift)
 end
@@ -155,9 +155,9 @@ Possible values:
 :repeat
 =#
 data = load(Makie.assetpath("earth.png"))
-color = Sampler(rotl90(data'), x_repeat=:mirrored_repeat,y_repeat=:repeat)
-f, ax, pl = mesh(gb_mesh,  color = color)
-wireframe!(ax, gb_mesh, color=(:black, 0.2), linewidth=2, transparency=true)
+color = Sampler(rotl90(data'), x_repeat = :mirrored_repeat, y_repeat = :repeat)
+f, ax, pl = mesh(gb_mesh, color = color)
+wireframe!(ax, gb_mesh, color = (:black, 0.2), linewidth = 2, transparency = true)
 
 record(f, "uv_mesh_mirror.mp4", LinRange(0, 1, 100)) do shift
     uv_buff[1:end] = gen_uv(shift)
@@ -183,17 +183,17 @@ positions = Observable([Point3f(0.5, 0, 0), Point3f(0.5, 1, 0), Point3f(0.5, 1, 
 triangles = GLTriangleFace[(1, 2, 3), (3, 4, 1)]
 
 # We will stay in the unit cube, so the uv coordinates are just the positions.
-uv_mesh = map((p) -> GeometryBasics.Mesh(p, triangles; uv=Vec3f.(p)), positions)
+uv_mesh = map((p) -> GeometryBasics.Mesh(p, triangles; uv = Vec3f.(p)), positions)
 # Pass the volume plot to the color
-f, ax, pl = mesh(uv_mesh, color=brain, shading=NoShading, axis=(; show_axis=false))
+f, ax, pl = mesh(uv_mesh, color = brain, shading = NoShading, axis = (; show_axis = false))
 # Visualize the unit cube in which the volume lives
-wireframe!(ax, Rect3f(Vec3f(0), Vec3f(1)), transparency=true, color=(:gray, 0.5))
+wireframe!(ax, Rect3f(Vec3f(0), Vec3f(1)), transparency = true, color = (:gray, 0.5))
 cam = cameracontrols(ax.scene)
 # Only rotate when left + alt buttons are pressed, so we can better interact with the slice
 cam.controls.rotation_button = Mouse.left & Keyboard.left_alt
 # Have colors for each point, so we can highlight it on hover
 colors = Observable(fill(:black, 4))
-ms = meshscatter!(ax, positions, markersize=0.05, color=colors)
+ms = meshscatter!(ax, positions, markersize = 0.05, color = colors)
 # Also plot the volume next to it with a maximum intensity projection.
 Makie.volume(f[1, 2], brain)
 

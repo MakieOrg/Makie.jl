@@ -143,7 +143,7 @@ The following signatures are defined to make `MyPlot` nice to use:
 A specialization of `argument_names` is emitted if you have an argument list
 `(x,y,z)` provided to the recipe macro:
 
-    argument_names(::Type{<: MyPlot}) = (:x, :y, :z)
+    argument_names(::Type{<:MyPlot}) = (:x, :y, :z)
 
 This is optional but it will allow the use of `plot_object[:x]` to
 fetch the first argument from the call
@@ -177,8 +177,8 @@ It's possible to add specializations here, depending on the argument *types*
 supplied to `myplot`. For example, to specialize the behavior of `myplot(a)`
 when `a` is a 3D array of floating point numbers:
 
-    const MyVolume = MyPlot{Tuple{<:AbstractArray{<: AbstractFloat, 3}}}
-    argument_names(::Type{<: MyVolume}) = (:volume,) # again, optional
+    const MyVolume = MyPlot{Tuple{<:AbstractArray{<:AbstractFloat, 3}}}
+    argument_names(::Type{<:MyVolume}) = (:volume,) # again, optional
     function plot!(plot::MyVolume)
         # plot a volume with a colormap going from fully transparent to plot_color
         volume!(plot, plot[:volume], colormap = :transparent => plot[:plot_color])
@@ -686,7 +686,7 @@ function expand_mixin(e::Expr)
 end
 
 """
-    Plot(args::Vararg{DataType,N})
+    Plot(args::Vararg{DataType, N})
 
 Returns the Plot type that represents the signature of `args`.
 Example:
@@ -724,8 +724,8 @@ end
 Any custom argument combination that has a preferred way to be plotted should overload this.
 e.g.:
 ```julia
-    # make plot(rand(5, 5, 5)) plot as a volume
-    plottype(x::Array{<: AbstractFloat, 3}) = Volume
+# make plot(rand(5, 5, 5)) plot as a volume
+plottype(x::Array{<:AbstractFloat, 3}) = Volume
 ```
 """
 plottype(plot_args...) = Plot{plot} # default to dispatch to type recipes!

@@ -141,7 +141,7 @@ function read_path_list(file)
 end
 
 """
-    approval_coverage(root_path; threshold=0.05, reference_folder=joinpath(root_path, "reference"))
+    approval_coverage(root_path; threshold = 0.05, reference_folder = joinpath(root_path, "reference"))
 
 Count the new, changed and deleted reference images in a `ReferenceImages` artifact folder
 and how many of them are approved by an active manifest entry. `threshold` is the CI
@@ -212,7 +212,7 @@ function coverage_summary(cov)
 end
 
 """
-    promote_manifest(recorded_dir, tag=last_major_version())
+    promote_manifest(recorded_dir, tag = last_major_version())
 
 Splice the manifest's active updates into the `refimages-<tag>` release tarball and
 re-upload it. `recorded_dir` is a folder of `<Backend>/<name>.png` recorded images (the
