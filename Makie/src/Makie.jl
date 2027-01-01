@@ -116,6 +116,7 @@ import GridLayoutBase
 import ImageIO
 import FileIO
 import SparseArrays
+import Tables
 import TriplotBase
 import DelaunayTriangulation as DelTri
 import REPL
