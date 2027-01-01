@@ -162,6 +162,41 @@ The default layers are `[:stripes, :hover, :selected]`, and a list replaces them
 `:stripes` and before `:hover` and `:selected`. `header_style` works the same way for headers, without default layers, and
 passes a [`Makie.TableHeaderCell`](@ref).
 
+### Styles that depend on the whole data
+
+A style function only sees one cell and its row. If it needs more, for example the limits of a column, wrap a function in
+[`Makie.FromData`](@ref) that gets the [`Makie.TableColumns`](@ref) and returns the style function. It is called again
+when the data changes.
+
+```@figure
+using Makie: FromData, TableCellStyle
+
+function color_scale(column; colormap = :Blues)
+    gradient = cgrad(colormap)
+    return FromData() do columns
+        low, high = extrema(skipmissing(getproperty(columns, column)))
+        return function (style, cell)
+            (cell.column == column && !ismissing(cell.value)) || return style
+            fraction = (cell.value - low) / (high - low)
+            return TableCellStyle(style; color = gradient[0.6 * fraction])
+        end
+    end
+end
+
+fig = Figure(size = (420, 220))
+data = (
+    name = ["Alice", "Bob", "Charlie", "Diana", "Eve"],
+    age = [25, 61, 35, 48, 19],
+    score = [0.95, 0.31, missing, 0.62, 0.78],
+)
+
+Table(
+    fig[1, 1]; data,
+    style = [:stripes, color_scale(:age), color_scale(:score; colormap = :Greens), :hover, :selected],
+)
+fig
+```
+
 ## [Selection](@id table-selection)
 
 `t.selected[]` is a vector of [`Makie.TableSelection`](@ref), each with the `rows` and `columns` of a selected region.
@@ -271,6 +306,8 @@ Makie.TableCell
 Makie.TableHeaderCell
 Makie.TableCellStyle
 Makie.TableColors
+Makie.FromData
+Makie.TableColumns
 Makie.TableSelection
 ```
 

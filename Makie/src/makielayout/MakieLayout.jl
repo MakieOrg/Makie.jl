@@ -96,5 +96,5 @@ export ncols, nrows
 export contents, content
 
 @static if VERSION >= v"1.11"
-    eval(Expr(:public, :TableCell, :TableCellStyle, :TableColors, :TableContent, :TableHeaderCell, :TableSelection))
+    eval(Expr(:public, :FromData, :TableCell, :TableCellStyle, :TableColors, :TableColumns, :TableContent, :TableHeaderCell, :TableSelection))
 end

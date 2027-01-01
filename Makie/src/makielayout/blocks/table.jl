@@ -57,10 +57,45 @@ end
 
 Base.propertynames(row::TableRow) = first.(getfield(row, :data))
 function Base.getproperty(row::TableRow, name::Symbol)
-    data = getfield(row, :data)
+    return table_column(getfield(row, :data), name)[getfield(row, :index)]
+end
+
+"""
+    TableColumns
+
+The columns of a table's data. `columns.name` returns all values in the column `name`, and `propertynames(columns)`
+the names of all columns.
+"""
+struct TableColumns
+    data::Vector{Pair{Symbol, Any}}
+end
+
+Base.propertynames(columns::TableColumns) = first.(getfield(columns, :data))
+Base.getproperty(columns::TableColumns, name::Symbol) = table_column(getfield(columns, :data), name)
+
+function table_column(data, name)
     column = findfirst(==(name) ∘ first, data)
-    isnothing(column) && error("The table has no column `$name`, only $(join(propertynames(row), ", ")).")
-    return last(data[column])[getfield(row, :index)]
+    isnothing(column) && error("The table has no column `$name`, only $(join(first.(data), ", ")).")
+    return last(data[column])
+end
+
+"""
+    FromData(f)
+
+A layer for the `style` or `header_style` of a `Table` that depends on the whole data, for example on the limits of a
+column. `f` gets the [`TableColumns`](@ref) and returns a style function, a list of layers or `nothing`. It is called once
+and again whenever the data changes.
+
+```julia
+function mark_maximum(columns)
+    highest = maximum(columns.score)
+    return (style, cell) -> cell.data.score == highest ? TableCellStyle(style; font = :bold) : style
+end
+Table(fig[1, 1]; data, style = FromData(mark_maximum))
+```
+"""
+struct FromData
+    f::Any
 end
 
 """
@@ -255,15 +290,18 @@ function style_layer(name::Symbol)
     return error("Unknown table style layer $(repr(name)). Use $(join(repr.(keys(TABLE_STYLE_LAYERS)), ", ")) or functions.")
 end
 
-style_layers(layers) = Any[style_layer(layer) for layer in layers]
+add_style_layers!(functions, layer, data) = push!(functions, style_layer(layer))
+add_style_layers!(functions, ::Nothing, data) = functions
+add_style_layers!(functions, layer::FromData, data) = add_style_layers!(functions, layer.f(TableColumns(data)), data)
+function add_style_layers!(functions, layers::Union{AbstractVector, Tuple}, data)
+    foreach(layer -> add_style_layers!(functions, layer, data), layers)
+    return functions
+end
 
-cell_layers(layers::Union{AbstractVector, Tuple}) = style_layers(layers)
-cell_layers(::Nothing) = Any[]
-cell_layers(layer) = style_layers([:stripes, layer, :hover, :selected])
+style_layers(layers, data) = add_style_layers!(Any[], layers, data)
 
-header_layers(layers::Union{AbstractVector, Tuple}) = style_layers(layers)
-header_layers(::Nothing) = Any[]
-header_layers(layer) = style_layers([layer])
+cell_layers(layers::Union{Nothing, AbstractVector, Tuple}, data) = style_layers(layers, data)
+cell_layers(layer, data) = style_layers([:stripes, layer, :hover, :selected], data)
 
 returned_style(style::TableCellStyle) = style
 returned_style(other) = error("A table style function must return a `TableCellStyle`, not $(repr(other)). Return the style it got for no change.")
@@ -463,7 +501,7 @@ function plot!(plot::TablePlot)
             return TableCellStyle(colors.cell, colors.cell_text, font, fontsize, column_alignment, fonts)
         end
     end
-    map!(cell_layers, plot, :style, :layers)
+    map!(cell_layers, plot, [:style, :data], :layers)
 
     map!(
         plot, [
@@ -471,7 +509,7 @@ function plot!(plot::TablePlot)
             (:header, :font), :header_fontsize, (:header, :align), :font, :fonts,
         ], :header_styles
     ) do data, names, sort_col, sort_dir, colors, header_style, column_styles, header_font, fontsize, align, default_font, fonts
-        layers = header_layers(header_style)
+        layers = style_layers(header_style, data)
         font = to_font(fonts, default_automatic(header_font, default_font))
         return map(eachindex(data)) do col
             name, values = data[col]

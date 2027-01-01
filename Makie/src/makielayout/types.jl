@@ -1695,7 +1695,8 @@ table_style_attributes() = @DocumentedAttributes begin
     [`TableCell`](@ref) and the [`TableCellStyle`](@ref) so far. It returns `TableCellStyle(style; color = :red)`, for
     example, or `style` for no change. Layers apply in order, so later ones see and override the changes of earlier
     ones. The built-in layers are `:stripes`, `:hover` and `:selected`. A single function `f` is short for
-    `[:stripes, f, :hover, :selected]`, and `nothing` removes all layers.
+    `[:stripes, f, :hover, :selected]`, and `nothing` removes all layers. Use [`FromData`](@ref) for layers that depend
+    on the whole data.
     """
     style = [:stripes, :hover, :selected]
     "Function or list of functions like in `style`, but for header cells. The functions get a [`TableHeaderCell`](@ref)."

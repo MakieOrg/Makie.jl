@@ -126,6 +126,37 @@ using Makie: TableSelection, TableCellStyle, to_color
         ).plot.cell_styles[]
     end
 
+    @testset "styles from the whole data" begin
+        n_calls = Ref(0)
+        mark_maximum = Makie.FromData() do columns
+            n_calls[] += 1
+            highest = maximum(columns.a)
+            return (style, cell) -> cell.value == highest ? TableCellStyle(style; color = :red) : style
+        end
+        palette = (cell = :white, stripe = :green, selected = :blue)
+
+        table = make_table(; colors = palette, style = mark_maximum)
+        @test colors(table) == [red green; white white; green green]
+        table.selected = 1
+        @test colors(table) == [blue blue; white white; green green]
+        @test n_calls[] == 1
+        table.data = (a = [3, 1, 4], b = ["x", "y", "z"])
+        @test colors(table) == [blue blue; white white; red green]
+        @test n_calls[] == 2
+
+        table.style = [:stripes, Makie.FromData(columns -> [mark_maximum, :selected])]
+        @test colors(table) == [blue blue; white white; red green]
+        table.style = Makie.FromData(Returns(nothing))
+        @test colors(table) == [blue blue; white white; green green]
+        @test_throws "no column `c`, only a, b" make_table(style = Makie.FromData(columns -> columns.c)).plot.cell_styles[]
+
+        center_numbers(columns) = (style, cell) -> TableCellStyle(
+            style; align = eltype(getproperty(columns, cell.column)) <: Number ? :center : :right
+        )
+        table.header_style = Makie.FromData(center_numbers)
+        @test halign(table)[1:2] == [:center, :right]
+    end
+
     @testset "colors default to other colors" begin
         shown(; kw...) = make_table(; colors = (; kw...)).plot.table_colors[]
         default = shown()
