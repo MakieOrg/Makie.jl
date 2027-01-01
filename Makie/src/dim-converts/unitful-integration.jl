@@ -91,6 +91,7 @@ function get_all_base10_units(value::Unitful.Unit)
 end
 
 function get_all_base10_units(x::Unitful.Unit{Sym, Unitful.𝐓}) where {Sym}
+    x.power == 1 || return [x] # e.g. s^-1, which can't be converted to a time
     return getfield.((Unitful,), TIME_UNIT_NAMES)
 end
 
