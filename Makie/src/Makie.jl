@@ -131,7 +131,7 @@ using Distributions: Distribution, VariateForm, Discrete, QQPair, pdf, quantile,
 import FileIO: save
 import FreeTypeAbstraction: height_insensitive_boundingbox
 using Printf: @sprintf
-using StatsFuns: logit, logistic
+using StatsFuns: logit, logistic, normcdf, normpdf
 # Imports from Base which we don't want to have to qualify
 using Base: RefValue
 using Base.Iterators: repeated, drop

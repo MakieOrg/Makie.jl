@@ -117,6 +117,12 @@ function initialize_block!(m::Menu; default = 1)
 
     # The list lives next to the block scene, so it follows `hide!(menu)` explicitly
     menuvisible = lift(&, blockscene, m.is_open, blockscene.visible)
+    # The list's own scene would clip the shadow
+    m.shadowscene = shadowscene = Scene(
+        blockscene.parent, lift(identity, blockscene, blockscene.parent.viewport), camera = s -> campixel!(s; absolute = true),
+        clear = false, zindex = MENU_ZINDEX, visible = menuvisible
+    )
+    shadowplot!(shadowscene, lift(Rect2f, blockscene, scenearea); m.shadow, inspectable = false)
     m.menuscene = menuscene = Scene(
         blockscene.parent, scenearea, camera = campixel!,
         clear = true, zindex = MENU_ZINDEX, visible = menuvisible
@@ -538,6 +544,7 @@ end
 
 function Base.delete!(menu::Menu)
     delete!(menu.menuscene)
+    delete!(menu.shadowscene)
     default_delete_block!(menu)
     return
 end

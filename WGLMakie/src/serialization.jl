@@ -258,6 +258,7 @@ function serialize_plots(session::Session, scene::Scene, plots::Vector{Plot}, re
             watch_glyphs!(session, plot)
             sync_glyphs!(session, plot)
             plot_data[:uuid] = js_uuid(plot)
+            plot_data[:pickable] = Makie.is_pickable(plot)
             push!(result, plot_data)
         end
         if !isempty(plot.plots)

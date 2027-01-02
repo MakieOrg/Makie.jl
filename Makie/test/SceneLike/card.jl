@@ -92,6 +92,24 @@ const FOLDEDHEIGHT = 26 + 8
         @test stackheight(stack) == 2 * CARDHEIGHT
     end
 
+    @testset "shadow follows the painted card" begin
+        fig, stack, cards = cardstack(2)
+        card = cards[1]
+        shadow = only(filter(p -> p isa Makie.ShadowPlot, card.blockscene.plots))
+        @test isempty(shadow.vertices[])
+
+        card.shadow = BoxShadow()
+        @test !isempty(shadow.vertices[])
+        @test widths(shadow.rect[])[2] == CARDHEIGHT - 8
+
+        card.open = false
+        Makie.update_state_before_display!(fig)
+        @test widths(shadow.rect[])[2] == FOLDEDHEIGHT - 8
+
+        card.visible = false
+        @test !shadow.visible[]
+    end
+
     @testset "filter_cards! batches" begin
         fig, stack, cards = cardstack(8)
         filter_cards!(stack, cards) do c

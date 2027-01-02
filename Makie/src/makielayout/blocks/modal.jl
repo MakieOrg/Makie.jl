@@ -52,6 +52,8 @@ function initialize_block!(m::Modal)
     map!(m, [:body_rect, :cornerradius, :cornersegments], :body_poly) do r, cr, cs
         return roundedrectvertices(r, min(Float32(cr), minimum(widths(r)) / 2), cs)
     end
+    shadow = shadowplot!(overlay, m.body_rect; shadow = m.shadow, cornerradius = m.cornerradius, inspectable = false)
+    translate!(shadow, 0, 0, -1.5)
     body = poly!(
         overlay, m.body_poly;
         color = m.color, strokecolor = m.strokecolor, strokewidth = m.strokewidth

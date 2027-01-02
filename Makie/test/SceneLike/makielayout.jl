@@ -1782,3 +1782,50 @@ end
     f, a, p = scatter([Point3f(1, 2, 3), Point3f(1, 0, 0)])
     @test !any(iszero, widths(a.scene.plots[1].arg1[]))
 end
+
+@testset "BoxShadow" begin
+    @test_throws "must not be negative" BoxShadow(blur = -1)
+
+    @testset "blurred rounded rect" begin
+        cdf(x) = Makie.normcdf(x)
+        rect = Rect2d(10, 20, 100, 60)
+        sigma = 8.0
+        sharp = Makie.RoundedRect(rect, 0)
+        for p in (Point2d(60, 50), Point2d(10, 20), Point2d(113, 47), Point2d(0, 90))
+            x0, y0 = (minimum(rect) .- p) ./ sigma
+            x1, y1 = (maximum(rect) .- p) ./ sigma
+            @test Makie.blurred_coverage(sharp, p, sigma) ≈ (cdf(x1) - cdf(x0)) * (cdf(y1) - cdf(y0)) atol = 1.0e-3
+        end
+
+        # A circle blurred at its center has a closed form
+        circle = Makie.RoundedRect(Rect2d(-20, -20, 40, 40), 20)
+        @test Makie.blurred_coverage(circle, Point2d(0, 0), 10.0) ≈ 1 - exp(-2) atol = 1.0e-3
+
+        top_right = Makie.RoundedRect(Rect2d(-20, -20, 40, 40), (20, 0, 0, 0))
+        at_corner(x, y) = Makie.blurred_coverage(top_right, Point2d(x, y), 2.0)
+        @test [at_corner(-20, -20), at_corner(20, -20), at_corner(-20, 20)] ≈ fill(0.25, 3) atol = 1.0e-3
+        @test at_corner(20, 20) < 0.01
+    end
+
+    @testset "mesh leaves out the body" begin
+        rect = Rect2d(0, 0, 100, 60)
+        vertices, triangles, colors = Makie.shadow_mesh(Makie.RoundedRect(rect, 10), BoxShadow())
+        in_body(p) = p in Rect2f(10, 1, 80, 58) || p in Rect2f(1, 10, 98, 40)
+        @test !any(t -> in_body(Point2f(sum(vertices[t]) / 3)), triangles)
+        @test Makie.shadow_mesh(Makie.RoundedRect(Rect2d(0, 0, 0, 0), 0), BoxShadow()) == (Point2f[], GLTriangleFace[], RGBAf[])
+    end
+
+    @testset "an open menu is not larger for the mouse" begin
+        f = Figure()
+        menu = Menu(f[1, 1], options = ["a", "b"], width = 100, tellheight = false)
+        Makie.update_state_before_display!(f)
+        menu.is_open = true
+        list = menu.menuscene.viewport[]
+        e = events(f)
+        e.mouseposition[] = Tuple(Float64.(minimum(list) .- 3))
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.press)
+        e.mousebutton[] = Makie.MouseButtonEvent(Mouse.left, Mouse.release)
+        @test !menu.is_open[]
+        @test menu.i_selected[] == 1
+    end
+end

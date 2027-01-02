@@ -125,6 +125,8 @@ BLOCK_UPDATES = let
                     attr[name] = ifelse(val === :left, :right, :left)
                 elseif val in (:center, :top, :bottom, :baseline)
                     attr[name] = ifelse(val === :bottom, :top, :bottom)
+                elseif name === :shadow
+                    attr[name] = BoxShadow(offset = (4, -4), blur = 6, color = (:blue, 0.6))
                 elseif name === :perspectiveness
                     attr[name] = 0.7
                 elseif val isa Union{AbstractFloat, VecTypes{N, <:Real} where {N}}

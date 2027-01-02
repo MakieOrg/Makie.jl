@@ -272,6 +272,7 @@ function register_robj!(constructor!, screen, scene, plot, inputs, uniforms, inp
         args = NamedTuple(map(key -> key => getproperty(attr, key)[], merged_inputs))
         construct_robj(constructor!, screen, scene, attr, args, uniforms, input2glname)
     end
+    robj.pickable = Makie.is_pickable(plot)
 
     # Filter out unused inputs and static attributes to prevent overwrite
     always_keep = Set([:visible, :indices, :faces, :instances, :fxaa, :gl_zindex])

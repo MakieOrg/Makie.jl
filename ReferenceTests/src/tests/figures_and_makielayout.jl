@@ -98,6 +98,17 @@ end
     fig
 end
 
+@reference_test "Box shadows" begin
+    fig = Figure(size = (620, 220), backgroundcolor = :gray95)
+    style = (color = :white, strokevisible = false)
+    Box(fig[1, 1]; style..., cornerradius = 8, shadow = BoxShadow())
+    Box(fig[1, 2]; style..., cornerradius = (40, 10, 40, 10), shadow = BoxShadow(offset = (8, -8), blur = 8, color = (:purple, 0.5)))
+    Box(fig[1, 3]; style..., shadow = BoxShadow(offset = (0, 0), blur = 40, color = (:black, 0.6)))
+    Box(fig[1, 4]; style..., color = (:orange, 0.3), cornerradius = 20, shadow = BoxShadow(offset = (5, -5), blur = 0))
+    colgap!(fig.layout, 40)
+    fig
+end
+
 @reference_test "Menu search" begin
     fig = Figure(size = (200, 300))
 

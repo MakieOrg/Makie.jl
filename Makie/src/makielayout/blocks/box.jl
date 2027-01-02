@@ -36,13 +36,20 @@ function initialize_block!(box::Box)
     end
 
 
+    shadow = shadowplot!(
+        blockscene, lift(Rect2f, blockscene, box.layoutobservables.computedbbox);
+        box.shadow, box.cornerradius, box.visible, inspectable = false
+    )
     plt = poly!(
         blockscene, path, color = box.color, visible = box.visible,
         strokecolor = strokecolor_with_visibility, strokewidth = box.strokewidth,
         inspectable = false, linestyle = box.linestyle
     )
 
-    on(z -> translate!(plt, 0, 0, z), plt, box.z, update = true)
+    on(plt, box.z, update = true) do z
+        translate!(shadow, 0, 0, z)
+        translate!(plt, 0, 0, z)
+    end
 
     # trigger bbox
     box.layoutobservables.suggestedbbox[] = box.layoutobservables.suggestedbbox[]

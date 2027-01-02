@@ -36,6 +36,7 @@ include("image-hmap.jl")
 include("mesh.jl")
 include("mesh_rasterizer.jl")
 include("overrides.jl")
+include("shadow.jl")
 
 function __init__()
     return activate!()

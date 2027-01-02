@@ -885,10 +885,12 @@ function set_picking_uniforms(
             uniforms.object_id.value = last_id + index;
             uniforms.picking.value = true;
             material.blending = THREE.NoBlending;
+            material.colorWrite = plot.plot_object.plot_data.pickable;
         } else {
             // clean up after picking
             uniforms.picking.value = false;
             material.blending = THREE.NormalBlending;
+            material.colorWrite = true;
             // we also collect the picked/matched plots as part of the clean up
             const id = uniforms.object_id.value;
             if (id in picked_plots) {
