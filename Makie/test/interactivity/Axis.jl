@@ -56,6 +56,31 @@
         return ax, axbox, lim, e
     end
 
+    @testset "Rectangle zoom without a drag start" begin
+        ax, _, _, _ = cleanaxes()
+        zoom = ax.interactions[:rectanglezoom][2]
+        function send(kind, x, prev = x)
+            event = MouseEvent(kind, 1.0, Point2d(x), Point2f(x), 0.0, Point2d(prev), Point2f(prev))
+            return Makie.process_interaction(zoom, event, ax)
+        end
+
+        @test send(Makie.MouseEventTypes.leftdrag, 0.5) == Consume(false)
+        @test send(Makie.MouseEventTypes.leftdragstop, 0.5) == Consume(false)
+        @test send(Makie.MouseEventTypes.leftdown, 0.1) == Consume(false)
+        @test send(Makie.MouseEventTypes.leftup, 0.1) == Consume(false)
+        @test send(Makie.MouseEventTypes.leftdrag, 0.5) == Consume(false)
+
+        @test send(Makie.MouseEventTypes.leftdown, 0.25) == Consume(false)
+        @test !zoom.active[]
+        @test send(Makie.MouseEventTypes.leftdrag, 0.75, 0.5) == Consume(true)
+        @test zoom.active[] && zoom.mesh_initialized
+        @test zoom.rectnode[] == Rect2d(0.25, 0.25, 0.5, 0.5)
+        @test send(Makie.MouseEventTypes.leftdragstop, 0.75) == Consume(true)
+        @test !zoom.active[]
+        @test ax.targetlimits[] == Rect2d(0.25, 0.25, 0.5, 0.5)
+        @test send(Makie.MouseEventTypes.leftdrag, 0.5) == Consume(false)
+    end
+
     @testset "Axis zoom interactions" begin
         ax, axbox, lim, e = cleanaxes()
 
